@@ -14,6 +14,10 @@ from ._util import get_battle_mode
 # within a few seconds; this leaves room for longer dialogue before a gift or battle.
 MAX_FRAMES_UNTIL_SOMETHING_HAPPENS = 60 * 60
 
+# See `_check_gift_pokemon()`.
+MAX_FRAMES_UNTIL_GIFT_IS_COMPLETE = 120
+FRAMES_GIFT_DATA_MUST_BE_UNCHANGED = 10
+
 
 class Gen2SoftResetsMode(BotMode):
     """
@@ -91,9 +95,27 @@ class Gen2SoftResetsMode(BotMode):
 
     @staticmethod
     def _check_gift_pokemon(in_box: bool) -> Generator:
-        # Give the game a frame to finish writing the Pokémon's data.
-        yield
-        gift = get_last_box_pokemon() if in_box else get_party_gen2()[-1]
+        # The game increases the party/box count before it fills in the Pokémon's data, and
+        # calculating the stats takes more than a frame. So wait until the data has stopped
+        # changing (and, for the party, until the stats are filled in.)
+        def read_gift():
+            return get_last_box_pokemon() if in_box else get_party_gen2()[-1]
+
+        previous_data = None
+        unchanged_frames = 0
+        for _ in range(MAX_FRAMES_UNTIL_GIFT_IS_COMPLETE):
+            yield
+            gift = read_gift()
+            if gift is None:
+                continue
+            data = gift.data
+            stats_complete = in_box or (gift.stats is not None and min(gift.stats.__dict__.values()) > 0)
+            unchanged_frames = unchanged_frames + 1 if data == previous_data else 0
+            previous_data = data
+            if stats_complete and unchanged_frames >= FRAMES_GIFT_DATA_MUST_BE_UNCHANGED:
+                break
+
+        gift = read_gift()
         if gift is None:
             return
         encounter = EncounterInfo.create(gift, EncounterType.Gift)

@@ -52,6 +52,7 @@ BATTLE_TYPE_FORCE_SHINY = 7
 # wPlayerState value while surfing (PLAYER_SURF in `constants/wram_constants.asm`)
 PLAYER_STATE_SURF = 4
 SPECIES_EGG = 0xFD
+NAME_LENGTH = 11
 
 
 @dataclass(frozen=True)
@@ -386,9 +387,35 @@ class PokemonGen2:
     def species_name(self) -> str:
         return self.species.name
 
+    def to_pk2(self, original_trainer_name: str) -> bytes:
+        """
+        The Pokémon in PKHeX's `.pk2` format: a party list holding a single Pokémon (73 bytes for
+        non-Japanese games, see `PokeList2` and `PokeCrypto.SIZE_2ULIST` in PKHeX.Core):
+
+        - 1 byte: number of Pokémon in the list (1)
+        - 2 bytes: species list (the species, or $FD for an egg), terminated by $FF
+        - 48 bytes: party struct
+        - 11 bytes: Original Trainer name, terminated/padded with $50
+        - 11 bytes: nickname, terminated/padded with $50
+        """
+        from modules.game import encode_string
+
+        def encode_name(name: str) -> bytes:
+            encoded = encode_string(name, ignore_errors=True)[:10].rstrip(b"\x50")
+            return (encoded + b"\x50" * NAME_LENGTH)[:NAME_LENGTH]
+
+        species_marker = SPECIES_EGG if getattr(self, "is_egg", False) else self.species_id
+        return (
+            bytes([1, species_marker, 0xFF])
+            + self.data
+            + encode_name(original_trainer_name)
+            + encode_name(self.nickname)
+        )
+
     @property
     def nickname(self) -> str:
-        return self._nickname if self._nickname is not None else self.species_name
+        # A Pokémon that has not been nicknamed shows its species name in capitals.
+        return self._nickname if self._nickname is not None else self.species_name.upper()
 
     @property
     def personality_value(self) -> int:

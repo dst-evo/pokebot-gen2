@@ -106,6 +106,38 @@ def save_pk3(pokemon: Pokemon) -> None:
         binary_file.write(pokemon.to_pk3())
 
 
+def save_pk2(pokemon: "PokemonGen2") -> None:
+    """
+    Saves a Gen 2 Pokémon as a PKHeX-compatible .pk2 file in the /profiles/[PROFILE]/pokemon dir.
+
+    The file name follows the .pk3 one, with the DV sum in place of the IV sum and the two DV
+    bytes in place of the personality value (Gen 2 has neither natures nor personality values):
+    `155 ★ - Cyndaquil [54] - EAAA.pk2`
+    """
+    from modules.memory import read_symbol
+    from modules.game import decode_string
+
+    pokemon_dir_path = context.profile.path / "pokemon"
+    if not pokemon_dir_path.exists():
+        pokemon_dir_path.mkdir()
+
+    file_name = f"{pokemon.species_id}"
+    if pokemon.is_shiny:
+        file_name = f"{file_name} ★"
+    dv_bytes = pokemon.data[0x15:0x17].hex().upper()
+    pk2_file = pokemon_dir_path / (
+        f"{file_name} - {make_string_safe_for_file_name(pokemon.species_name_for_stats)} "
+        f"[{pokemon.dvs.sum}] - {dv_bytes}.pk2"
+    )
+
+    # The bot only ever exports Pokémon the player has caught or received (or is about to), so
+    # the player is the Original Trainer.
+    original_trainer_name = decode_string(read_symbol("wPlayerName", size=11))
+
+    with open(pk2_file, "wb") as binary_file:
+        binary_file.write(pokemon.to_pk2(original_trainer_name))
+
+
 def get_rng_state_history() -> set:
     default = set()
     try:

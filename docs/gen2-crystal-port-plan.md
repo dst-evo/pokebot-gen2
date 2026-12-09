@@ -201,7 +201,7 @@ What disappears or changes in the class:
 | `hidden_power_type/damage` | Gen 2 formula from DVs (differs from Gen 3) |
 | `stats` calculation | `((Base + DV) * 2 + floor(ceil(sqrt(StatExp)) / 4)) * L / 100 + 5` (+L+5 for HP) |
 | `is_egg` | species list byte `0xFD`, not a flag in the struct |
-| `to_pk3()` | replace with `.pk2` export (PKHeX supports `.pk2`); `modules/files.py` |
+| `to_pk3()` | done: `PokemonGen2.to_pk2()` and `files.save_pk2()` (config section `save_pk2`) |
 | `wurmple_evolution`, `pokeblock_preferences` | remove |
 
 Recommendation: make `Pokemon` an interface and add a `PokemonGen2` implementation rather than

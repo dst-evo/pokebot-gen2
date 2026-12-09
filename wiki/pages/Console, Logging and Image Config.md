@@ -20,18 +20,21 @@ Show a desktop notification if a shiny, roamer, or Pokémon matching your  Custo
 `log_encounters_to_console` - (Can be `true` or `false`.)   
 Display information about wild encounters (and gift Pokémon) as well as your current phase statistics to the console.
 
-## Save raw Pokémon data (.pk3)
-The bot can dump individual Pokémon files (.pk3 format) to be managed/transferred in the [PKHeX save editor](https://github.com/kwsch/PKHeX).
+## Save raw Pokémon data (.pk2 / .pk3)
+The bot can dump individual Pokémon files to be managed/transferred in the [PKHeX save editor](https://github.com/kwsch/PKHeX): .pk2 files for Pokémon Crystal, .pk3 files for the Gen 3 games.
 
-The Pokémon are dumped to the `./profile/<profile_name>/stats/pokemon/` folder, in the following format:
+The Pokémon are dumped to the `./profile/<profile_name>/pokemon/` folder, in the following format:
 
-`273 ★ - SEEDOT - Modest [180] - C88CF14B19C6.pk3` (`<nat_dex_num> <shiny ★> - <mon_name> - <nature> [<IV sum>] - <pid>.pk3`)
+- Crystal: `155 ★ - Cyndaquil [54] - EAAA.pk2` (`<dex_num> <shiny ★> - <mon_name> [<DV sum>] - <DVs>.pk2`)
+- Gen 3: `273 ★ - SEEDOT - Modest [180] - C88CF14B19C6.pk3` (`<nat_dex_num> <shiny ★> - <mon_name> - <nature> [<IV sum>] - <pid>.pk3`)
+
+A .pk2 file holds the 48-byte party data plus the Original Trainer name (the player) and the nickname, in the 73-byte single-Pokémon format that PKHeX reads.
 
 ### Options
-`save_pk3`: (each option can be either `true` or `false`.)
-- `shiny` - Create .pk3 files for Shiny encounters
-- `custom` - Create .pk3 files for Pokémon that match your custom catch filters.
-- `roamer` - Create .pk3 files for the Roaming Pokémon (Latias/Latios on R/S/E, Entei/Raikou/Suicine on FR/LG) the first time it is encountered.
+`save_pk2`: (each option can be either `true` or `false`. Older config files call this section `save_pk3`, which still works.)
+- `shiny` - Create .pk2/.pk3 files for Shiny encounters
+- `custom` - Create .pk2/.pk3 files for Pokémon that match your custom catch filters.
+- `roamer` - Create .pk2/.pk3 files for the Roaming Pokémon (Latias/Latios on R/S/E, Entei/Raikou/Suicine on FR/LG) the first time it is encountered.
 
 Feel free to share any rare/interesting .pk3 files in [#pkhexchange💱](https://discord.com/channels/1057088810950860850/1123523909745135616)!
 

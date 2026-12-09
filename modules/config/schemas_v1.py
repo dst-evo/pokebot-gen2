@@ -196,7 +196,7 @@ class Logging(BaseConfig):
     """Schema for the logging configuration."""
 
     filename: ClassVar = "logging.yml"
-    save_pk3: LoggingSavePK3 = Field(default_factory=lambda: LoggingSavePK3())
+    save_pk2: LoggingSavePK2 = Field(default_factory=lambda: LoggingSavePK2())
     create_save_state_for_shiny: bool = True
     log_encounters: bool = False
     log_encounters_to_console: bool = True
@@ -204,9 +204,22 @@ class Logging(BaseConfig):
     shiny_gifs: bool = True
     tcg_cards: bool = True
 
+    @model_validator(mode="before")
+    @classmethod
+    def rename_save_pk3(cls, values):
+        """Older `logging.yml` files call the `save_pk2` section `save_pk3`."""
+        if isinstance(values, dict) and "save_pk3" in values:
+            values = dict(values)
+            legacy = values.pop("save_pk3")
+            values.setdefault("save_pk2", legacy)
+        return values
 
-class LoggingSavePK3(BaseConfig):
-    """Schema for the save_pk3 section in the Logging config."""
+
+class LoggingSavePK2(BaseConfig):
+    """Schema for the save_pk2 section in the Logging config.
+
+    On Gen 2 games this creates .pk2 files, on Gen 3 games .pk3 files.
+    """
 
     shiny: bool = True
     custom: bool = True

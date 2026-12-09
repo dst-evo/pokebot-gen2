@@ -127,6 +127,30 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class TestGen2Pk2Export(unittest.TestCase):
+    def test_pk2_layout(self):
+        from unittest import mock
+
+        def fake_encode(text, ignore_errors=False):
+            return bytes(0x80 + (ord(c) - ord("A")) for c in text if "A" <= c <= "Z") + b"\x50"
+
+        pokemon = PokemonGen2(155, 0xAD, (33, 43, 0, 0), DVs.from_bytes(bytes([0x6B, 0xFE])), 5, 70, ot_id=0x3C78)
+        with mock.patch("modules.game.encode_string", fake_encode):
+            pk2 = pokemon.to_pk2("GOLD")
+        self.assertEqual(73, len(pk2))
+        self.assertEqual(bytes([1, 155, 0xFF]), pk2[:3])
+        self.assertEqual(pokemon.data, pk2[3:51])
+        self.assertEqual(bytes([0x86, 0x8E, 0x8B, 0x83]) + b"\x50" * 7, pk2[51:62])
+        self.assertEqual(b"\x50", pk2[62 + len("CYNDAQUIL") : 63 + len("CYNDAQUIL")])
+
+
+class TestLoggingConfigRename(unittest.TestCase):
+    def test_old_save_pk3_section_is_still_read(self):
+        from modules.config.schemas_v1 import Logging
+
+        self.assertFalse(Logging.rename_save_pk3({"save_pk3": {"shiny": False}})["save_pk2"]["shiny"])
+
+
 class TestGen2IVsViewSum(unittest.TestCase):
     def test_sum_counts_special_once(self):
         from modules.pokemon_gen2 import Gen2IVsView
