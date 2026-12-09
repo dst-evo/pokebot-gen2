@@ -12,7 +12,7 @@ from requests.exceptions import RequestException
 
 from modules.console import console
 from modules.context import context
-from modules.version import pokebot_version
+from modules.version import pokebot_name, pokebot_version
 
 _event_loop: AbstractEventLoop | None = None
 _message_queue: Queue["DiscordMessage"] = Queue()
@@ -107,7 +107,7 @@ async def _process_message(message: DiscordMessage) -> None:
             embed.set_footer(text=message.embed.footer)
         else:
             embed.set_footer(
-                text=f"ID: {context.config.discord.bot_id} | {context.rom.game_name}\nPokéBot Gen3 {pokebot_version}"
+                text=f"ID: {context.config.discord.bot_id} | {context.rom.game_name}\n{pokebot_name} {pokebot_version}"
             )
 
         embed.set_timestamp()

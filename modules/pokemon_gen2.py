@@ -196,7 +196,9 @@ class Gen2IVsView:
         self.special_defence = dvs.special
 
     def sum(self) -> int:
-        return self.hp + self.attack + self.defence + self.speed + self.special_attack + self.special_defence
+        # Gen 2 has a single Special DV, which this view shows as both Sp. Atk and Sp. Def. It is
+        # only counted once, so this matches the 'DV sum' shown elsewhere (0-75).
+        return self.hp + self.attack + self.defence + self.speed + self.special_attack
 
     def to_dict(self) -> dict:
         return {
