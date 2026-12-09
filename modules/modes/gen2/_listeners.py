@@ -37,10 +37,11 @@ def get_last_battle_outcome(ran_away: bool) -> BattleOutcome:
     return BattleOutcome.RanAway if ran_away else BattleOutcome.Draw
 
 
-# The last line of each text that the game shows when a wild battle starts, see
-# `data/text/battle.asm` in pokecrystal: 'Wild X appeared!', 'The hooked X attacked!'
-# (fishing) and 'X fell out of the tree!' (Headbutt).
-BATTLE_INTRO_TEXTS = ("appeared!", "attacked!", "of the tree!")
+# Parts of the texts that the game shows when a wild battle starts, see `data/text/battle.asm`
+# in pokecrystal: 'Wild X appeared!', 'The hooked X attacked!' (fishing) and 'X fell out of
+# the tree!' (Headbutt). The fishing text waits for a button press before it scrolls to its
+# last line, so its first line is used.
+BATTLE_INTRO_TEXTS = ("appeared!", "The hooked", "of the tree!")
 
 
 def is_battle_intro_text_visible() -> bool:
