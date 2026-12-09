@@ -125,3 +125,12 @@ class TestGen2DVs(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestGen2IVsViewSum(unittest.TestCase):
+    def test_sum_counts_special_once(self):
+        from modules.pokemon_gen2 import Gen2IVsView
+
+        dvs = DVs(attack=15, defense=15, speed=15, special=15)
+        self.assertEqual(75, Gen2IVsView(dvs).sum())
+        self.assertEqual(dvs.sum, Gen2IVsView(dvs).sum())
