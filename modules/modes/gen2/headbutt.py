@@ -5,6 +5,7 @@ from modules.memory import GameState, game_has_started, get_game_state, read_sym
 from modules.modes._interface import BotMode, BotModeError
 from modules.pokemon_gen2 import get_party_gen2
 from ._soft_reset import mash_button
+from ._storage import assert_space_for_pokemon
 from ._util import get_battle_mode, get_surrounding_collisions, is_script_running
 
 MOVE_HEADBUTT = 0x1D
@@ -49,6 +50,7 @@ class Gen2HeadbuttMode(BotMode):
     def run(self) -> Generator:
         if not party_knows_move(MOVE_HEADBUTT):
             raise BotModeError("None of your party Pokémon knows Headbutt.")
+        assert_space_for_pokemon()
 
         yield from self._wait_until_player_can_move()
         if get_surrounding_collisions()[get_facing_direction()] != COLLISION_HEADBUTT_TREE:

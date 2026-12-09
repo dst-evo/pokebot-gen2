@@ -2,7 +2,7 @@ import random
 from typing import Generator
 
 from modules.context import context
-from modules.memory import game_has_started, read_symbol
+from modules.memory import game_has_started
 from modules.modes._interface import BotModeError
 from ._util import get_battle_mode, is_script_running, player_is_standing_still, wait_frames
 
@@ -63,7 +63,3 @@ def soft_reset_to_overworld() -> Generator:
         mash_button("A", frame)
         yield
     yield from wait_frames(5)
-
-
-def get_party_count() -> int:
-    return read_symbol("wPartyCount", size=1)[0]

@@ -6,6 +6,7 @@ from modules.encounter import EncounterInfo, handle_encounter
 from modules.memory import game_has_started
 from modules.modes._interface import BattleAction, BotMode, BotModeError
 from ._soft_reset import mash_button, soft_reset_to_overworld
+from ._storage import assert_space_for_pokemon
 from ._util import get_battle_mode, is_script_running
 from .headbutt import party_knows_move
 
@@ -65,6 +66,7 @@ class Gen2RockSmashMode(BotMode):
             resets_without_encounter += 1
 
             yield from soft_reset_to_overworld()
+            assert_space_for_pokemon(in_saved_game=True)
             self._battle_encounter_handled = False
 
             # Talking to the rock asks 'Want to use ROCK SMASH?' with YES selected. Pressing A
