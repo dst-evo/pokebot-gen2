@@ -60,6 +60,7 @@ def main() -> None:
     parser.add_argument("profile", help="Name of the profile (a directory in `profiles/`).")
     parser.add_argument("--target", default="dst@192.168.1.17", help="SSH login of the Pi.")
     parser.add_argument("--remote-dir", default="pokebot-gen2", help="Bot folder on the Pi, relative to the home folder.")
+    parser.add_argument("--database", help="Path to the stats.db to copy, in place of the profile's own one.")
     parser.add_argument("--every", type=float, help="Keep running, and check for changes every this many seconds.")
     parser.add_argument("--log", help="Append messages to this file (useful under pythonw.exe).")
     args = parser.parse_args()
@@ -67,7 +68,7 @@ def main() -> None:
     if args.log:
         sys.stdout = sys.stderr = open(args.log, "a", encoding="utf-8", buffering=1)
 
-    database = BASE_PATH / "profiles" / args.profile / "stats.db"
+    database = Path(args.database) if args.database else BASE_PATH / "profiles" / args.profile / "stats.db"
     remote_path = f"{args.remote_dir}/profiles/{args.profile}/stats.db"
     pushed_change = None
     while True:

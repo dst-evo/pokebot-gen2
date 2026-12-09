@@ -22,7 +22,8 @@ main() {
     fi
     echo "Installing Python packages ..."
     "$dir/.venv/bin/pip" install --quiet --disable-pip-version-check \
-        "aiohttp~=3.13" "confz~=2.1" "numpy>=2.4,<2.6" "ruamel.yaml~=0.19.1"
+        "aiohttp~=3.13" "confz~=2.1" "numpy>=2.4,<2.6" "ruamel.yaml~=0.19.1" \
+        "rich~=15.0" "PyYAML~=6.0" "Pillow~=12.0" "cffi~=2.0"
 
     echo "Installing service (user $owner) ..."
     sed -e "s|/home/pi/pokebot-gen2|$dir|g" -e "s|^User=.*|User=$owner|" "$dir/pi/pokebot-dashboard.service" \
