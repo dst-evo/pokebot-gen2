@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from modules.battle_state import get_encounter_type, EncounterType, BattleOutcome
 from modules.console import console, print_stats, print_stats_gen2
 from modules.context import context
-from modules.files import save_pk3, make_string_safe_for_file_name
+from modules.files import save_pk2, save_pk3, make_string_safe_for_file_name
 from modules.gui.desktop_notification import desktop_notification
 from modules.map_data import get_map_enum
 from modules.memory import get_game_state, GameState
@@ -119,9 +119,9 @@ def is_repeat_encounter(pokemon: "Pokemon") -> bool:
 
 def _save_pokemon_file(pokemon: "Pokemon") -> None:
     if context.rom.is_gen2:
-        # TODO: `.pk2` export (PKHeX can import those), see Phase 1.1 of the Gen 2 port plan.
-        return
-    save_pk3(pokemon)
+        save_pk2(pokemon)
+    else:
+        save_pk3(pokemon)
 
 
 class EncounterValue(Enum):
@@ -258,7 +258,7 @@ def handle_encounter(
             if not repeat_encounter:
                 console.print(f"[bold yellow]Shiny {pokemon.species.name} found![/]")
                 alert = "Shiny found!", f"Found a ✨shiny {pokemon.species.name}✨! 🥳"
-                if context.config.logging.save_pk3.shiny:
+                if context.config.logging.save_pk2.shiny:
                     _save_pokemon_file(pokemon)
             is_of_interest = True
 
@@ -267,7 +267,7 @@ def handle_encounter(
                 filter_result = encounter_info.catch_filters_result
                 console.print(f"[pink green]Custom filter triggered for {pokemon.species.name}: '{filter_result}'[/]")
                 alert = "Custom filter triggered!", f"Found a {pokemon.species.name} that matched one of your filters."
-                if context.config.logging.save_pk3.custom:
+                if context.config.logging.save_pk2.custom:
                     _save_pokemon_file(pokemon)
             is_of_interest = True
 
@@ -276,7 +276,7 @@ def handle_encounter(
                 console.print(f"[pink yellow]Roaming {pokemon.species.name} found![/]")
                 alert = "Roaming Pokémon found!", f"Encountered a roaming {pokemon.species.name}."
                 # If this is the first time the Roamer is encountered
-                if pokemon.species not in get_pokedex().seen_species and context.config.logging.save_pk3.roamer:
+                if pokemon.species not in get_pokedex().seen_species and context.config.logging.save_pk2.roamer:
                     _save_pokemon_file(pokemon)
             is_of_interest = True
 
@@ -285,7 +285,7 @@ def handle_encounter(
                 console.print(
                     f"[bold yellow]{pokemon.species.name} is on the catch block list, skipping encounter...[/]"
                 )
-                if context.config.logging.save_pk3.shiny:
+                if context.config.logging.save_pk2.shiny:
                     _save_pokemon_file(pokemon)
             is_of_interest = False
 
@@ -295,7 +295,7 @@ def handle_encounter(
                     f"[bold yellow]{pokemon.species.name} is on the catch block list, skipping encounter...[/]"
                 )
                 # If this is the first time the Roamer is encountered
-                if pokemon.species not in get_pokedex().seen_species and context.config.logging.save_pk3.roamer:
+                if pokemon.species not in get_pokedex().seen_species and context.config.logging.save_pk2.roamer:
                     _save_pokemon_file(pokemon)
             is_of_interest = False
 

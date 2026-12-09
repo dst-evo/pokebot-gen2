@@ -16,15 +16,15 @@ desktop_notifications: true
 # Log information about wild encounters (or gift Pokémon) to the console.
 log_encounters_to_console: true
 
-# Save .pk3 files that can be used with PKHeX. These are stored in
-# the `pokemon/` directory inside the profile directory.
-save_pk3:
-  # Create .pk3 files for Shiny encounters
+# Save .pk2 files (.pk3 on Gen 3 games) that can be used with PKHeX.
+# These are stored in the `pokemon/` directory inside the profile directory.
+save_pk2:
+  # Create .pk2 files for Shiny encounters
   shiny: true
-  # Create .pk3 files for Pokémon that match your custom catch filters.
+  # Create .pk2 files for Pokémon that match your custom catch filters.
   custom: true
-  # Create .pk3 files for the Roaming Pokémon (Latias/Latios on R/S/E,
-  # Entei/Raikou/Suicine on FR/LG) the first time it is encountered.
+  # Create .pk2 files for the Roaming Pokémon (Raikou/Entei in Crystal)
+  # the first time it is encountered.
   roamer: true
 
 # Save short GIF clips of the start of a battle whenever a Shiny is
