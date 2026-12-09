@@ -4,7 +4,7 @@ rich_presence: false
 global_webhook_url: ""
 iv_format: formatted # `basic`, `formatted`
 delay: 0
-bot_id: PokéBot Gen3
+bot_id: PokéBot Gen2
 
 # Shiny Pokémon encounters
 shiny_pokemon_encounter:

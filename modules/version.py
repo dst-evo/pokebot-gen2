@@ -10,7 +10,7 @@
 import contextlib
 from modules.runtime import get_base_path
 
-pokebot_name = "PokéBot Gen3"
+pokebot_name = "PokéBot Gen2"
 pokebot_version = "dev"
 
 with contextlib.suppress(Exception):
