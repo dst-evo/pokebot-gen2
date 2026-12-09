@@ -10,7 +10,9 @@ import time
 from typing import Generator
 
 from modules.console import console
+from modules.clock_gen2 import get_game_time, get_time_of_day, set_time_of_day
 from modules.context import context
+from modules.memory import GameState
 from modules.modes._interface import BotListener, BotMode, FrameInfo
 from modules.pokemon_gen2 import BATTLE_TYPES, BATTLE_TYPE_FORCE_SHINY, PokemonGen2, get_battle_type, get_wild_opponent
 from ._util import get_battle_menu_cursor, get_battle_mode, press_and_wait, screen_contains_text, wait_frames
@@ -146,6 +148,56 @@ class Gen2BattleListener(BotListener):
 
         if context.bot_mode != "Manual":
             context.controller_stack.append(run_away_from_wild_battle())
+
+
+class Gen2ClockListener(BotListener):
+    """
+    Applies the `gen2_time_of_day` setting from `clock.yml` once the player is in the overworld,
+    and again whenever the setting changes.
+
+    Bot listeners are recreated when the emulator is reset, so this also runs after every soft
+    reset. With a stopped clock that changes nothing, because the game reads the same time.
+    """
+
+    # The game reads the RTC on its own schedule, so the result is checked a little later.
+    FRAMES_UNTIL_CHECK = 120
+    MAX_ATTEMPTS = 3
+
+    def __init__(self):
+        self._applied_setting: str | None = None
+        self._frames_until_check: int | None = None
+        self._attempts = 0
+
+    def handle_frame(self, bot_mode: BotMode, frame: FrameInfo):
+        setting = context.config.clock.gen2_time_of_day
+        if frame.game_state != GameState.OVERWORLD:
+            return
+
+        if setting != self._applied_setting:
+            set_time_of_day(setting)
+            self._applied_setting = setting
+            self._attempts = 1
+            self._frames_until_check = self.FRAMES_UNTIL_CHECK if setting != "real" else None
+            return
+
+        if self._frames_until_check is None:
+            return
+        self._frames_until_check -= 1
+        if self._frames_until_check > 0:
+            return
+
+        hours, minutes = get_game_time()
+        if get_time_of_day(hours) == setting:
+            self._frames_until_check = None
+            console.print(f"[cyan]Clock stopped at {hours:02d}:{minutes:02d} ({setting}).[/]")
+        elif self._attempts < self.MAX_ATTEMPTS:
+            # mGBA's RTC and the game's clock can be off by a bit; adjust from the new reading.
+            set_time_of_day(setting)
+            self._attempts += 1
+            self._frames_until_check = self.FRAMES_UNTIL_CHECK
+        else:
+            self._frames_until_check = None
+            console.print(f"[yellow]Could not move the clock to the {setting}, it shows {hours:02d}:{minutes:02d}.[/]")
 
 
 def run_away_from_wild_battle() -> Generator:

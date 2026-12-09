@@ -1,0 +1,11 @@
+# Pokémon Crystal only: keeps the game's clock at a fixed time of day, which decides which
+# wild Pokémon appear (some only show up in the morning or at night.)
+#
+#   real:    the clock runs normally, using your computer's time.
+#   morning: the clock is moved forward to 7:00 and stopped there (morning is 4:00-9:59.)
+#   day:     the clock is moved forward to 14:00 and stopped there (day is 10:00-17:59.)
+#   night:   the clock is moved forward to 22:00 and stopped there (night is 18:00-3:59.)
+#
+# While the clock is stopped, the day does not change either, so daily events (e.g. the weekly
+# siblings, the Lapras on Fridays) stay on the same day.
+gen2_time_of_day: real
