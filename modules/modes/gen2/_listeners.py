@@ -15,6 +15,7 @@ from modules.encounter import EncounterInfo, handle_encounter, log_encounter
 from modules.memory import read_symbol
 from modules.modes._interface import BattleAction, BotListener, BotMode, FrameInfo
 from modules.pokemon_gen2 import BATTLE_TYPE_FORCE_SHINY, get_battle_type, get_wild_opponent
+from ._storage import has_space_for_pokemon
 from ._util import get_battle_menu_cursor, get_battle_mode, press_and_wait, screen_contains_text, wait_frames
 
 BATTLE_MODE_WILD = 1
@@ -71,6 +72,13 @@ class Gen2BattleListener(BotListener):
                 outcome = get_last_battle_outcome(ran_away=self._action == BattleAction.RunAway)
                 context.stats.log_end_of_battle(outcome, self._encounter)
                 bot_mode.on_battle_ended(outcome)
+                if context.bot_mode != "Manual" and not has_space_for_pokemon():
+                    context.message = (
+                        "The party and the current PC box are full, so the next shiny could not be caught. "
+                        "Switch to a box with space and start the bot again."
+                    )
+                    console.print(f"[yellow]{context.message}[/]")
+                    context.set_manual_mode()
             self._encounter = None
 
         # The opponent's data (`wEnemyMon`) is generated before the battle intro. Once the
