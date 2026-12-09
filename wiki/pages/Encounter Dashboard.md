@@ -1,0 +1,113 @@
+🏠 [`pokebot-gen3` Wiki Home](../Readme.md)
+
+# 📊 Encounter Dashboard
+
+A live web page that shows what the bot has encountered, updated as encounters happen:
+
+- encounters per hour (current rate, last 60 minutes, and a chart of the last 24 hours)
+- the current shiny phase: encounters, how long it has been running, the current streak, and
+  the chance that a shiny (1/8192) would have shown up by now
+- totals per species, with the best DV sum and closest-to-shiny value per species
+- DV records for this phase and all time: best and worst DV sum, closest to shiny, and near
+  misses (only one DV off shiny)
+- the last 25 encounters with their DVs (DVs that match a shiny combination are highlighted)
+- the shiny log
+
+The dashboard only **reads** the profile's `stats.db`, through a read-only SQLite connection.
+It never writes to it.
+
+Encounters per hour, DV records and the recent encounters list come from the `encounters`
+table, which only has a row for every encounter if `log_encounters` is enabled in
+[`logging.yml`](Console,%20Logging%20and%20Image%20Config.md). Totals and the shiny phase work either way.
+
+## Opening it
+
+There are two ways. Both show the same page.
+
+### 1. From the bot's HTTP server
+
+If the [HTTP server](Configuration%20-%20HTTP%20Server.md) is enabled in `profiles/http.yml`,
+the dashboard is at [http://127.0.0.1:8888/dashboard](http://127.0.0.1:8888/dashboard) while
+the bot runs. It updates right away on every encounter (through the bot's event stream).
+
+### 2. Standalone
+
+```
+python dashboard.py <profile name>
+```
+
+This starts a small web server just for the dashboard on
+[http://127.0.0.1:8889/](http://127.0.0.1:8889/) and opens it in your browser. It works while
+the bot runs (it checks for new encounters every 3 seconds), while the bot is stopped, and with
+the bot's HTTP server turned off.
+
+Options:
+
+- `--port 8889`: the port to listen on
+- `--host 127.0.0.1`: the address to listen on (see below)
+- `--database path/to/stats.db`: read another `stats.db` file than the profile's own
+- `--no-browser`: do not open a browser
+
+## Opening it from other devices (phone, Raspberry Pi, ...)
+
+By default, both servers only listen on `127.0.0.1`, so only the computer they run on can open
+the dashboard. To open it from other devices on your local network:
+
+- Standalone: `python dashboard.py <profile name> --host 0.0.0.0`, then open
+  `http://<IP of that computer>:8889/` on the other device.
+- Bot's HTTP server: set `ip: 0.0.0.0` in `profiles/http.yml`. Note that the bot's HTTP server
+  can also control the bot (inputs, emulator settings), and it has no password, so anyone on
+  your network could use that. The standalone dashboard is read-only, which makes it the better
+  choice to share on the network.
+
+Your firewall may ask whether to allow Python to accept connections the first time.
+
+## Running on a Raspberry Pi
+
+**The standalone dashboard** runs on a Raspberry Pi (64-bit Raspberry Pi OS) without changes.
+It does not need libmgba, only Python 3.11+ and these packages:
+
+```
+python3 -m venv .venv
+.venv/bin/pip install "aiohttp~=3.13" "confz~=2.1" "numpy>=2.4,<2.6" "ruamel.yaml~=0.19.1"
+.venv/bin/python dashboard.py <profile name> --host 0.0.0.0
+```
+
+It needs the profile's `stats.db` on the Pi, so this fits when the bot also runs on the Pi.
+Do not point it at a `stats.db` on a network share while the bot writes to it from another
+computer: SQLite's locking does not work reliably over network file systems. If the bot runs on
+your PC, run the dashboard on the PC with `--host 0.0.0.0` instead, and open it from the Pi (or
+any other device) in a browser.
+
+**The bot itself** needs libmgba-py, and its prebuilt releases (0.2.0) only cover Windows,
+macOS and x86-64 Ubuntu, not ARM Linux. `requirements.py` downloads the Ubuntu build on any
+Linux, which will not load on a Pi. To run the bot on a Pi you would have to build
+[libmgba-py](https://github.com/hanzi/libmgba-py) from source on the Pi and put the result in
+the `mgba/` directory. Then run the bot without a GUI:
+
+```
+python pokebot.py <profile name> --headless
+```
+
+To start the dashboard when the Pi boots, a systemd service like this one works
+(change the user and paths):
+
+```ini
+# /etc/systemd/system/pokebot-dashboard.service
+[Unit]
+Description=Pokebot encounter dashboard
+After=network-online.target
+
+[Service]
+User=pi
+WorkingDirectory=/home/pi/pokebot-gen2
+ExecStart=/home/pi/pokebot-gen2/.venv/bin/python dashboard.py <profile name> --host 0.0.0.0 --no-browser
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```
+sudo systemctl enable --now pokebot-dashboard
+```

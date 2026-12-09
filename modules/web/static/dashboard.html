@@ -1,0 +1,637 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Encounter dashboard</title>
+    <style>
+        :root {
+            --bg: #f4f4f2;
+            --surface-1: #ffffff;
+            --surface-2: #f0f0ee;
+            --border: #e2e2df;
+            --text-primary: #191919;
+            --text-secondary: #666666;
+            --series-1: #257de0;
+            --good: #0a8a1f;
+            --warning: #b7790a;
+            --critical: #dc3c3d;
+            --shiny: #b7790a;
+            --shiny-bg: #fff4d6;
+        }
+
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --bg: #111111;
+                --surface-1: #191919;
+                --surface-2: #222222;
+                --border: #2e2e2e;
+                --text-primary: #efefef;
+                --text-secondary: #9c9c9c;
+                --series-1: #338ced;
+                --good: #0aac23;
+                --warning: #fbb315;
+                --critical: #eb6263;
+                --shiny: #fbb315;
+                --shiny-bg: #3a2f12;
+            }
+        }
+
+        * { box-sizing: border-box; }
+
+        body {
+            margin: 0;
+            background: var(--bg);
+            color: var(--text-primary);
+            font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+            font-variant-numeric: tabular-nums;
+        }
+
+        main { max-width: 1280px; margin: 0 auto; padding: 20px 20px 40px; }
+
+        header {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 8px 16px;
+            margin-bottom: 16px;
+        }
+
+        h1 { font-size: 20px; margin: 0; font-weight: 600; }
+        h1 .profile { color: var(--text-secondary); font-weight: 400; }
+        h2 { font-size: 14px; margin: 0 0 12px; font-weight: 600; }
+
+        .status { color: var(--text-secondary); display: flex; align-items: center; gap: 8px; }
+        .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-secondary); }
+        .dot.live { background: var(--good); box-shadow: 0 0 0 3px color-mix(in srgb, var(--good) 25%, transparent); }
+        .dot.idle { background: var(--warning); }
+        .dot.error { background: var(--critical); }
+
+        .grid { display: grid; gap: 12px; }
+        .kpis { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); margin-bottom: 12px; }
+        .two { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); margin-bottom: 12px; }
+        @media (max-width: 900px) { .two { grid-template-columns: minmax(0, 1fr); } }
+
+        .card {
+            background: var(--surface-1);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 14px 16px;
+            min-width: 0;
+        }
+
+        .kpi .label { color: var(--text-secondary); font-size: 12px; }
+        .kpi .value { font-size: 28px; font-weight: 600; line-height: 1.2; margin-top: 2px; }
+        .kpi .sub { color: var(--text-secondary); font-size: 12px; margin-top: 2px; }
+
+        .progress { height: 6px; background: var(--surface-2); border-radius: 3px; margin-top: 8px; overflow: hidden; }
+        .progress > div { height: 100%; background: var(--series-1); border-radius: 3px; }
+
+        /* Chart */
+        .chart { position: relative; }
+        .chart svg { display: block; width: 100%; height: 180px; overflow: visible; }
+        .chart .grid-line { stroke: var(--border); stroke-width: 1; }
+        .chart .axis-label { fill: var(--text-secondary); font-size: 11px; }
+        .chart .bar { fill: var(--series-1); }
+        .chart .hit { fill: transparent; cursor: default; }
+        .chart .hit:hover + .bar, .chart .bar.hover { opacity: .75; }
+        .tooltip {
+            position: absolute;
+            pointer-events: none;
+            background: var(--surface-1);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 6px 8px;
+            font-size: 12px;
+            white-space: nowrap;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, .15);
+            display: none;
+            transform: translate(-50%, -100%);
+        }
+        .tooltip strong { display: block; }
+
+        /* Records */
+        .records { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .record { background: var(--surface-2); border-radius: 8px; padding: 10px 12px; display: flex; gap: 10px; align-items: center; min-width: 0; }
+        .record img { width: 40px; height: 40px; image-rendering: pixelated; flex: none; }
+        .record .label { color: var(--text-secondary); font-size: 12px; }
+        .record .value { font-size: 18px; font-weight: 600; }
+        .record .detail { color: var(--text-secondary); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .records .wide { grid-column: span 2; }
+        .scope { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; font-size: 12px; }
+        .scope button { border: 0; background: transparent; color: var(--text-secondary); padding: 3px 10px; cursor: pointer; font: inherit; }
+        .scope button.active { background: var(--surface-2); color: var(--text-primary); }
+        .card-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 8px; }
+        .card-head h2 { margin: 0; }
+
+        /* Tables */
+        .table-wrap { overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; }
+        th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+        th { color: var(--text-secondary); font-weight: 500; font-size: 12px; }
+        td.num, th.num { text-align: right; }
+        tr:last-child td { border-bottom: 0; }
+        td img { width: 32px; height: 32px; image-rendering: pixelated; vertical-align: middle; margin: -6px 4px -6px -4px; }
+        tr.shiny td { background: var(--shiny-bg); }
+        tr.new td { animation: flash 1.5s ease-out; }
+        @keyframes flash { from { background: color-mix(in srgb, var(--series-1) 22%, transparent); } }
+        .muted { color: var(--text-secondary); }
+        .share { display: inline-block; width: 60px; height: 6px; background: var(--surface-2); border-radius: 3px; vertical-align: middle; margin-left: 6px; overflow: hidden; }
+        .share > span { display: block; height: 100%; background: var(--series-1); border-radius: 3px; }
+
+        .dvs { display: inline-flex; gap: 3px; }
+        .dv { display: inline-block; min-width: 22px; text-align: center; padding: 0 3px; border-radius: 4px; background: var(--surface-2); font-size: 12px; }
+        .dv.hit { outline: 1px solid var(--good); color: var(--good); font-weight: 600; }
+        .badge { display: inline-block; padding: 0 6px; border-radius: 4px; font-size: 12px; background: var(--surface-2); }
+        .badge.shiny { background: var(--shiny-bg); color: var(--shiny); font-weight: 600; }
+        .badge.near { color: var(--good); font-weight: 600; }
+
+        .empty { color: var(--text-secondary); padding: 8px 0; }
+        .note { color: var(--text-secondary); font-size: 12px; margin-top: 8px; }
+        .banner { background: var(--surface-1); border: 1px solid var(--critical); border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; display: none; }
+    </style>
+</head>
+<body>
+<main>
+    <header>
+        <h1>Encounter dashboard <span class="profile" id="profile"></span></h1>
+        <div class="status"><span class="dot" id="status-dot"></span><span id="status-text">Loading…</span></div>
+    </header>
+
+    <div class="banner" id="error-banner"></div>
+
+    <section class="grid kpis">
+        <div class="card kpi">
+            <div class="label">Encounters per hour</div>
+            <div class="value" id="kpi-rate">–</div>
+            <div class="sub" id="kpi-rate-sub"></div>
+        </div>
+        <div class="card kpi">
+            <div class="label">Shiny phase</div>
+            <div class="value" id="kpi-phase">–</div>
+            <div class="sub" id="kpi-phase-sub"></div>
+        </div>
+        <div class="card kpi">
+            <div class="label">Chance a shiny would have shown up by now</div>
+            <div class="value" id="kpi-odds">–</div>
+            <div class="progress"><div id="kpi-odds-bar" style="width: 0"></div></div>
+            <div class="sub" id="kpi-odds-sub"></div>
+        </div>
+        <div class="card kpi">
+            <div class="label">Total encounters</div>
+            <div class="value" id="kpi-total">–</div>
+            <div class="sub" id="kpi-total-sub"></div>
+        </div>
+    </section>
+
+    <section class="grid two">
+        <div class="card">
+            <h2>Encounters per hour, last 24 hours</h2>
+            <div class="chart" id="chart">
+                <svg id="chart-svg" role="img" aria-label="Encounters per clock hour over the last 24 hours"></svg>
+                <div class="tooltip" id="chart-tooltip"></div>
+            </div>
+        </div>
+        <div class="card">
+            <div class="card-head">
+                <h2>Records</h2>
+                <div class="scope" id="records-scope">
+                    <button data-scope="phase" class="active">This phase</button>
+                    <button data-scope="total">All time</button>
+                </div>
+            </div>
+            <div class="records" id="records"></div>
+            <div class="note" id="records-note"></div>
+        </div>
+    </section>
+
+    <section class="grid two">
+        <div class="card">
+            <h2>Recent encounters</h2>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                    <tr>
+                        <th>Time</th>
+                        <th>Pokémon</th>
+                        <th title="HP / Attack / Defense / Speed / Special. Green: matches a shiny DV.">DVs (HP Atk Def Spe Spc)</th>
+                        <th class="num" title="Sum of all five DVs, 0–75">DV sum</th>
+                        <th class="num" title="Distance to the closest shiny DV combination. 0 is shiny.">Shiny dist.</th>
+                        <th>Map</th>
+                        <th>Outcome</th>
+                    </tr>
+                    </thead>
+                    <tbody id="recent"></tbody>
+                </table>
+            </div>
+        </div>
+        <div class="card">
+            <h2>Species</h2>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                    <tr>
+                        <th>Species</th>
+                        <th class="num">Phase</th>
+                        <th class="num">Total</th>
+                        <th class="num" title="Shinies encountered">✦</th>
+                        <th class="num" title="Best DV sum (this phase / all time)">Best DV sum</th>
+                        <th class="num" title="Closest to shiny (this phase / all time). 0 is shiny.">Closest</th>
+                    </tr>
+                    </thead>
+                    <tbody id="species"></tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+
+    <section class="card" id="shiny-log-card" style="display: none">
+        <h2>Shiny log</h2>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                <tr>
+                    <th>Found</th>
+                    <th>Pokémon</th>
+                    <th class="num">Phase encounters</th>
+                    <th class="num">DV sum</th>
+                </tr>
+                </thead>
+                <tbody id="shiny-log"></tbody>
+            </table>
+        </div>
+    </section>
+</main>
+
+<script>
+    const POLL_INTERVAL_MS = 3000;
+    const IDLE_AFTER_SECONDS = 120;
+
+    let latest = null;
+    let lastNewestEncounterId = null;
+    let recordsScope = "phase";
+    let fetchInFlight = false;
+    let fetchQueued = false;
+    let lastFetchError = null;
+    let eventSource = null;
+
+    const numberFormat = new Intl.NumberFormat();
+    const percentFormat = new Intl.NumberFormat(undefined, {style: "percent", maximumFractionDigits: 1});
+    const timeFormat = new Intl.DateTimeFormat(undefined, {hour: "2-digit", minute: "2-digit", second: "2-digit"});
+    const hourFormat = new Intl.DateTimeFormat(undefined, {hour: "2-digit", minute: "2-digit"});
+    const dateTimeFormat = new Intl.DateTimeFormat(undefined, {dateStyle: "medium", timeStyle: "short"});
+
+    function $(id) {
+        return document.getElementById(id);
+    }
+
+    function escapeHtml(value) {
+        return String(value ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+    }
+
+    function spritePath(speciesName, shiny = false) {
+        const fileName = speciesName
+            .replaceAll("♂", "_m")
+            .replaceAll("♀", "_f")
+            .replaceAll("!", "em")
+            .replaceAll("?", "qm")
+            .replaceAll(/[^-_.()' a-zA-Z0-9]/g, "_");
+        return `/static/sprites/pokemon/${shiny ? "shiny" : "normal"}/${encodeURIComponent(fileName)}.png`;
+    }
+
+    function sprite(speciesName, shiny = false) {
+        return `<img src="${spritePath(speciesName, shiny)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">`;
+    }
+
+    function formatDuration(seconds) {
+        seconds = Math.max(0, Math.floor(seconds));
+        const days = Math.floor(seconds / 86400);
+        const hours = Math.floor((seconds % 86400) / 3600);
+        const minutes = Math.floor((seconds % 3600) / 60);
+        if (days > 0) return `${days}d ${hours}h`;
+        if (hours > 0) return `${hours}h ${minutes}m`;
+        if (minutes > 0) return `${minutes}m ${seconds % 60}s`;
+        return `${seconds}s`;
+    }
+
+    function ago(isoTime) {
+        if (!isoTime) return "never";
+        return `${formatDuration((Date.now() - new Date(isoTime).getTime()) / 1000)} ago`;
+    }
+
+    function genderSymbol(gender) {
+        return gender === "male" ? " ♂" : gender === "female" ? " ♀" : "";
+    }
+
+    function dvsHtml(dvs) {
+        // Shiny DVs: Def, Spe and Spc 10, Atk with bit 1 set (2, 3, 6, 7, 10, 11, 14, 15).
+        const cells = [
+            ["HP", dvs.hp, false],
+            ["Atk", dvs.attack, (dvs.attack & 2) !== 0],
+            ["Def", dvs.defense, dvs.defense === 10],
+            ["Spe", dvs.speed, dvs.speed === 10],
+            ["Spc", dvs.special, dvs.special === 10],
+        ];
+        return `<span class="dvs">${cells.map(([name, value, hit]) =>
+            `<span class="dv${hit ? " hit" : ""}" title="${name} ${value}">${value}</span>`).join("")}</span>`;
+    }
+
+    function shinyDistanceHtml(entry) {
+        if (entry.is_shiny) return `<span class="badge shiny">SHINY</span>`;
+        const near = entry.dvs_off === 1;
+        return `<span class="badge${near ? " near" : ""}" title="${entry.dvs_off} of 4 DVs off">${entry.shiny_value}</span>`;
+    }
+
+    function renderKpis(data) {
+        const bot = data.bot;
+        const rate = bot && bot.encounter_rate ? bot.encounter_rate : data.rate.encounters_per_hour;
+        $("kpi-rate").textContent = rate ? numberFormat.format(rate) : "–";
+        const rateParts = [`${numberFormat.format(data.rate.last_60_minutes)} in the last 60 min`];
+        if (bot && bot.encounter_rate_at_1x) rateParts.push(`${numberFormat.format(bot.encounter_rate_at_1x)}/h at 1×`);
+        $("kpi-rate-sub").textContent = rateParts.join(" · ");
+
+        const phase = data.phase;
+        if (phase) {
+            $("kpi-phase").textContent = numberFormat.format(phase.encounters);
+            const elapsed = (Date.now() - new Date(phase.start_time).getTime()) / 1000;
+            const parts = [`running for ${formatDuration(elapsed)}`];
+            if (phase.current_streak) parts.push(`streak ${numberFormat.format(phase.current_streak.value)} ${phase.current_streak.species_name}`);
+            $("kpi-phase-sub").textContent = parts.join(" · ");
+
+            const chance = phase.shiny_chance_so_far;
+            $("kpi-odds").textContent = percentFormat.format(chance);
+            $("kpi-odds-bar").style.width = `${(chance * 100).toFixed(1)}%`;
+            const ratio = phase.encounters / data.shiny_odds;
+            const ratioFormat = new Intl.NumberFormat(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2});
+            $("kpi-odds-sub").textContent = `${ratioFormat.format(ratio)}× the 1/${numberFormat.format(data.shiny_odds)} odds`;
+        } else {
+            $("kpi-phase").textContent = "0";
+            $("kpi-phase-sub").textContent = "No encounters in this phase yet";
+            $("kpi-odds").textContent = "–";
+            $("kpi-odds-bar").style.width = "0";
+            $("kpi-odds-sub").textContent = "";
+        }
+
+        const totals = data.totals;
+        $("kpi-total").textContent = numberFormat.format(totals.encounters);
+        $("kpi-total-sub").textContent =
+            `${numberFormat.format(totals.shiny_encounters)} shiny · ${numberFormat.format(totals.catches)} caught · ${totals.species_seen} species`;
+    }
+
+    function niceMax(value) {
+        if (value <= 5) return 5;
+        const magnitude = Math.pow(10, Math.floor(Math.log10(value)));
+        for (const step of [1, 2, 2.5, 5, 10]) {
+            if (step * magnitude >= value) return step * magnitude;
+        }
+        return 10 * magnitude;
+    }
+
+    function renderChart(data) {
+        const svg = $("chart-svg");
+        const width = svg.clientWidth || 600;
+        const height = 180;
+        const left = 44, right = 4, top = 8, bottom = 22;
+        const hours = data.rate.hourly;
+        const maxValue = niceMax(Math.max(...hours.map(h => h.count), 1));
+        const plotWidth = width - left - right;
+        const plotHeight = height - top - bottom;
+        const slot = plotWidth / hours.length;
+        const barWidth = Math.max(2, slot - 2); // 2px gap between bars
+        const y = value => top + plotHeight - (value / maxValue) * plotHeight;
+
+        let html = "";
+        for (let i = 0; i <= 4; i++) {
+            const value = (maxValue / 4) * i;
+            const yy = Math.round(y(value)) + 0.5;
+            html += `<line class="grid-line" x1="${left}" x2="${width - right}" y1="${yy}" y2="${yy}"/>`;
+            html += `<text class="axis-label" x="${left - 6}" y="${yy + 4}" text-anchor="end">${numberFormat.format(value)}</text>`;
+        }
+
+        hours.forEach((hour, i) => {
+            const x = left + i * slot + (slot - barWidth) / 2;
+            const barHeight = Math.max(0, (hour.count / maxValue) * plotHeight);
+            if (hour.count > 0) {
+                const r = Math.min(4, barWidth / 2, barHeight);
+                const yTop = top + plotHeight - barHeight;
+                const yBottom = top + plotHeight;
+                // Rounded top corners, square at the baseline.
+                html += `<path class="bar" data-index="${i}" d="M${x},${yBottom} L${x},${yTop + r} Q${x},${yTop} ${x + r},${yTop} L${x + barWidth - r},${yTop} Q${x + barWidth},${yTop} ${x + barWidth},${yTop + r} L${x + barWidth},${yBottom} Z"/>`;
+            }
+            if (i % 3 === 2 || i === hours.length - 1) {
+                const label = i === hours.length - 1 ? "now" : hourFormat.format(new Date(hour.hour_start));
+                html += `<text class="axis-label" x="${x + barWidth / 2}" y="${height - 6}" text-anchor="middle">${label}</text>`;
+            }
+            html += `<rect class="hit" data-index="${i}" x="${left + i * slot}" y="${top}" width="${slot}" height="${plotHeight}"/>`;
+        });
+
+        svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+        svg.innerHTML = html;
+
+        const tooltip = $("chart-tooltip");
+        svg.querySelectorAll(".hit").forEach(rect => {
+            rect.addEventListener("mouseenter", () => {
+                const index = Number(rect.dataset.index);
+                const hour = hours[index];
+                const start = new Date(hour.hour_start);
+                const end = new Date(start.getTime() + 3600 * 1000);
+                tooltip.innerHTML = `<strong>${numberFormat.format(hour.count)} encounters</strong>${hourFormat.format(start)}–${hourFormat.format(end)}`;
+                const barTop = y(hour.count);
+                tooltip.style.left = `${(left + index * slot + slot / 2) / width * 100}%`;
+                tooltip.style.top = `${barTop - 6}px`;
+                tooltip.style.display = "block";
+                svg.querySelectorAll(".bar").forEach(bar => bar.classList.toggle("hover", bar.dataset.index === rect.dataset.index));
+            });
+            rect.addEventListener("mouseleave", () => {
+                tooltip.style.display = "none";
+                svg.querySelectorAll(".bar").forEach(bar => bar.classList.remove("hover"));
+            });
+        });
+    }
+
+    function recordHtml(label, record, valueText, detailText, wide = false) {
+        if (!record) {
+            return `<div class="record${wide ? " wide" : ""}"><div><div class="label">${label}</div><div class="value">–</div></div></div>`;
+        }
+        return `<div class="record${wide ? " wide" : ""}" title="Encounter #${record.encounter_id}, ${dateTimeFormat.format(new Date(record.time))}">
+            ${sprite(record.species_name)}
+            <div style="min-width: 0">
+                <div class="label">${label}</div>
+                <div class="value">${valueText}</div>
+                <div class="detail">${escapeHtml(record.species_name)} · ${detailText}</div>
+            </div>
+        </div>`;
+    }
+
+    function dvText(dvs) {
+        return `${dvs.hp}/${dvs.attack}/${dvs.defense}/${dvs.speed}/${dvs.special}`;
+    }
+
+    function renderRecords(data) {
+        const records = recordsScope === "phase" ? (data.phase ? data.phase.records : null) : data.records;
+        if (!records) {
+            $("records").innerHTML = `<div class="empty">No encounters in this phase yet.</div>`;
+            $("records-note").textContent = "";
+            return;
+        }
+        const closest = records.closest_to_shiny;
+        const streak = recordsScope === "phase" && data.phase ? data.phase.longest_streak : null;
+        $("records").innerHTML = [
+            recordHtml("Best DV sum", records.best_dv_sum,
+                records.best_dv_sum ? `${records.best_dv_sum.dv_sum} / 75` : "",
+                records.best_dv_sum ? dvText(records.best_dv_sum.dvs) : ""),
+            recordHtml("Closest to shiny", closest,
+                closest ? `${closest.shiny_value} away` : "",
+                closest ? `${closest.dvs_off} of 4 DVs off · ${dvText(closest.dvs)}` : ""),
+            recordHtml("Worst DV sum", records.worst_dv_sum,
+                records.worst_dv_sum ? `${records.worst_dv_sum.dv_sum} / 75` : "",
+                records.worst_dv_sum ? dvText(records.worst_dv_sum.dvs) : ""),
+            `<div class="record"><div><div class="label">Near misses (1 DV off)</div><div class="value">${numberFormat.format(records.near_misses)}</div>
+                <div class="detail">${streak ? `Longest streak: ${numberFormat.format(streak.value)} ${escapeHtml(streak.species_name)}` : `of ${numberFormat.format(records.logged_encounters)} logged`}</div></div></div>`,
+        ].join("");
+        $("records-note").textContent =
+            `From ${numberFormat.format(records.logged_encounters)} logged encounters. DVs shown as HP/Atk/Def/Spe/Spc.`;
+    }
+
+    function renderRecent(data) {
+        const newest = data.recent.length ? data.recent[0].encounter_id : null;
+        const previousNewest = lastNewestEncounterId;
+        lastNewestEncounterId = newest;
+        if (!data.recent.length) {
+            $("recent").innerHTML = `<tr><td colspan="7" class="empty">No logged encounters yet. Is <code>log_encounters</code> enabled in logging.yml?</td></tr>`;
+            return;
+        }
+        $("recent").innerHTML = data.recent.map(entry => {
+            const isNew = previousNewest !== null && entry.encounter_id > previousNewest;
+            const classes = [entry.is_shiny ? "shiny" : "", isNew ? "new" : ""].join(" ").trim();
+            return `<tr class="${classes}">
+                <td class="muted" title="${dateTimeFormat.format(new Date(entry.time))}">${timeFormat.format(new Date(entry.time))}</td>
+                <td>${sprite(entry.species_name, entry.is_shiny)}${escapeHtml(entry.species_name)}${genderSymbol(entry.gender)} <span class="muted">Lv. ${entry.level}</span></td>
+                <td>${dvsHtml(entry.dvs)}</td>
+                <td class="num">${entry.dv_sum}</td>
+                <td class="num">${shinyDistanceHtml(entry)}</td>
+                <td class="muted">${escapeHtml(entry.map ?? "")}</td>
+                <td class="muted">${escapeHtml(entry.outcome ?? (entry.type ?? ""))}</td>
+            </tr>`;
+        }).join("");
+    }
+
+    function renderSpecies(data) {
+        if (!data.species.length) {
+            $("species").innerHTML = `<tr><td colspan="6" class="empty">No encounters yet.</td></tr>`;
+            return;
+        }
+        const phaseTotal = data.phase ? data.phase.encounters : 0;
+        const pair = (phase, total) =>
+            `${phase ?? "–"} <span class="muted">/ ${total ?? "–"}</span>`;
+        $("species").innerHTML = data.species.map(entry => {
+            const share = phaseTotal ? entry.phase_encounters / phaseTotal : 0;
+            return `<tr>
+                <td title="Last seen ${ago(entry.last_encounter_time)}">${sprite(entry.species_name)}${escapeHtml(entry.species_name)}</td>
+                <td class="num" title="${percentFormat.format(share)} of this phase">${numberFormat.format(entry.phase_encounters)}<span class="share"><span style="width: ${(share * 100).toFixed(1)}%"></span></span></td>
+                <td class="num">${numberFormat.format(entry.total_encounters)}</td>
+                <td class="num">${entry.shiny_encounters ? `<span class="badge shiny">${entry.shiny_encounters}</span>` : `<span class="muted">0</span>`}</td>
+                <td class="num">${pair(entry.phase_best_dv_sum, entry.total_best_dv_sum)}</td>
+                <td class="num">${pair(entry.phase_closest_to_shiny, entry.total_closest_to_shiny)}</td>
+            </tr>`;
+        }).join("");
+    }
+
+    function renderShinyLog(data) {
+        $("shiny-log-card").style.display = data.shiny_log.length ? "" : "none";
+        $("shiny-log").innerHTML = data.shiny_log.map(entry => `<tr>
+            <td class="muted">${dateTimeFormat.format(new Date(entry.end_time))}</td>
+            <td>${entry.species_name ? sprite(entry.species_name, true) + escapeHtml(entry.species_name) + ` <span class="muted">Lv. ${entry.level}</span>` : `<span class="muted">not logged</span>`}</td>
+            <td class="num">${numberFormat.format(entry.encounters)}</td>
+            <td class="num">${entry.dv_sum ?? "–"}</td>
+        </tr>`).join("");
+    }
+
+    function renderStatus() {
+        const dot = $("status-dot");
+        const text = $("status-text");
+        if (lastFetchError) {
+            dot.className = "dot error";
+            text.textContent = `Cannot reach the dashboard server (${lastFetchError})`;
+            return;
+        }
+        if (!latest) return;
+        const lastTime = latest.totals.last_encounter_time;
+        const secondsSince = lastTime ? (Date.now() - new Date(lastTime).getTime()) / 1000 : Infinity;
+        dot.className = secondsSince < IDLE_AFTER_SECONDS ? "dot live" : "dot idle";
+        const parts = [`Last encounter ${ago(lastTime)}`];
+        if (latest.bot && latest.bot.bot_mode) parts.push(`mode: ${latest.bot.bot_mode}`);
+        if (!latest.bot) parts.push("standalone viewer");
+        if (latest.stale) parts.push("database busy, showing previous data");
+        text.textContent = parts.join(" · ");
+    }
+
+    function render(data) {
+        latest = data;
+        $("profile").textContent = data.profile ? `· ${data.profile}` : "";
+        document.title = data.phase
+            ? `${numberFormat.format(data.phase.encounters)} · Encounter dashboard`
+            : "Encounter dashboard";
+        renderKpis(data);
+        renderChart(data);
+        renderRecords(data);
+        renderRecent(data);
+        renderSpecies(data);
+        renderShinyLog(data);
+        renderStatus();
+    }
+
+    async function refresh() {
+        if (fetchInFlight) {
+            fetchQueued = true;
+            return;
+        }
+        fetchInFlight = true;
+        try {
+            const response = await fetch("/dashboard_data", {cache: "no-store"});
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const data = await response.json();
+            lastFetchError = null;
+            $("error-banner").style.display = "none";
+            render(data);
+            maybeSubscribe(data);
+        } catch (error) {
+            lastFetchError = error.message;
+            renderStatus();
+        } finally {
+            fetchInFlight = false;
+            if (fetchQueued) {
+                fetchQueued = false;
+                setTimeout(refresh, 500);
+            }
+        }
+    }
+
+    // When the page is served by the bot itself, it also pushes an event for every
+    // encounter, so the page can update right away instead of waiting for the next poll.
+    function maybeSubscribe(data) {
+        if (eventSource || !data.bot || typeof EventSource === "undefined") return;
+        eventSource = new EventSource("/stream_events?topic=WildEncounter");
+        eventSource.addEventListener("WildEncounter", () => refresh());
+    }
+
+    document.querySelectorAll("#records-scope button").forEach(button => {
+        button.addEventListener("click", () => {
+            recordsScope = button.dataset.scope;
+            document.querySelectorAll("#records-scope button").forEach(b => b.classList.toggle("active", b === button));
+            if (latest) renderRecords(latest);
+        });
+    });
+
+    window.addEventListener("resize", () => latest && renderChart(latest));
+    setInterval(refresh, POLL_INTERVAL_MS);
+    setInterval(() => {
+        // Keep "x seconds ago" texts moving between refreshes.
+        renderStatus();
+        if (latest) renderKpis(latest);
+    }, 1000);
+    refresh();
+</script>
+</body>
+</html>

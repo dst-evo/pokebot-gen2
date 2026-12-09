@@ -55,6 +55,7 @@ For quick help and support, reach out in Discord [#pokebot-gen3-support❔](http
 - 🥅 [Custom Catch Filters](pages/Configuration%20-%20Custom%20Catch%20Filters.md)
 - 💎 [Cheats](pages/Configuration%20-%20Cheats.md)
 - 📡 [HTTP Server](pages/Configuration%20-%20HTTP%20Server.md)
+- 📊 [Encounter Dashboard](pages/Encounter%20Dashboard.md)
 
 ### Customisation
 

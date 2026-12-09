@@ -577,6 +577,36 @@ def http_server(host: str, port: int) -> web.AppRunner:
 
         return web.json_response(context.stats.get_global_stats().to_dict())
 
+    dashboard_data = None
+
+    @route.get("/dashboard_data")
+    async def http_get_dashboard_data(request: web.Request):
+        """
+        ---
+        get:
+          description: Returns everything the live encounter dashboard (`/dashboard`) shows, read from the profile's stats database (read-only.)
+          responses:
+            200:
+              content:
+                application/json: {}
+          tags:
+            - stats
+        """
+
+        nonlocal dashboard_data
+        if dashboard_data is None:
+            from modules.web.dashboard import DashboardData
+
+            dashboard_data = DashboardData(context.profile.path / "stats.db", context.profile.path.name)
+
+        bot_info = {
+            "encounter_rate": context.stats.encounter_rate,
+            "encounter_rate_at_1x": context.stats.encounter_rate_at_1x,
+            "bot_mode": context.bot_mode,
+        }
+        # Reading the database blocks, so keep it off the event loop (it also serves the video stream.)
+        return web.json_response(await asyncio.to_thread(dashboard_data.snapshot, bot_info))
+
     @route.get("/fps")
     async def http_get_fps(request: web.Request):
         """
@@ -1022,6 +1052,10 @@ def http_server(host: str, port: int) -> web.AppRunner:
     @route.get("/static/stream-overlay/")
     async def http_stream_overlay_redirect(request: web.Request):
         raise web.HTTPFound(location="/static/stream-overlay/index.html")
+
+    @route.get("/dashboard")
+    async def http_dashboard(request: web.Request):
+        raise web.HTTPFound(location="/static/dashboard.html")
 
     @route.get("/")
     async def http_index(request: web.Request):
