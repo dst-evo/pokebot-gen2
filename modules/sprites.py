@@ -94,7 +94,8 @@ def generate_placeholder_image(width: int, height: int) -> PIL.Image:
 
 
 def _get_pokemon_sprite_path(pokemon_or_species: Pokemon | Species, sprite_directory: str) -> Path:
-    if isinstance(pokemon_or_species, Pokemon):
+    if isinstance(pokemon_or_species, Pokemon) or hasattr(pokemon_or_species, "species_name_for_stats"):
+        # The second case covers `PokemonGen2`, which is not a subclass of `Pokemon`.
         file_name = pokemon_or_species.species_name_for_stats
     elif pokemon_or_species.name == "Unown":
         # P for Pokebot!
