@@ -1,0 +1,98 @@
+"""
+Unit tests for the Gen 2 DV logic. These do not need a ROM.
+
+Run with: python -m unittest tests.test_gen2_dvs
+"""
+
+import unittest
+
+from modules.pokemon_gen2 import DVs, PokemonGen2
+
+
+class TestGen2DVs(unittest.TestCase):
+    def test_red_gyarados_dvs_are_shiny(self):
+        # The Lake of Rage Gyarados always has Atk 14 / Def 10 / Spe 10 / Spc 10.
+        dvs = DVs.from_bytes(bytes([0xEA, 0xAA]))
+        self.assertEqual((dvs.attack, dvs.defense, dvs.speed, dvs.special), (14, 10, 10, 10))
+        self.assertTrue(dvs.is_shiny)
+        self.assertEqual(dvs.hp, 0)
+        self.assertEqual(dvs.shiny_distance, 0)
+
+    def test_all_shiny_attack_values(self):
+        shiny_attack_values = {
+            attack for attack in range(16) if DVs(attack=attack, defense=10, speed=10, special=10).is_shiny
+        }
+        self.assertEqual(shiny_attack_values, {2, 3, 6, 7, 10, 11, 14, 15})
+
+    def test_shiny_rate_is_1_in_8192(self):
+        shiny_count = sum(DVs.from_bytes(bytes([a, b])).is_shiny for a in range(256) for b in range(256))
+        self.assertEqual(shiny_count, 65536 // 8192)
+
+    def test_non_shiny(self):
+        dvs = DVs(attack=15, defense=10, speed=10, special=9)
+        self.assertFalse(dvs.is_shiny)
+        self.assertEqual(dvs.shiny_distance, 1)
+
+    def test_hp_dv(self):
+        self.assertEqual(DVs(attack=15, defense=15, speed=15, special=15).hp, 15)
+        self.assertEqual(DVs(attack=1, defense=0, speed=1, special=0).hp, 0b1010)
+
+    def test_unown_letter(self):
+        self.assertEqual(DVs(attack=0, defense=0, speed=0, special=0).unown_letter, "A")
+        # Shiny Unown can only be I or V.
+        self.assertIn(DVs(attack=14, defense=10, speed=10, special=10).unown_letter, ("I", "V"))
+
+    def test_hidden_power(self):
+        max_dvs = DVs(attack=15, defense=15, speed=15, special=15)
+        self.assertEqual(max_dvs.hidden_power_type, "Dark")
+        self.assertEqual(max_dvs.hidden_power_damage, 70)
+        min_dvs = DVs(attack=12, defense=12, speed=0, special=0)
+        self.assertEqual(min_dvs.hidden_power_type, "Fighting")
+
+    def test_battle_struct_parsing(self):
+        data = bytes(
+            [
+                0x82,  # species (Gyarados = 130)
+                0x00,  # item
+                0x2C,
+                0x52,
+                0x00,
+                0x00,  # moves
+                0xEA,
+                0xAA,  # DVs
+                0x0F,
+                0x0A,
+                0x00,
+                0x00,  # PP
+                0x46,  # happiness
+                0x1E,  # level 30
+                0x00,
+                0x00,  # status
+                0x00,
+                0x5F,  # HP
+                0x00,
+                0x5F,  # max HP
+                0x00,
+                0x4A,
+                0x00,
+                0x3C,
+                0x00,
+                0x3B,
+                0x00,
+                0x2C,
+                0x00,
+                0x46,  # stats
+                0x0B,
+                0x02,  # types
+            ]
+        )
+        pokemon = PokemonGen2.from_battle_struct(data)
+        self.assertEqual(pokemon.species, 130)
+        self.assertEqual(pokemon.level, 30)
+        self.assertEqual(pokemon.current_hp, 95)
+        self.assertEqual(pokemon.stats.attack, 74)
+        self.assertTrue(pokemon.is_shiny)
+
+
+if __name__ == "__main__":
+    unittest.main()

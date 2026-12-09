@@ -14,6 +14,13 @@ _bot_modes: list[Type[BotMode]] = []
 def get_bot_modes() -> list[Type[BotMode]]:
     global _bot_modes
 
+    from modules.context import context
+
+    if context.rom is not None and context.rom.is_gen2:
+        from .gen2 import get_gen2_bot_modes
+
+        return [*get_gen2_bot_modes(), *plugin_get_additional_bot_modes()]
+
     if len(_bot_modes) == 0:
         from .berry_blend import BerryBlendMode
         from .bunny_hop import BunnyHopMode
@@ -74,6 +81,18 @@ def get_bot_modes() -> list[Type[BotMode]]:
 def get_bot_mode_names() -> list[str]:
     result = ["Manual"]
     result.extend(mode.name() for mode in get_bot_modes())
+
+    # The command-line parser asks for the list of modes before a profile (and thus the game)
+    # is known, so in that case Gen 2 modes need to be accepted too.
+    from modules.context import context
+
+    if context.rom is None:
+        from .gen2 import get_gen2_bot_modes
+
+        for mode in get_gen2_bot_modes():
+            if mode.name() not in result:
+                result.append(mode.name())
+
     return result
 
 
@@ -82,6 +101,11 @@ def get_bot_mode_by_name(name: str) -> Type[BotMode] | None:
 
 
 def get_bot_listeners(rom: "ROM") -> list[BotListener]:
+    if rom.is_gen2:
+        from .gen2 import get_gen2_bot_listeners
+
+        return [*get_gen2_bot_listeners(), *plugin_get_additional_bot_listeners()]
+
     from ._listeners import (
         BattleListener,
         FishingListener,

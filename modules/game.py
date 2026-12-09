@@ -16,6 +16,7 @@ class GameData:
     event_vars: dict[str, int]
     reverse_event_vars: dict[int, str]
     character_table: list[str]
+    is_gen2: bool = False
 
 
 _loaded_game_data: dict[str, GameData] = {}
@@ -39,6 +40,17 @@ def get_game_data(rom: ROM) -> GameData:
     )
     game_data: GameData | None = None
     match rom.game_code:
+        case "BYT":
+            # Crystal rev 0, rev 1 and the Australian release share the same RAM layout,
+            # pret's symbol files only differ in a handful of ROM labels.
+            if rom.game_name.startswith("Pokémon Crystal (Australia)"):
+                symbols_file = "pokecrystal_au.sym"
+            elif rom.revision >= 1:
+                symbols_file = "pokecrystal11.sym"
+            else:
+                symbols_file = "pokecrystal.sym"
+            game_data = GameData(*_load_gen2_symbols(symbols_file), {}, {}, {}, {}, _get_gen2_character_table(), True)
+
         case "AXV":
             if rom.language is ROMLanguage.Japanese or (rom.language is ROMLanguage.English and rom.revision == 0):
                 game_data = GameData(
@@ -183,6 +195,132 @@ def _load_symbols(
                             )
 
     return symbols, reverse_symbols
+
+
+def _load_gen2_symbols(symbols_file: str) -> tuple[dict[str, tuple[int, int]], dict[int, tuple[str, str, int]]]:
+    """
+    Loads an RGBDS symbol file, as used by the Gen 2 disassemblies (pret/pokecrystal etc.)
+
+    Each line has the format `BB:AAAA Label`, where `BB` is the bank and `AAAA` the CPU address.
+    Since Game Boy memory is banked, we encode each symbol as a 'virtual' address of
+    `(bank << 16) | address` -- see `LibmgbaEmulator._get_gb_pointer()`.
+
+    RGBDS symbol files do not contain sizes, so the size of each symbol is assumed to be the
+    distance to the next symbol in the same bank. Several labels can share an address (e.g.
+    `wEnemyMon` and `wEnemyMonSpecies`); in that case they all get that same size, so callers
+    that need a full struct should pass an explicit size to `read_symbol()`.
+    """
+    entries: list[tuple[int, str]] = []
+    with open(get_data_path() / "symbols" / symbols_file) as f:
+        for line in f:
+            line = line.strip()
+            if line == "" or line.startswith(";"):
+                continue
+            location, label = line.split(" ", 1)
+            if ":" not in location:
+                # Exported constants (such as `SCENE_*`) have a value but no bank, skip those.
+                continue
+            bank, address = location.split(":")
+            entries.append(((int(bank, 16) << 16) | int(address, 16), label.strip()))
+
+    def region_end(virtual_address: int) -> int:
+        address = virtual_address & 0xFFFF
+        bank_base = virtual_address & 0xFF0000
+        for end in (0x4000, 0x8000, 0xA000, 0xC000, 0xD000, 0xE000, 0xFF00, 0xFF80, 0xFFFF):
+            if address < end:
+                return bank_base | end
+        return bank_base | 0xFFFF
+
+    distinct_addresses = sorted({address for address, _ in entries})
+    sizes: dict[int, int] = {}
+    for index, address in enumerate(distinct_addresses):
+        end = region_end(address)
+        if index + 1 < len(distinct_addresses) and distinct_addresses[index + 1] < end:
+            end = distinct_addresses[index + 1]
+        sizes[address] = end - address
+
+    symbols: dict[str, tuple[int, int]] = {}
+    reverse_symbols: dict[int, tuple[str, str, int]] = {}
+    for address, label in entries:
+        symbols[label.upper()] = (address, sizes[address])
+        # If multiple labels share an address, the first one is usually the 'outer' one
+        # (e.g. `wEnemyMon` comes before `wEnemyMonSpecies`), so that one is preferred.
+        if address not in reverse_symbols:
+            reverse_symbols[address] = (label.upper(), label, sizes[address])
+
+    return symbols, reverse_symbols
+
+
+def _get_gen2_character_table() -> list[str]:
+    """
+    Character table for English Gen 2 games, based on pret/pokecrystal's `charmap.asm`.
+    Control characters (0x00-0x5F) are handled in `_decode_gen2_string()` directly.
+    """
+    table = [""] * 256
+    for index in range(26):
+        table[0x80 + index] = chr(ord("A") + index)
+        table[0xA0 + index] = chr(ord("a") + index)
+    for index in range(10):
+        table[0xF6 + index] = str(index)
+    table[0x7F] = " "
+    table[0x9A] = "("
+    table[0x9B] = ")"
+    table[0x9C] = ":"
+    table[0x9D] = ";"
+    table[0x9E] = "["
+    table[0x9F] = "]"
+    for index, character in enumerate(["'d", "'l", "'m", "'r", "'s", "'t", "'v"]):
+        table[0xD0 + index] = character
+    special_characters = {
+        0xE0: "'",
+        0xE1: "Pk",
+        0xE2: "Mn",
+        0xE3: "-",
+        0xE6: "?",
+        0xE7: "!",
+        0xE8: ".",
+        0xE9: "&",
+        0xEA: "é",
+        0xEB: "→",
+        0xEC: "▷",
+        0xED: "▶",
+        0xEE: "▼",
+        0xEF: "♂",
+        0xF0: "¥",
+        0xF1: "×",
+        0xF2: ".",
+        0xF3: "/",
+        0xF4: ",",
+        0xF5: "♀",
+    }
+    for code, character in special_characters.items():
+        table[code] = character
+    return table
+
+
+def _decode_gen2_string(encoded_string: bytes, replace_newline: bool, character_table: list[str]) -> str:
+    string = ""
+    for i in encoded_string:
+        if i == 0x50:
+            # String terminator
+            break
+        elif i in (0x4E, 0x4F, 0x51, 0x55):
+            # Line break, next line, paragraph, and 'scroll and continue'
+            if not replace_newline:
+                string += "\n"
+            elif len(string) <= 0 or string[-1] != "-":
+                string += " "
+        elif i == 0x52:
+            string += "{PlayerName}"
+        elif i == 0x53:
+            string += "{RivalName}"
+        elif i == 0x54:
+            string += "POKé"
+        elif i == 0x5D:
+            string += "TRAINER"
+        else:
+            string += character_table[i]
+    return string
 
 
 def _load_event_flags_and_vars(
@@ -384,6 +522,9 @@ def decode_string(
     else:
         raise RuntimeError(f"Invalid value for character set: '{character_set}'.")
 
+    if _current_game_data.is_gen2 and character_set == "rom_default":
+        return _decode_gen2_string(encoded_string, replace_newline, character_table)
+
     string = ""
     cursor = 0
     while cursor < len(encoded_string):
@@ -450,6 +591,16 @@ def encode_string(
         character_table = _character_table_japanese
     else:
         raise RuntimeError(f"Invalid value for character set: '{character_set}'.")
+
+    if _current_game_data.is_gen2 and character_set == "rom_default":
+        result = b""
+        for character in string:
+            if character not in character_table or character == "":
+                if not ignore_errors:
+                    raise ValueError(f"Cannot encode '{character}'.")
+                continue
+            result += int.to_bytes(character_table.index(character))
+        return result + b"\x50"
 
     result = b""
     for index in range(len(string)):

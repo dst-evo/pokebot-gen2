@@ -19,6 +19,24 @@ hard-coded.
 
 ---
 
+## Status
+
+- **Phase 0 (boot):** done for Crystal. Profiles load, pret's `pokecrystal*.sym` files are parsed
+  (`game._load_gen2_symbols`, virtual addresses `bank << 16 | address`), banked GB memory is read
+  from mGBA's backing buffers (`LibmgbaEmulator._get_gb_pointer`), the screen is 160x144, and
+  strings use the Gen 2 character table.
+- **Phase 1 (first hunt):** the `Spin` mode works on Crystal (`modules/modes/gen2/`). Gen 2 only
+  rolls for encounters after a completed step, so it walks back and forth between two grass tiles
+  instead of turning. Wild encounters are read from `wEnemyMon` into `PokemonGen2`
+  (`modules/pokemon_gen2.py`), shininess comes from the DVs, non-shinies are fled from via the
+  battle menu (found by reading `wTilemap`), and a shiny switches the bot to Manual mode with a
+  save state. Encounters are logged to `profiles/<name>/gen2_encounters.csv`; the Gen 3 stats
+  database, Discord/OBS and the web overlay are not wired up yet (1.6, 1.9).
+- **Not started:** game-state detection beyond title/overworld/battle, trainer battles, soft
+  resets, and every other mode.
+
+---
+
 ## What already works
 
 - **ROM detection.** `modules/roms.py` already contains a GB/GBC loader (`_load_gb_rom`), a

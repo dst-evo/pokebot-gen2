@@ -13,6 +13,7 @@ import sounddevice
 
 import mgba.audio
 import mgba.core
+import mgba.gb
 import mgba.gba
 import mgba.image
 import mgba.log
@@ -134,6 +135,11 @@ class LibmgbaEmulator:
             self._core.load_save(self._save)
         self._last_audio_data = Queue(maxsize=128)
 
+        if isinstance(self._core, mgba.gb.GB):
+            # Before the first reset, mGBA does not know the GB model yet and reports the
+            # 256x224 Super Game Boy frame size. After a reset it reports the real 160x144.
+            self._core.reset()
+
         self._screen = mgba.image.Image(*self._core.desired_video_dimensions())
         self._core.set_video_buffer(self._screen)
         self._core.reset()
@@ -146,7 +152,8 @@ class LibmgbaEmulator:
             with open(self._current_state_path, "rb") as state_file:
                 self.load_save_state(state_file.read())
 
-        self._memory: mgba.gba.GBAMemory = self._core.memory
+        self._memory: mgba.gba.GBAMemory | mgba.gb.GBMemory = self._core.memory
+        self._is_gb: bool = isinstance(self._core, mgba.gb.GB)
         self._on_frame_callback = on_frame_callback
         self._performance_tracker = PerformanceTracker()
 
@@ -308,6 +315,12 @@ class LibmgbaEmulator:
         """
         self._video_enabled = video_enabled
 
+        if self._is_gb:
+            self._core._native.video.renderer.disableBG = not video_enabled
+            self._core._native.video.renderer.disableOBJ = not video_enabled
+            self._core._native.video.renderer.disableWIN = not video_enabled
+            return
+
         self._core._native.video.renderer.disableBG[0] = not video_enabled
         self._core._native.video.renderer.disableBG[1] = not video_enabled
         self._core._native.video.renderer.disableBG[2] = not video_enabled
@@ -392,6 +405,9 @@ class LibmgbaEmulator:
         Reads and returns the contents of the save game (SRAM/Flash)
         :return: Save data
         """
+        if self._is_gb:
+            return bytes(ffi.buffer(self._core._native.memory.sram, self._core._native.sramSize))
+
         vfile = mgba.vfs.VFile.fromEmpty()
         lib.GBASavedataClone(ffi.addressof(self._core._native.memory.savedata), vfile.handle)
         vfile.seek(0, whence=0)
@@ -411,6 +427,12 @@ class LibmgbaEmulator:
         :param length: Number of bytes to read
         :return: Data read from that memory location
         """
+        if self._is_gb:
+            pointer = self._get_gb_pointer(address, length)
+            result = bytearray(length)
+            ffi.memmove(result, pointer, length)
+            return result
+
         bank = address >> 0x18
         result = bytearray(length)
         if bank == 0x2:
@@ -440,6 +462,12 @@ class LibmgbaEmulator:
         :param address: The full memory address to write to
         :param data: Data to write
         """
+        if self._is_gb:
+            if (address & 0xFFFF) < 0x8000:
+                raise RuntimeError(f"Invalid memory address for writing: {hex(address)}")
+            ffi.memmove(self._get_gb_pointer(address, len(data)), data, len(data))
+            return True
+
         bank = address >> 0x18
         length = len(data)
         if bank == 0x2:
@@ -456,6 +484,53 @@ class LibmgbaEmulator:
             return True
         else:
             raise RuntimeError(f"Invalid memory address for writing: {hex(address)}")
+
+    def _get_gb_pointer(self, address: int, length: int):
+        """
+        Game Boy memory is banked, so a 16-bit bus address is not enough to identify a byte.
+        Gen 2 symbols are therefore encoded as `(bank << 16) | address`, and this resolves
+        such a 'virtual' address to a pointer into mGBA's backing buffers -- independent of
+        which bank happens to be mapped in at the moment.
+
+        A bank of 0 for the switchable WRAM/SRAM regions means 'whatever is currently mapped'.
+
+        :param address: Virtual address (`bank << 16 | address`)
+        :param length: Number of bytes that will be accessed (for bounds checks)
+        :return: A cffi `char*` pointing to the first byte
+        """
+        memory = self._core._native.memory
+        bank = address >> 16
+        address &= 0xFFFF
+
+        if address < 0x4000:
+            base, offset, region_end = memory.rom, address, 0x4000
+        elif address < 0x8000:
+            if bank == 0:
+                bank = memory.currentBank
+            base, offset, region_end = memory.rom, bank * 0x4000 + (address - 0x4000), (bank + 1) * 0x4000
+        elif 0xA000 <= address < 0xC000:
+            if bank == 0:
+                bank = memory.sramCurrentBank
+            base, offset, region_end = memory.sram, bank * 0x2000 + (address - 0xA000), (bank + 1) * 0x2000
+        elif 0xC000 <= address < 0xD000:
+            base, offset, region_end = memory.wram, address - 0xC000, 0x1000
+        elif 0xD000 <= address < 0xE000:
+            if bank == 0:
+                bank = max(1, memory.wramCurrentBank)
+            base, offset, region_end = memory.wram, bank * 0x1000 + (address - 0xD000), (bank + 1) * 0x1000
+        elif 0xFF80 <= address < 0xFFFF:
+            base, offset, region_end = memory.hram, address - 0xFF80, 0x7F
+        elif 0xFF00 <= address < 0xFF80:
+            base, offset, region_end = memory.io, address - 0xFF00, 0x80
+        else:
+            raise RuntimeError(f"Invalid GB memory address: {hex(address)} (bank {bank})")
+
+        if offset + length > region_end:
+            raise RuntimeError(
+                f"Illegal range: Accessing {length} bytes at {hex(address)} (bank {bank}) crosses a memory region."
+            )
+
+        return ffi.cast("char*", base) + offset
 
     def get_inputs(self) -> int:
         """
