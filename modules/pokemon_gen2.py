@@ -51,6 +51,7 @@ BATTLE_TYPE_FORCE_SHINY = 7
 
 # wPlayerState value while surfing (PLAYER_SURF in `constants/wram_constants.asm`)
 PLAYER_STATE_SURF = 4
+SPECIES_EGG = 0xFD
 
 
 @dataclass(frozen=True)
@@ -269,6 +270,9 @@ class PokemonGen2:
         self._nickname = nickname
         self.source = source
         self.pp = pp
+        # In Gen 2 the egg flag is not part of the struct: `wPartySpecies` holds EGG (0xFD)
+        # in place of the species for an egg, so whoever reads the party sets this.
+        self.is_egg = False
 
     @classmethod
     def from_party_struct(cls, data: bytes, nickname: str | None = None) -> "PokemonGen2":
@@ -478,6 +482,7 @@ class PokemonGen2:
             "species": {"index": self.species_id, "name": self.species_name},
             "species_name_for_stats": self.species_name_for_stats,
             "nickname": self.nickname,
+            "is_egg": self.is_egg,
             "level": self.level,
             "held_item": held_item.to_dict() if held_item is not None else None,
             "moves": self.move_names,
@@ -525,7 +530,9 @@ def get_party_gen2() -> list[PokemonGen2]:
     for index in range(count):
         data = read_symbol("wPartyMon1", offset=index * 0x30, size=0x30)
         nickname = decode_string(read_symbol("wPartyMonNicknames", offset=index * 11, size=11))
-        party.append(PokemonGen2.from_party_struct(data, nickname))
+        pokemon = PokemonGen2.from_party_struct(data, nickname)
+        pokemon.is_egg = read_symbol("wPartySpecies", offset=index, size=1)[0] == SPECIES_EGG
+        party.append(pokemon)
     return party
 
 
