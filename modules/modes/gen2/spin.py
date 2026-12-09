@@ -3,6 +3,7 @@ from typing import Generator
 from modules.context import context
 from modules.memory import GameState, game_has_started, get_game_state, read_symbol
 from modules.modes._interface import BotMode, BotModeError
+from ._storage import assert_space_for_pokemon
 from ._util import (
     get_battle_mode,
     get_player_coordinates,
@@ -37,6 +38,7 @@ class Gen2SpinMode(BotMode):
     def run(self) -> Generator:
         if read_symbol("wPartyCount", size=1)[0] == 0:
             raise BotModeError("You need at least one Pokémon in your party to hunt for wild encounters.")
+        assert_space_for_pokemon()
 
         yield from self._wait_until_player_can_move()
 

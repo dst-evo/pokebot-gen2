@@ -25,6 +25,19 @@ if TYPE_CHECKING:
 current_schema_version = 3
 
 
+def pokemon_from_stored_data(data: bytes) -> "Pokemon":
+    """
+    Restores a Pokémon from the `data` column of the encounters table. Gen 2 Pokémon are
+    stored as 48-byte party structs, Gen 3 Pokémon as 80/100 bytes, so the length tells
+    them apart.
+    """
+    if len(data) == 48:
+        from modules.pokemon_gen2 import PokemonGen2
+
+        return PokemonGen2.from_party_struct(data)
+    return Pokemon(data)
+
+
 class StatsDatabaseSchemaTooNew(Exception):
     pass
 
@@ -138,7 +151,7 @@ class Encounter:
             bot_mode=row[10],
             type=EncounterType(row[11]) if row[11] else None,
             outcome=BattleOutcome(row[12]) if row[12] else None,
-            pokemon=Pokemon(row[13]),
+            pokemon=pokemon_from_stored_data(row[13]),
         )
 
     @property

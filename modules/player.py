@@ -221,6 +221,10 @@ def get_player() -> Player:
     if context.state_cache.player.age_in_frames == 0:
         return context.state_cache.player.value
 
+    if context.rom.is_gen2:
+        # Not ported to Gen 2 yet.
+        return None
+
     if context.rom.is_rse:
         save_block_1_offset = 0x490
     else:
@@ -237,6 +241,10 @@ def get_player() -> Player:
 def get_player_avatar() -> PlayerAvatar:
     if context.state_cache.player_avatar.age_in_frames == 0:
         return context.state_cache.player_avatar.value
+
+    if context.rom.is_gen2:
+        # Not ported to Gen 2 yet.
+        return None
 
     player_avatar_data = read_symbol("gPlayerAvatar")
     object_event_id = player_avatar_data[5]

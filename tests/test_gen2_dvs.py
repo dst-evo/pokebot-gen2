@@ -87,11 +87,40 @@ class TestGen2DVs(unittest.TestCase):
             ]
         )
         pokemon = PokemonGen2.from_battle_struct(data)
-        self.assertEqual(pokemon.species, 130)
+        self.assertEqual(pokemon.species_id, 130)
         self.assertEqual(pokemon.level, 30)
         self.assertEqual(pokemon.current_hp, 95)
         self.assertEqual(pokemon.stats.attack, 74)
         self.assertTrue(pokemon.is_shiny)
+        self.assertEqual(pokemon.shiny_value, 0)
+
+    def test_stored_data_round_trip(self):
+        dvs = DVs(attack=7, defense=12, speed=3, special=9)
+        original = PokemonGen2(
+            species_id=201, held_item_id=0, moves=(237, 0, 0, 0), dvs=dvs, level=14, friendship=70, ot_id=12345
+        )
+        restored = PokemonGen2.from_party_struct(original.data)
+        self.assertEqual(len(original.data), 48)
+        self.assertEqual(restored.dvs, dvs)
+        self.assertEqual(restored.level, 14)
+        self.assertEqual(restored.ot_id, 12345)
+        self.assertEqual(restored.personality_value, original.personality_value)
+
+    def test_personality_value_replacement(self):
+        pokemon = PokemonGen2(
+            species_id=0x82,
+            held_item_id=0,
+            moves=(),
+            dvs=DVs.from_bytes(bytes([0xEA, 0xAA])),
+            level=30,
+            friendship=0,
+        )
+        self.assertEqual(pokemon.personality_value, 0x821EEAAA)
+
+    def test_shiny_distance(self):
+        self.assertEqual(DVs(attack=15, defense=10, speed=10, special=10).shiny_value, 0)
+        self.assertEqual(DVs(attack=0, defense=10, speed=10, special=10).shiny_value, 1)
+        self.assertEqual(DVs(attack=0, defense=0, speed=0, special=0).shiny_value, 31)
 
 
 if __name__ == "__main__":

@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from modules.battle_state import get_encounter_type, EncounterType, BattleOutcome
-from modules.console import console, print_stats
+from modules.console import console, print_stats, print_stats_gen2
 from modules.context import context
 from modules.files import save_pk3, make_string_safe_for_file_name
 from modules.gui.desktop_notification import desktop_notification
@@ -44,6 +44,22 @@ class EncounterInfo:
         catch_filters_result = run_custom_catch_filters(pokemon)
         if catch_filters_result is True:
             catch_filters_result = "Match"
+
+        if context.rom.is_gen2:
+            from modules.map_gen2 import get_current_map, get_player_coordinates
+            from modules.pokemon_gen2 import get_gen2_encounter_type
+
+            return cls(
+                pokemon=pokemon,
+                encounter_time=datetime.now(timezone.utc),
+                type=type if type is not None else get_gen2_encounter_type(),
+                value=judge_encounter(pokemon),
+                map=get_current_map(),
+                coordinates=get_player_coordinates(),
+                bot_mode=context.bot_mode,
+                catch_filters_result=catch_filters_result,
+            )
+
         player_avatar = get_player_avatar()
         map_enum = get_map_enum(player_avatar.map_group_and_number)
         local_coordinates = player_avatar.local_coordinates
@@ -101,6 +117,13 @@ def is_repeat_encounter(pokemon: "Pokemon") -> bool:
     )
 
 
+def _save_pokemon_file(pokemon: "Pokemon") -> None:
+    if context.rom.is_gen2:
+        # TODO: `.pk2` export (PKHeX can import those), see Phase 1.1 of the Gen 2 port plan.
+        return
+    save_pk3(pokemon)
+
+
 class EncounterValue(Enum):
     Shiny = auto()
     ShinyOnBlockList = auto()
@@ -138,7 +161,8 @@ def judge_encounter(pokemon: "Pokemon") -> EncounterValue:
     if run_custom_catch_filters(pokemon) is not False:
         return EncounterValue.CustomFilterMatch
 
-    roamer = get_roamer()
+    # Gen 2 roamers (Raikou, Entei) are not tracked yet.
+    roamer = get_roamer() if not context.rom.is_gen2 else None
     if (
         roamer is not None
         and roamer.personality_value == pokemon.personality_value
@@ -165,19 +189,30 @@ def log_encounter(encounter_info: EncounterInfo) -> None:
 
     log_entry = context.stats.log_encounter(encounter_info)
     if context.config.logging.log_encounters_to_console:
-        print_stats(context.stats.get_global_stats(), encounter_info)
+        if context.rom.is_gen2:
+            print_stats_gen2(context.stats.get_global_stats(), encounter_info)
+        else:
+            print_stats(context.stats.get_global_stats(), encounter_info)
     plugin_logging_encounter(encounter_info)
     if encounter_info.is_shiny:
         context.stats.reset_shiny_phase(log_entry)
 
     # Generate the bot message shown below the video
-    fun_facts = [
-        f"Nature:\xa0{pokemon.nature.name}",
-        f"Ability:\xa0{pokemon.ability.name}",
-        f"Item:\xa0{pokemon.held_item.name if pokemon.held_item is not None else '-'}",
-        f"IV\xa0sum:\xa0{pokemon.ivs.sum()}",
-        f"SV:\xa0{pokemon.shiny_value:,}",
-    ]
+    if context.rom.is_gen2:
+        fun_facts = [
+            f"DVs:\xa0{pokemon.dvs.attack}/{pokemon.dvs.defense}/{pokemon.dvs.speed}/{pokemon.dvs.special}",
+            f"Item:\xa0{pokemon.held_item.name if pokemon.held_item is not None else '-'}",
+            f"Hidden\xa0Power:\xa0{pokemon.dvs.hidden_power_type}",
+            f"Shiny\xa0distance:\xa0{pokemon.shiny_value}",
+        ]
+    else:
+        fun_facts = [
+            f"Nature:\xa0{pokemon.nature.name}",
+            f"Ability:\xa0{pokemon.ability.name}",
+            f"Item:\xa0{pokemon.held_item.name if pokemon.held_item is not None else '-'}",
+            f"IV\xa0sum:\xa0{pokemon.ivs.sum()}",
+            f"SV:\xa0{pokemon.shiny_value:,}",
+        ]
 
     species_name = pokemon.species.name
     if pokemon.is_shiny:
@@ -189,7 +224,7 @@ def log_encounter(encounter_info: EncounterInfo) -> None:
             species_name += " ♀"
     if pokemon.species.name == "Unown":
         species_name += f" ({pokemon.unown_letter})"
-    if pokemon.species.name == "Wurmple":
+    if pokemon.species.name == "Wurmple" and not context.rom.is_gen2:
         fun_facts.append(f"Evo: {pokemon.wurmple_evolution.title()}")
 
     match encounter_info.battle_action:
@@ -224,7 +259,7 @@ def handle_encounter(
                 console.print(f"[bold yellow]Shiny {pokemon.species.name} found![/]")
                 alert = "Shiny found!", f"Found a ✨shiny {pokemon.species.name}✨! 🥳"
                 if context.config.logging.save_pk3.shiny:
-                    save_pk3(pokemon)
+                    _save_pokemon_file(pokemon)
             is_of_interest = True
 
         case EncounterValue.CustomFilterMatch:
@@ -233,7 +268,7 @@ def handle_encounter(
                 console.print(f"[pink green]Custom filter triggered for {pokemon.species.name}: '{filter_result}'[/]")
                 alert = "Custom filter triggered!", f"Found a {pokemon.species.name} that matched one of your filters."
                 if context.config.logging.save_pk3.custom:
-                    save_pk3(pokemon)
+                    _save_pokemon_file(pokemon)
             is_of_interest = True
 
         case EncounterValue.Roamer:
@@ -242,7 +277,7 @@ def handle_encounter(
                 alert = "Roaming Pokémon found!", f"Encountered a roaming {pokemon.species.name}."
                 # If this is the first time the Roamer is encountered
                 if pokemon.species not in get_pokedex().seen_species and context.config.logging.save_pk3.roamer:
-                    save_pk3(pokemon)
+                    _save_pokemon_file(pokemon)
             is_of_interest = True
 
         case EncounterValue.ShinyOnBlockList:
@@ -251,7 +286,7 @@ def handle_encounter(
                     f"[bold yellow]{pokemon.species.name} is on the catch block list, skipping encounter...[/]"
                 )
                 if context.config.logging.save_pk3.shiny:
-                    save_pk3(pokemon)
+                    _save_pokemon_file(pokemon)
             is_of_interest = False
 
         case EncounterValue.RoamerOnBlockList:
@@ -261,7 +296,7 @@ def handle_encounter(
                 )
                 # If this is the first time the Roamer is encountered
                 if pokemon.species not in get_pokedex().seen_species and context.config.logging.save_pk3.roamer:
-                    save_pk3(pokemon)
+                    _save_pokemon_file(pokemon)
             is_of_interest = False
 
         case EncounterValue.Trash | _:

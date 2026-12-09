@@ -30,8 +30,21 @@ hard-coded.
   instead of turning. Wild encounters are read from `wEnemyMon` into `PokemonGen2`
   (`modules/pokemon_gen2.py`), shininess comes from the DVs, non-shinies are fled from via the
   battle menu (found by reading `wTilemap`), and a shiny switches the bot to Manual mode with a
-  save state. Encounters are logged to `profiles/<name>/gen2_encounters.csv`; the Gen 3 stats
-  database, Discord/OBS and the web overlay are not wired up yet (1.6, 1.9).
+  save state.
+- **Stats database (1.6):** encounters and shiny phases go into `stats.db`. `PokemonGen2` uses
+  `species << 24 | level << 16 | DV word` as its personality value and a 0-31 "shiny value"
+  (distance from shiny DVs) in place of Gen 3's SV.
+- **Discord and overlay (groundwork only):** Discord webhooks work on Gen 2 and show a DV table
+  instead of IVs. Gen 3 sprites are used, since species 1-251 are the same. In the web API,
+  `/party`, `/opponent` and `/encounter_log` return Gen 2 data, as do the
+  `Party`, `Opponent`, `WildEncounter` and `GameState` stream events. Pokemon dicts carry
+  `"generation": 2` and have `dvs`, `shiny_value` and `hidden_power` in place of nature, ability
+  and IVs. `/player`, `/player_avatar`, `/map`, `/pokedex` and `/map_encounters` return null on
+  Gen 2.
+  Still to do:
+  - Make the stream overlay (`static/stream-overlay/`) and `pokemon.d.ts` read the Gen 2 fields.
+  - Use Gen 2 sprites.
+  - Port player, map and Pokédex data.
 - **Not started:** game-state detection beyond title/overworld/battle, trainer battles, soft
   resets, and every other mode.
 

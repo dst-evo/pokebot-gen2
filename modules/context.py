@@ -51,8 +51,6 @@ class BotContext:
         self.stats: Optional["StatsDatabase"] = None
         self.state_cache: Optional["StateCache"] = None
         self.custom_catch_filters: Callable[["Pokemon"], str | bool] | None = None
-        # Session encounter counter for Gen 2 games, see `modules/modes/gen2/_listeners.py`
-        self.gen2_encounter_log = None
         self.debug: bool = False
         self.debug_action_stack: list[str] = []
         self.debug_values = {}
