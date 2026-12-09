@@ -13,10 +13,6 @@ if TYPE_CHECKING:
     from pokebot import StartupSettings
 
 
-WIDTH = 240
-HEIGHT = 160
-
-
 class GlfwGui:
     def __init__(self, main_loop: callable, on_exit: callable):
         self._main_loop = main_loop
@@ -49,7 +45,9 @@ class GlfwGui:
         if not glfw.init():
             return
 
-        window = glfw.create_window(WIDTH * self._scale, HEIGHT * self._scale, "Pokebot OpenGL", None, None)
+        # GBA is 240x160, GB(C) is 160x144.
+        width, height = context.emulator.get_image_dimensions()
+        window = glfw.create_window(width * self._scale, height * self._scale, "Pokebot OpenGL", None, None)
         if not window:
             glfw.terminate()
             return
@@ -86,10 +84,10 @@ class GlfwGui:
                     context.emulator.set_inputs(0)
                 elif key == glfw.KEY_EQUAL and modifiers == glfw.MOD_SHIFT:
                     self._scale = min(5, self._scale + 1)
-                    glfw.set_window_size(window, WIDTH * self._scale, HEIGHT * self._scale)
+                    glfw.set_window_size(window, width * self._scale, height * self._scale)
                 elif key == glfw.KEY_MINUS:
                     self._scale = max(1, self._scale - 1)
-                    glfw.set_window_size(window, WIDTH * self._scale, HEIGHT * self._scale)
+                    glfw.set_window_size(window, width * self._scale, height * self._scale)
                 elif key == glfw.KEY_1:
                     context.emulation_speed = 1
                 elif key == glfw.KEY_2:
@@ -137,7 +135,7 @@ class GlfwGui:
 
             # Upload texture data
             if frame_data is not None:
-                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, WIDTH, HEIGHT, 0, GL_RGBA, GL_UNSIGNED_BYTE, frame_data)
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, frame_data)
 
             # Draw a fullscreen textured quad
             glEnable(GL_TEXTURE_2D)

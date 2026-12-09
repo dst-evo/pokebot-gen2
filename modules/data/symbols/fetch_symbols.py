@@ -35,6 +35,9 @@ urls = [
     "https://raw.githubusercontent.com/pret/pokefirered/symbols/pokefirered_rev1.sym",
     "https://raw.githubusercontent.com/pret/pokefirered/symbols/pokeleafgreen.sym",
     "https://raw.githubusercontent.com/pret/pokefirered/symbols/pokeleafgreen_rev1.sym",
+    "https://raw.githubusercontent.com/pret/pokecrystal/symbols/pokecrystal.sym",
+    "https://raw.githubusercontent.com/pret/pokecrystal/symbols/pokecrystal11.sym",
+    "https://raw.githubusercontent.com/pret/pokecrystal/symbols/pokecrystal_au.sym",
 ]
 
 for u in urls:

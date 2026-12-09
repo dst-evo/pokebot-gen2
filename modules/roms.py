@@ -87,6 +87,12 @@ class ROMLanguage(Enum):
         return self.value
 
 
+GB_GAME_NAME_MAP = {
+    "PM_CRYSTAL": "Pokémon Crystal",
+    "POKEMON_GLD": "Pokémon Gold",
+    "POKEMON_SLV": "Pokémon Silver",
+}
+
 GB_ROMS = {
     "f4cd194bdee0d04ca4eac29e09b8e4e9d818c133": ("Pokémon Crystal", 0, ROMLanguage.English),
     "f2f52230b536214ef7c9924f483392993e226cfb": ("Pokémon Crystal", 1, ROMLanguage.English),
@@ -216,26 +222,36 @@ def list_available_roms(force_recheck: bool = False) -> list[ROM]:
     return result
 
 
-def _load_gba_rom(file: Path, handle: BinaryIO) -> ROM:
+def _load_custom_rom_hashes() -> set[str]:
+    """
+    Users can allow ROMs that are not in our list of known-good dumps (e.g. hacks or bad dumps)
+    by putting their SHA1 hash or file name (or `*` for everything) into
+    `profiles/extra_allowed_roms.txt`, one per line.
+    """
     global CUSTOM_GBA_ROM_HASHES
     custom_gba_rom_hashes_file = get_base_path() / "profiles" / "extra_allowed_roms.txt"
-    if CUSTOM_GBA_ROM_HASHES is None and custom_gba_rom_hashes_file.exists():
+    if CUSTOM_GBA_ROM_HASHES is None:
         CUSTOM_GBA_ROM_HASHES = set()
-        with open(custom_gba_rom_hashes_file, "r") as custom_gba_rom_hashes_file_handle:
-            for line in custom_gba_rom_hashes_file_handle.readlines():
-                if line.strip() != "":
-                    CUSTOM_GBA_ROM_HASHES.add(line.strip().lower())
+        if custom_gba_rom_hashes_file.exists():
+            with open(custom_gba_rom_hashes_file, "r") as custom_gba_rom_hashes_file_handle:
+                for line in custom_gba_rom_hashes_file_handle.readlines():
+                    if line.strip() != "":
+                        CUSTOM_GBA_ROM_HASHES.add(line.strip().lower())
+    return CUSTOM_GBA_ROM_HASHES
 
+
+def _is_custom_allowed_rom(file: Path, sha1_hash: str) -> bool:
+    custom_hashes = _load_custom_rom_hashes()
+    return sha1_hash in custom_hashes or file.name.lower() in custom_hashes or "*" in custom_hashes
+
+
+def _load_gba_rom(file: Path, handle: BinaryIO) -> ROM:
     handle.seek(0x0)
     sha1 = hashlib.sha1()
     sha1.update(handle.read())
     is_unsupported = False
     if sha1.hexdigest() not in GBA_ROMS:
-        if CUSTOM_GBA_ROM_HASHES is not None and (
-            sha1.hexdigest() in CUSTOM_GBA_ROM_HASHES
-            or file.name.lower() in CUSTOM_GBA_ROM_HASHES
-            or "*" in CUSTOM_GBA_ROM_HASHES
-        ):
+        if _is_custom_allowed_rom(file, sha1.hexdigest()):
             is_unsupported = True
         else:
             raise InvalidROMError("ROM not supported.")
@@ -263,17 +279,38 @@ def _load_gba_rom(file: Path, handle: BinaryIO) -> ROM:
 def _load_gb_rom(file: Path, handle: BinaryIO) -> ROM:
     handle.seek(0x134)
     game_title = handle.read(11).rstrip(b"\x00").decode("ascii")
-    maker_code = handle.read(4).decode("ascii")
+    # On GBC games, the last 4 bytes of the 15-byte title area hold the manufacturer/game
+    # code (`BYTE` for Crystal, `AAUE`/`AAXE` for Gold/Silver), with the last letter
+    # indicating the region -- just like the game code on GBA ROMs.
+    maker_code = handle.read(4).decode("ascii", errors="replace")
+
+    handle.seek(0x14C)
+    revision = handle.read(1)[0]
 
     handle.seek(0x0)
     sha1 = hashlib.sha1()
     sha1.update(handle.read())
     rom_hash = sha1.hexdigest()
-    if rom_hash not in GB_ROMS:
-        raise InvalidROMError(f"{file.name}: ROM not supported. ('{game_title}')")
 
-    game_name, revision, language = GB_ROMS[rom_hash]
-    return ROM(file, f"{game_name} ({language.value})", game_title, "GBCR", language, maker_code, revision)
+    if game_title not in GB_GAME_NAME_MAP:
+        raise InvalidROMError(f"Unsupported game: {game_title}")
+
+    try:
+        language = ROMLanguage(maker_code[3])
+    except (ValueError, IndexError):
+        language = ROMLanguage.English
+    game_code = maker_code[:3]
+
+    if rom_hash in GB_ROMS:
+        game_name, revision, language = GB_ROMS[rom_hash]
+    elif _is_custom_allowed_rom(file, rom_hash):
+        game_name = f"Unsupported {GB_GAME_NAME_MAP[game_title].replace('Pokémon ', '')}"
+        if revision > 0:
+            game_name += f" (Rev {revision})"
+    else:
+        raise InvalidROMError("ROM not supported.")
+
+    return ROM(file, f"{game_name} ({language.value})", game_title, game_code, language, maker_code, revision)
 
 
 def load_rom_data(file: Path) -> ROM:

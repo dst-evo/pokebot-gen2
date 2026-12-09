@@ -2,9 +2,9 @@
 
 ## Pending Tasks
 
-- [ ] Change list of Valid Roms from Gen 3 to Gen 2
-- [ ] Try and run a Pokemon Crystal Rom
 
 ## Completed Tasks
 
-- [x] placeholder
+- [x] Change list of Valid Roms from Gen 3 to Gen 2
+- [x] Try and run a Pokemon Crystal Rom (Phase 0)
+- [x] Spin mode for Crystal: walk in grass, run from non-shinies (Phase 1)

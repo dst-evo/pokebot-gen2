@@ -253,6 +253,11 @@ def get_game_state() -> GameState:
     if context.state_cache.game_state.age_in_frames == 0:
         return context.state_cache.game_state.value
 
+    if context.rom.is_gen2:
+        result = _get_gen2_game_state()
+        context.state_cache.game_state = result
+        return result
+
     match get_game_state_symbol():
         case (
             "CB2_SETUPOVERWORLDFORQLPLAYBACKWITHWARPEXIT"
@@ -321,11 +326,34 @@ def get_game_state() -> GameState:
     return result
 
 
+def _get_gen2_game_state() -> GameState:
+    """
+    Gen 2 games have no equivalent of Gen 3's `gMain.callback2`, so the game state is
+    derived from a few WRAM variables instead.
+
+    This is deliberately coarse for now: it distinguishes the title screen/main menu,
+    the overworld and battles.
+    """
+    if not game_has_started():
+        return GameState.TITLE_SCREEN
+
+    # wBattleMode: 0 = no battle, 1 = wild battle, 2 = trainer battle
+    if read_symbol("wBattleMode", size=1)[0] != 0:
+        return GameState.BATTLE
+
+    return GameState.OVERWORLD
+
+
 def game_has_started() -> bool:
     """
     Reports whether the game has progressed past the main menu (save loaded
     or new game started.)
     """
+    if context.rom.is_gen2:
+        # The game clears WRAM on boot/soft reset, and the map ID is only set once a
+        # save has been loaded or a new game has been started. (Map group 0 is unused.)
+        return read_symbol("wMapGroup", size=1)[0] != 0
+
     return (
         read_symbol("sPlayTimeCounterState") != b"\x00"
         and int.from_bytes(read_symbol("gObjectEvents", 0x10, 9), byteorder="little") != 0

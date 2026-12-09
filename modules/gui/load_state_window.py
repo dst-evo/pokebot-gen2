@@ -38,7 +38,7 @@ class LoadStateWindow:
         self._load_save_window.title("Load a Save State")
         # The previews are scaled by a whole number (to keep them sharp), which can be larger than
         # the actual UI scale. So the width needs to be based on that rather than just `scaled()`.
-        preview_column_width = 240 * get_integer_ui_scale()
+        preview_column_width = context.emulator.get_image_dimensions()[0] * get_integer_ui_scale()
         window_width = 2 * preview_column_width + scaled(45)
         self._load_save_window.geometry(f"{window_width}x{scaled(500)}")
         self._load_save_window.protocol("WM_DELETE_WINDOW", remove_window)
@@ -99,7 +99,10 @@ class LoadStateWindow:
 
             if photo is None:
                 placeholder = PIL.Image.new(
-                    mode="RGBA", size=(240 * get_integer_ui_scale(), 160 * get_integer_ui_scale())
+                    mode="RGBA",
+                    size=tuple(
+                        dimension * get_integer_ui_scale() for dimension in context.emulator.get_image_dimensions()
+                    ),
                 )
                 draw = PIL.ImageDraw.Draw(placeholder)
                 draw.rectangle(xy=[(0, 0), (placeholder.width, placeholder.height)], fill="#000000FF")

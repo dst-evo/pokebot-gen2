@@ -94,6 +94,9 @@ class EmulatorScreen:
         self.window.rowconfigure(0, weight=1)
         self.window.columnconfigure(0, weight=1)
 
+        # GBA is 240x160, GB(C) is 160x144.
+        self.width, self.height = context.emulator.get_image_dimensions()
+
         self.frame = ttk.Frame(self.window)
         self.frame.grid(sticky="NSWE")
         self.frame.rowconfigure(0, weight=1)

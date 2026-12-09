@@ -42,7 +42,7 @@ def main_loop() -> None:
         if context.rom.game_name.startswith("Unsupported "):
             console.print("\n[red bold]You are running an unsupported game![/]")
             console.print(
-                "\n[red]This ROM does not appear to be an exact copy of an original Gen3 game.\nIt's possible that is has been modified, or that it got corrupted while dumping the cartridge.\nWhile this might still work, chances are that some or all bot functions will not.[/]"
+                "\n[red]This ROM does not appear to be an exact copy of an original game.\nIt's possible that is has been modified, or that it got corrupted while dumping the cartridge.\nWhile this might still work, chances are that some or all bot functions will not.[/]"
             )
             console.print("\n[red bold]Please do not ask for support if there are any problem with this game.[/]\n")
 
@@ -81,13 +81,18 @@ def main_loop() -> None:
             context.frame += 1
 
             game_state = get_game_state()
-            script_context = get_global_script_context()
-            script_stack = script_context.stack if script_context is not None and script_context.is_active else []
-            task_list = get_tasks()
-            if task_list is not None:
-                active_tasks = [task.symbol.lower() for task in task_list]
-            else:
+            if context.rom.is_gen2:
+                # Gen 2 has neither Gen 3's task system nor its script context structure.
+                script_stack = []
                 active_tasks = []
+            else:
+                script_context = get_global_script_context()
+                script_stack = script_context.stack if script_context is not None and script_context.is_active else []
+                task_list = get_tasks()
+                if task_list is not None:
+                    active_tasks = [task.symbol.lower() for task in task_list]
+                else:
+                    active_tasks = []
 
             frame_info = FrameInfo(
                 frame_count=context.emulator.get_frame_count(),
