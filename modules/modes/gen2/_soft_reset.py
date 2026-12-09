@@ -2,9 +2,23 @@ import random
 from typing import Generator
 
 from modules.context import context
-from modules.memory import game_has_started
+from modules.files import get_rng_state_history, save_rng_state_history
+from modules.memory import game_has_started, read_symbol
 from modules.modes._interface import BotModeError
 from ._util import get_battle_mode, is_script_running, player_is_standing_still, wait_frames
+
+# Crystal's RNG state is two bytes (`hRandomAdd`, `hRandomSub`), so there are only 65,536 of
+# them. Once most have been seen, waiting for an unseen one takes longer and longer, so the
+# history starts over (see `wait_for_unique_rng_state()`.)
+RNG_STATE_COUNT = 0x10000
+MAX_RNG_HISTORY_SIZE = RNG_STATE_COUNT * 15 // 16
+
+# Crystal's `Random` adds/subtracts the divider register (which counts CPU cycles) to/from its
+# state, and two calls in a row (like the ones that pick DVs) see almost the same divider value.
+# So the DVs depend on both the RNG state and how many cycles have passed since the reset. The
+# divider moves by about 18.3 per frame, so a random wait of up to 255 frames in the overworld
+# makes every divider value about equally likely.
+MAX_RANDOM_OVERWORLD_DELAY = 255
 
 # The intro and title screen take about 10 seconds. If the game has not loaded the save by
 # then, it is most likely sitting in the main menu without a save game (only NEW GAME.)
@@ -63,3 +77,40 @@ def soft_reset_to_overworld() -> Generator:
         mash_button("A", frame)
         yield
     yield from wait_frames(5)
+
+    # See `wait_for_unique_rng_state()`.
+    yield from wait_frames(random.randint(0, MAX_RANDOM_OVERWORLD_DELAY))
+    yield from wait_for_unique_rng_state()
+
+
+def get_rng_state() -> int:
+    return int.from_bytes(read_symbol("hRandomAdd", size=1) + read_symbol("hRandomSub", size=1), "big")
+
+
+def wait_for_unique_rng_state() -> Generator:
+    """
+    Waits in the overworld until the RNG is in a state that no earlier reset has started from.
+
+    Everything the emulator does follows from the buttons it is given, so a reset only gives a
+    different result if the timing of the inputs is different. A random delay on the title
+    screen alone only gives a few hundred different timings, and many soft resets ended up with
+    the same DVs. The game updates its RNG state from the divider register in every frame, so
+    waiting one more frame moves it to a new state.
+
+    This is the same approach as `wait_for_unique_rng_value()` in Gen 3: the states that resets
+    started from are stored in the profile's `soft_reset_frames.json`, and the bot waits until
+    the current state is not one of them.
+    """
+    rng_history = get_rng_state_history()
+    if len(rng_history) >= MAX_RNG_HISTORY_SIZE:
+        rng_history = set()
+
+    context.message = "Waiting for a unique frame before continuing..."
+    rng_state = get_rng_state()
+    while rng_state in rng_history:
+        yield
+        rng_state = get_rng_state()
+    context.message = ""
+
+    rng_history.add(rng_state)
+    save_rng_state_history(rng_history)
