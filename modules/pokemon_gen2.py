@@ -544,6 +544,8 @@ def get_gen2_encounter_type() -> "EncounterType":
         case "CanLose" | "Tutorial" | "Debug":
             return EncounterType.Tutorial
         case "Fish":
+            # The rod is not known here (`wFishingRodUsed` is overwritten once the battle
+            # starts), so the fishing mode sets the right type itself.
             return EncounterType.FishingWithOldRod
         case "Roaming":
             return EncounterType.Roamer

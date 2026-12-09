@@ -12,9 +12,10 @@ if TYPE_CHECKING:
 
 
 def get_gen2_bot_modes() -> list[Type["BotMode"]]:
+    from .fishing import Gen2FishingMode
     from .spin import Gen2SpinMode
 
-    return [Gen2SpinMode]
+    return [Gen2SpinMode, Gen2FishingMode]
 
 
 def get_gen2_bot_listeners() -> list["BotListener"]:
