@@ -37,6 +37,16 @@ def get_last_battle_outcome(ran_away: bool) -> BattleOutcome:
     return BattleOutcome.RanAway if ran_away else BattleOutcome.Draw
 
 
+# The last line of each text that the game shows when a wild battle starts, see
+# `data/text/battle.asm` in pokecrystal: 'Wild X appeared!', 'The hooked X attacked!'
+# (fishing) and 'X fell out of the tree!' (Headbutt).
+BATTLE_INTRO_TEXTS = ("appeared!", "attacked!", "of the tree!")
+
+
+def is_battle_intro_text_visible() -> bool:
+    return any(screen_contains_text(text, from_row=12) for text in BATTLE_INTRO_TEXTS)
+
+
 class Gen2BattleListener(BotListener):
     def __init__(self):
         self._in_battle = False
@@ -63,12 +73,12 @@ class Gen2BattleListener(BotListener):
             self._encounter = None
 
         # The opponent's data (`wEnemyMon`) is generated before the battle intro. Once the
-        # 'Wild X appeared!' text (or, failing that, the battle menu) is on screen, it is
-        # definitely complete. In case of a shiny, the sparkle animation has played by then.
+        # intro text (or, failing that, the battle menu) is on screen, it is definitely
+        # complete. In case of a shiny, the sparkle animation has played by then.
         elif (
             self._in_battle
             and not self._handled_start_of_battle
-            and (screen_contains_text("appeared!", from_row=12) or get_battle_menu_cursor() is not None)
+            and (is_battle_intro_text_visible() or get_battle_menu_cursor() is not None)
         ):
             self._handled_start_of_battle = True
             if battle_mode == BATTLE_MODE_WILD:
