@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Union, Optional
 from PIL import Image, ImageDraw, ImageTk, ImageOps
 
 from modules.battle_state import get_battle_state, battle_is_active
-from modules.berry_trees import get_all_berry_trees, get_berry_tree_by_id
+from modules.berry_trees import get_berry_tree_by_id
 from modules.clock import get_clock_time, get_play_time
 from modules.context import context
 from modules.daycare import get_daycare_data
@@ -17,16 +17,15 @@ from modules.debug import debug
 from modules.fishing import get_feebas_tiles
 from modules.game import (
     decode_string,
-    _symbols,
-    _reverse_symbols,
-    _event_flags,
     get_event_flag_name,
     get_event_var_name,
     get_symbol_name,
     get_symbol_name_before,
+    get_current_game_data,
 )
 from modules.game_stats import GameStat, get_game_stat
 from modules.gui.emulator_controls import DebugTab
+from modules.gui.scaling import scaled
 from modules.items import get_item_bag, get_item_storage, get_pokeblocks
 from modules.map import (
     get_map_data_for_current_position,
@@ -74,6 +73,11 @@ if TYPE_CHECKING:
     from modules.libmgba import LibmgbaEmulator
 
 
+def _copy_to_clipboard(text: str) -> None:
+    context.gui.window.clipboard_clear()
+    context.gui.window.clipboard_append(text)
+
+
 class FancyTreeview:
     def __init__(
         self,
@@ -99,9 +103,9 @@ class FancyTreeview:
             treeview_scrollbar_combo, columns="value", show="tree headings", selectmode="browse", height=height
         )
 
-        self._tv.column("#0", width=220)
+        self._tv.column("#0", width=scaled(220))
         self._tv.heading("#0", text="Key", anchor="w")
-        self._tv.column("value", width=270)
+        self._tv.column("value", width=scaled(270))
         self._tv.heading("value", text="Value", anchor="w")
 
         scrollbar = ttk.Scrollbar(treeview_scrollbar_combo, orient=tkinter.VERTICAL, command=self._tv.yview)
@@ -223,9 +227,7 @@ class FancyTreeview:
         if len(selection) < 1:
             return
 
-        import pyperclip3
-
-        pyperclip3.copy(str(self._tv.item(selection[0])["values"][0]))
+        _copy_to_clipboard(str(self._tv.item(selection[0])["values"][0]))
 
     def _handle_action(self, callback: callable) -> None:
         selection = self._tv.selection()
@@ -510,7 +512,7 @@ class SymbolsTab(DebugTab):
 
         self._mini_window = tkinter.Toplevel(context.gui.window)
         self._mini_window.title("Add a symbol to list")
-        self._mini_window.geometry("480x480")
+        self._mini_window.geometry(f"{scaled(480)}x{scaled(480)}")
 
         def remove_window(event=None):
             self._mini_window.destroy()
@@ -532,20 +534,21 @@ class SymbolsTab(DebugTab):
             tv_frame, columns=("name", "address", "length"), show="headings", selectmode="browse", height=22
         )
 
-        tv.column("name", width=300)
+        tv.column("name", width=scaled(300))
         tv.heading("name", text="Symbol Name")
 
-        tv.column("address", width=90)
+        tv.column("address", width=scaled(90))
         tv.heading("address", text="Address")
 
-        tv.column("length", width=90)
+        tv.column("length", width=scaled(90))
         tv.heading("length", text="Length")
 
         items: dict[str, str] = {}
         detached_items = set()
-        for symbol, values in _symbols.items():
+        current_game_data = get_current_game_data()
+        for symbol, values in current_game_data.symbols.items():
             address, length = values
-            _, symbol, _ = _reverse_symbols[address]
+            _, symbol, _ = current_game_data.reverse_symbols[address]
             if length == 0:
                 continue
             if not (symbol.startswith("s") or symbol.startswith("l") or symbol.startswith("g")):
@@ -964,14 +967,16 @@ class EventFlagsTab(DebugTab):
         set_event_flag(flag)
 
     def _copy_name(self, flag: str):
-        import pyperclip3
-
-        pyperclip3.copy(flag)
+        _copy_to_clipboard(flag)
 
     def _get_data(self):
         search_phrase = self._search_field.get().upper()
 
-        return {flag: get_event_flag(flag) for flag in _event_flags if len(search_phrase) == 0 or search_phrase in flag}
+        return {
+            flag: get_event_flag(flag)
+            for flag in get_current_game_data().event_flags
+            if len(search_phrase) == 0 or search_phrase in flag
+        }
 
 
 class EventVarsTab(DebugTab):
@@ -1019,9 +1024,7 @@ class EventVarsTab(DebugTab):
         context.gui.window.after(50, select_all)
 
     def _copy_name(self, var: str):
-        import pyperclip3
-
-        pyperclip3.copy(var)
+        _copy_to_clipboard(var)
 
     def _change_value(self, var: str):
         current_value = get_event_var(var)
@@ -1031,7 +1034,7 @@ class EventVarsTab(DebugTab):
 
         self._mini_window = tkinter.Toplevel(context.gui.window)
         self._mini_window.title(f"Change flag value")
-        self._mini_window.geometry("300x100")
+        self._mini_window.geometry(f"{scaled(300)}x{scaled(100)}")
 
         def remove_window(event=None):
             self._mini_window.destroy()
@@ -1174,8 +1177,8 @@ class EmulatorTab(DebugTab):
             "Encounters in Timing Log": len(context.stats._encounter_timestamps),
             "Controller Stack": [controller.__qualname__ for controller in context.controller_stack],
             "RTC": rtc.isoformat() if rtc is not None else None,
-            "Currently Running Actions": debug.action_stack,
-            "Debug Values": debug.debug_values,
+            "Currently Running Actions": context.debug_action_stack,
+            "Debug Values": context.debug_values,
         }
 
 

@@ -2,10 +2,9 @@ import asyncio
 import io
 import queue
 import re
-import time
-from queue import Queue
+import sys
 from threading import Thread
-from typing import Union
+from typing import Callable, TypeVar
 
 import aiohttp.client_exceptions
 from aiohttp import web
@@ -13,23 +12,13 @@ from apispec import APISpec
 from apispec.yaml_utils import load_operations_from_docstring
 
 from modules.daycare import get_daycare_data
-
-try:
-    from aiortc import MediaStreamTrack, VideoStreamTrack, RTCPeerConnection, RTCSessionDescription
-    from aiortc.contrib.media import MediaRelay
-    from av import VideoFrame, Packet, AudioFrame
-    from av.frame import Frame
-
-    webrtc_available = True
-except ImportError:
-    webrtc_available = False
+from modules.game import get_current_game_data
 
 from modules.console import console
 from modules.context import context
-from modules.game import _event_flags
 from modules.items import get_item_bag, get_item_storage
 from modules.libmgba import inputs_to_strings
-from modules.main import work_queue
+from modules.main import work_queue, submit_to_work_queue
 from modules.map import get_map_data, get_effective_encounter_rates_for_current_map
 from modules.map_data import MapFRLG, MapRSE
 from modules.memory import GameState, get_event_flag, get_game_state
@@ -39,14 +28,39 @@ from modules.pokedex import get_pokedex
 from modules.pokemon_party import get_party
 from modules.pokemon_storage import get_pokemon_storage
 from modules.runtime import get_base_path
-from modules.state_cache import state_cache, StateCacheItem
+from modules.state_cache import StateCacheItem
 from modules.version import pokebot_version, pokebot_name
 from modules.web.http_stream import add_subscriber
 
+try:
+    from modules.web import webrtc
+except ModuleNotFoundError as error:
+    # WebRTC is optional, so it's fine if its packages are missing (see `_get_webrtc_error()`.)
+    # Any other missing module is a bug though.
+    if error.name is None or error.name.split(".")[0] not in ("aiortc", "av"):
+        raise
+    webrtc = None
+
 custom_state: dict = {}
 
+T = TypeVar("T")
 
-def _update_via_work_queue(
+
+async def _run_via_work_queue(callback: Callable[[], T]) -> T:
+    """
+    Runs a callback in the main thread (in between two frames) and waits for it to
+    finish, without blocking the event loop.
+
+    The HTTP server runs in a separate thread, so it must not access the emulator (or
+    change the bot's state) directly. Anything that does needs to go through here.
+
+    :param callback: The function that should be run in the main thread.
+    :return: Whatever the callback returned.
+    """
+    return await asyncio.wrap_future(submit_to_work_queue(callback))
+
+
+async def _update_via_work_queue(
     state_cache_entry: StateCacheItem, update_callback: callable, maximum_age_in_frames: int = 5
 ) -> None:
     """
@@ -79,24 +93,62 @@ def _update_via_work_queue(
     if state_cache_entry.age_in_frames < maximum_age_in_frames:
         return
 
-    def do_update():
-        try:
-            update_callback()
-        except Exception:
-            console.print_exception()
-
     try:
-        work_queue.put_nowait(do_update)
-        work_queue.join()
+        await _run_via_work_queue(update_callback)
     except Exception:
         console.print_exception()
-        return
+
+
+def _set_held_buttons(buttons: list) -> None:
+    """
+    Replaces the set of buttons that are being held down in the emulator (only if the
+    bot is in Manual mode.)
+
+    Entries that are not a valid button name (case-insensitive) will be ignored.
+
+    :param buttons: List of names of the buttons that should be held down.
+    """
+    possible_buttons = ["A", "B", "Select", "Start", "Right", "Left", "Up", "Down", "R", "L"]
+    buttons_to_press = []
+    for button in buttons:
+        if not isinstance(button, str):
+            continue
+        for possible_button in possible_buttons:
+            if button.lower() == possible_button.lower():
+                buttons_to_press.append(possible_button)
+
+    def update_inputs():
+        if context.bot_mode == "Manual":
+            context.emulator.reset_held_buttons()
+            for button_to_press in buttons_to_press:
+                context.emulator.hold_button(button_to_press)
+
+    work_queue.put_nowait(update_inputs)
+
+
+def _get_webrtc_error() -> str | None:
+    """
+    :return: A message explaining why WebRTC cannot be used, or `None` if it can.
+    """
+    if not context.config.http.webrtc.enabled:
+        return "WebRTC is disabled. Set `webrtc.enabled` in `http.yml` to enable it."
+
+    if webrtc is None:
+        return (
+            "WebRTC requires the `aiortc` package, which is not installed. You can install it with:\n"
+            f'"{sys.executable}" -m pip install "aiortc~=1.10.0"'
+        )
+
+    return None
 
 
 def http_server(host: str, port: int) -> web.AppRunner:
     """
     Run Flask server to make bot data available via HTTP requests.
     """
+
+    if context.config.http.webrtc.enabled and (webrtc_error := _get_webrtc_error()) is not None:
+        console.print(webrtc_error, style="yellow", markup=False, highlight=False, soft_wrap=True)
 
     server = web.Application()
     route = web.RouteTableDef()
@@ -116,8 +168,8 @@ def http_server(host: str, port: int) -> web.AppRunner:
             - player
         """
 
-        cached_player = state_cache.player
-        _update_via_work_queue(cached_player, get_player)
+        cached_player = context.state_cache.player
+        await _update_via_work_queue(cached_player, get_player)
 
         try:
             data = cached_player.value.to_dict() if cached_player.value is not None else None
@@ -140,8 +192,8 @@ def http_server(host: str, port: int) -> web.AppRunner:
             - player
         """
 
-        cached_avatar = state_cache.player_avatar
-        _update_via_work_queue(cached_avatar, get_player_avatar)
+        cached_avatar = context.state_cache.player_avatar
+        await _update_via_work_queue(cached_avatar, get_player_avatar)
 
         data = cached_avatar.value.to_dict() if cached_avatar.value is not None else {}
         return web.json_response(data)
@@ -160,12 +212,12 @@ def http_server(host: str, port: int) -> web.AppRunner:
             - player
         """
 
-        cached_bag = state_cache.item_bag
-        cached_storage = state_cache.item_storage
+        cached_bag = context.state_cache.item_bag
+        cached_storage = context.state_cache.item_storage
         if cached_bag.age_in_seconds > 1:
-            _update_via_work_queue(cached_bag, get_item_bag)
+            await _update_via_work_queue(cached_bag, get_item_bag)
         if cached_storage.age_in_seconds > 1:
-            _update_via_work_queue(cached_storage, get_item_storage)
+            await _update_via_work_queue(cached_storage, get_item_storage)
 
         return web.json_response(
             {
@@ -187,8 +239,8 @@ def http_server(host: str, port: int) -> web.AppRunner:
           tags:
             - pokemon
         """
-        cached_party = state_cache.party
-        _update_via_work_queue(cached_party, get_party)
+        cached_party = context.state_cache.party
+        await _update_via_work_queue(cached_party, get_party)
 
         return web.json_response(cached_party.value.to_list())
 
@@ -206,9 +258,9 @@ def http_server(host: str, port: int) -> web.AppRunner:
             - pokemon
         """
 
-        cached_pokedex = state_cache.pokedex
+        cached_pokedex = context.state_cache.pokedex
         if cached_pokedex.age_in_seconds > 1:
-            _update_via_work_queue(cached_pokedex, get_pokedex)
+            await _update_via_work_queue(cached_pokedex, get_pokedex)
 
         return web.json_response(cached_pokedex.value.to_dict())
 
@@ -235,8 +287,8 @@ def http_server(host: str, port: int) -> web.AppRunner:
             - pokemon
         """
 
-        cached_storage = state_cache.pokemon_storage
-        _update_via_work_queue(cached_storage, get_pokemon_storage)
+        cached_storage = context.state_cache.pokemon_storage
+        await _update_via_work_queue(cached_storage, get_pokemon_storage)
 
         if "format" in request.query and request.query.getone("format") == "size-only":
             return web.json_response(
@@ -261,7 +313,12 @@ def http_server(host: str, port: int) -> web.AppRunner:
           tags:
             - pokemon
         """
-        return web.json_response(get_daycare_data().to_dict())
+
+        def get_daycare_dict():
+            daycare_data = get_daycare_data()
+            return daycare_data.to_dict() if daycare_data is not None else None
+
+        return web.json_response(await _run_via_work_queue(get_daycare_dict))
 
     @route.get("/opponent")
     async def http_get_opponent(request: web.Request):
@@ -277,10 +334,10 @@ def http_server(host: str, port: int) -> web.AppRunner:
             - pokemon
         """
 
-        if state_cache.game_state.value != GameState.BATTLE:
+        if context.state_cache.game_state.value != GameState.BATTLE:
             result = None
         else:
-            cached_opponent = state_cache.opponent
+            cached_opponent = context.state_cache.opponent
             if cached_opponent.value is not None:
                 result = cached_opponent.value[0].to_dict()
             else:
@@ -302,23 +359,23 @@ def http_server(host: str, port: int) -> web.AppRunner:
             - map
         """
 
-        cached_avatar = state_cache.player_avatar
-        _update_via_work_queue(cached_avatar, get_player_avatar)
+        cached_avatar = context.state_cache.player_avatar
+        await _update_via_work_queue(cached_avatar, get_player_avatar)
 
-        if cached_avatar.value is not None:
+        def get_map_dict():
+            if cached_avatar.value is None:
+                return None
             try:
                 map_data = cached_avatar.value.map_location
-                data = {
+                return {
                     "map": map_data.dict_for_map(),
                     "player_position": map_data.local_position,
                     "tiles": map_data.dicts_for_all_tiles(),
                 }
             except (RuntimeError, TypeError):
-                data = None
-        else:
-            data = None
+                return None
 
-        return web.json_response(data)
+        return web.json_response(await _run_via_work_queue(get_map_dict))
 
     @route.get("/map_encounters")
     async def http_get_map_encounters(request: web.Request):
@@ -336,8 +393,8 @@ def http_server(host: str, port: int) -> web.AppRunner:
             - map
         """
 
-        effective_encounters = state_cache.effective_wild_encounters
-        _update_via_work_queue(effective_encounters, get_effective_encounter_rates_for_current_map)
+        effective_encounters = context.state_cache.effective_wild_encounters
+        await _update_via_work_queue(effective_encounters, get_effective_encounter_rates_for_current_map)
 
         return web.json_response(effective_encounters.value.to_dict())
 
@@ -378,13 +435,14 @@ def http_server(host: str, port: int) -> web.AppRunner:
         except ValueError:
             return web.Response(text=f"No such map: {map_group}, {map_number}", status=404)
 
-        map_data = get_map_data((map_group, map_number), local_position=(0, 0))
-        return web.json_response(
-            {
+        def get_map_dict():
+            map_data = get_map_data((map_group, map_number), local_position=(0, 0))
+            return {
                 "map": map_data.dict_for_map(),
                 "tiles": map_data.dicts_for_all_tiles(),
             }
-        )
+
+        return web.json_response(await _run_via_work_queue(get_map_dict))
 
     @route.get("/game_state")
     async def http_get_game_state(request: web.Request):
@@ -399,7 +457,7 @@ def http_server(host: str, port: int) -> web.AppRunner:
           tags:
             - game
         """
-        game_state = get_game_state()
+        game_state = await _run_via_work_queue(get_game_state)
         if game_state is not None:
             game_state = game_state.name
 
@@ -445,14 +503,15 @@ def http_server(host: str, port: int) -> web.AppRunner:
 
         flag = request.query.getone("flag", None)
 
-        if flag and flag in _event_flags:
-            return web.json_response({flag: get_event_flag(flag)})
-        result = {}
+        if flag and flag in get_current_game_data().event_flags:
+            flags_to_read = [flag]
+        else:
+            flags_to_read = get_current_game_data().event_flags
 
-        for flag in _event_flags:
-            result[flag] = get_event_flag(flag)
+        def read_event_flags():
+            return {flag_name: get_event_flag(flag_name) for flag_name in flags_to_read}
 
-        return web.json_response(result)
+        return web.json_response(await _run_via_work_queue(read_event_flags))
 
     @route.get("/encounter_log")
     async def http_get_encounter_log(request: web.Request):
@@ -625,6 +684,8 @@ def http_server(host: str, port: int) -> web.AppRunner:
         if not isinstance(new_settings, dict):
             return web.Response(text="This endpoint expects a JSON object as its payload.", status=422)
 
+        # All settings are validated before any of them is applied, so that an invalid
+        # request does not leave the settings half-changed.
         for key in new_settings:
             if key == "emulation_speed":
                 if new_settings["emulation_speed"] not in [0, 1, 2, 3, 4, 8, 16, 32]:
@@ -632,30 +693,41 @@ def http_server(host: str, port: int) -> web.AppRunner:
                         text=f"Setting `emulation_speed` contains an invalid value ('{new_settings['emulation_speed']}')",
                         status=422,
                     )
-                context.emulation_speed = new_settings["emulation_speed"]
             elif key == "bot_mode":
                 if new_settings["bot_mode"] not in get_bot_mode_names():
                     return web.Response(
                         text=f"Setting `bot_mode` contains an invalid value ('{new_settings['bot_mode']}'). Possible values are: {', '.join(get_bot_mode_names())}",
                         status=422,
                     )
-                context.bot_mode = new_settings["bot_mode"]
             elif key == "video_enabled":
                 if not isinstance(new_settings["video_enabled"], bool):
                     return web.Response(
                         text="Setting `video_enabled` did not contain a boolean value.",
                         status=422,
                     )
-                context.video = new_settings["video_enabled"]
             elif key == "audio_enabled":
                 if not isinstance(new_settings["audio_enabled"], bool):
                     return web.Response(
                         text="Setting `audio_enabled` did not contain a boolean value.",
                         status=422,
                     )
-                context.audio = new_settings["audio_enabled"]
             else:
                 return web.Response(text=f"Unrecognised setting: '{key}'.", status=422)
+
+        # These setters change the emulator's audio/video setup and update the GUI,
+        # so this must run in the main thread to avoid race conditions.
+        def apply_settings():
+            if "emulation_speed" in new_settings:
+                context.emulation_speed = new_settings["emulation_speed"]
+            if "bot_mode" in new_settings:
+                context.bot_mode = new_settings["bot_mode"]
+            if "video_enabled" in new_settings:
+                context.video = new_settings["video_enabled"]
+            if "audio_enabled" in new_settings:
+                context.audio = new_settings["audio_enabled"]
+
+        # If the client goes away while waiting, the settings should still be applied.
+        await asyncio.shield(_run_via_work_queue(apply_settings))
 
         return await http_get_emulator(request)
 
@@ -672,7 +744,7 @@ def http_server(host: str, port: int) -> web.AppRunner:
           tags:
             - emulator
         """
-        return web.json_response(inputs_to_strings(context.emulator.get_inputs()))
+        return web.json_response(inputs_to_strings(await _run_via_work_queue(context.emulator.get_inputs)))
 
     @route.post("/input")
     async def http_post_input(request: web.Request):
@@ -703,26 +775,13 @@ def http_server(host: str, port: int) -> web.AppRunner:
         if not isinstance(new_buttons, list):
             return web.Response(text="This endpoint expects a JSON array as its payload.", status=422)
 
-        possible_buttons = ["A", "B", "Select", "Start", "Right", "Left", "Up", "Down", "R", "L"]
-        buttons_to_press = []
-        for button in new_buttons:
-            for possible_button in possible_buttons:
-                if button.lower() == possible_button.lower():
-                    buttons_to_press.append(possible_button)
-
-        def update_inputs():
-            if context.bot_mode == "Manual":
-                context.emulator.reset_held_buttons()
-                for button_to_press in buttons_to_press:
-                    context.emulator.hold_button(button_to_press)
-
-        work_queue.put_nowait(update_inputs)
+        _set_held_buttons(new_buttons)
 
         return web.Response(status=204)
 
     @route.get("/stream_events")
     async def http_get_events_stream(request: web.Request):
-        subscribed_topics = request.query.getall("topic")
+        subscribed_topics = request.query.getall("topic", [])
         if len(subscribed_topics) == 0:
             return web.Response(
                 text="You need to provide at least one `topic` parameter in the query.",
@@ -756,106 +815,120 @@ def http_server(host: str, port: int) -> web.AppRunner:
 
         return response
 
-    if webrtc_available:
-        rtc_connections: set[RTCPeerConnection] = set()
+    @route.get("/rtc/config")
+    async def http_get_rtc_config(request: web.Request):
+        """
+        ---
+        get:
+          description: >
+            Returns the ICE configuration (TURN servers and short-lived credentials) that a
+            browser should use for its `RTCPeerConnection` before calling `/rtc`.
+          responses:
+            200:
+              content:
+                application/json: {}
+            503:
+              description: WebRTC is disabled or not installed.
+          tags:
+            - streams
+        """
+        if (error := _get_webrtc_error()) is not None:
+            return web.Response(text=error, status=503, content_type="text/plain")
 
-        class EmuVideo(VideoStreamTrack):
-            def __init__(self):
-                super().__init__()
+        return web.json_response(webrtc.get_client_config(), headers={"Cache-Control": "no-store"})
 
-            async def recv(self) -> Union[Frame, Packet]:
-                pts, time_base = await self.next_timestamp()
+    @route.post("/rtc")
+    async def http_post_rtc(request: web.Request):
+        """
+        ---
+        post:
+          description: >
+            Answers a browser's WebRTC offer and sets up a connection that streams video and audio, and
+            receives input via a data channel labelled `input`. The response contains the answer's `sdp`
+            and `type`, as well as an `id` for the new connection that can be passed to `/rtc/close`.
+          requestBody:
+            description: The offer's session description.
+            content:
+              application/json:
+                schema: {}
+          responses:
+            200:
+              content:
+                application/json: {}
+            503:
+              description: WebRTC is disabled or not installed.
+          tags:
+            - streams
+        """
+        if (error := _get_webrtc_error()) is not None:
+            return web.Response(text=error, status=503, content_type="text/plain")
 
-                frame = VideoFrame.from_image(context.emulator.get_current_screen_image())
-                frame.pts = pts
-                frame.time_base = time_base
+        params = await request.json()
+        answer = await webrtc.answer_offer(params["sdp"], params["type"], _set_held_buttons)
+        return web.json_response(answer)
 
-                return frame
+    @route.post("/rtc/close")
+    async def http_post_rtc_close(request: web.Request):
+        """
+        ---
+        post:
+          description: >
+            Closes WebRTC connections, given the IDs that `/rtc` returned for them. Any buttons held
+            down by those connections are released. Returns the IDs of the connections that have
+            been closed; unknown IDs (e.g. of connections that have already been closed) are ignored.
+          requestBody:
+            description: JSON array of connection IDs
+            content:
+              application/json:
+                schema: {}
+                examples:
+                  close_one_connection:
+                    summary: Close one connection
+                    value: ["0b7c3f4e-5d2a-4c8e-9f1b-2a6d8e4c1f3a"]
+          responses:
+            200:
+              content:
+                application/json: {}
+            422:
+              description: The payload is not a JSON array of strings.
+            503:
+              description: WebRTC is disabled or not installed.
+          tags:
+            - streams
+        """
+        if (error := _get_webrtc_error()) is not None:
+            return web.Response(text=error, status=503, content_type="text/plain")
 
-        class EmuAudio(MediaStreamTrack):
-            kind = "audio"
+        try:
+            connection_ids = await request.json()
+        except ValueError:
+            connection_ids = None
+        if not isinstance(connection_ids, list) or not all(isinstance(id, str) for id in connection_ids):
+            return web.Response(text="This endpoint expects a JSON array of connection IDs as its payload.", status=422)
 
-            def __init__(self):
-                super().__init__()
-                self._queue: Queue[bytes] = context.emulator.get_last_audio_data()
-                self._start: float | None = None
-                self._timestamp: float = 0
+        return web.json_response(await webrtc.close_connections(connection_ids))
 
-            async def recv(self) -> Union[Frame, Packet]:
-                sample_rate = context.emulator.get_sample_rate()
-                data = b""
-                while len(data) == 0:
-                    try:
-                        part = self._queue.get_nowait()
-                    except queue.Empty:
-                        await asyncio.sleep(1 / 480)
-                        continue
-                    data += part
+    @route.post("/rtc/close_all")
+    async def http_post_rtc_close_all(request: web.Request):
+        """
+        ---
+        post:
+          description: >
+            Closes all WebRTC connections and releases any buttons they held down. Returns the IDs of
+            the connections that have been closed.
+          responses:
+            200:
+              content:
+                application/json: {}
+            503:
+              description: WebRTC is disabled or not installed.
+          tags:
+            - streams
+        """
+        if (error := _get_webrtc_error()) is not None:
+            return web.Response(text=error, status=503, content_type="text/plain")
 
-                if self._start is None:
-                    self._start = time.time()
-
-                frame = AudioFrame(format="s16", layout="stereo", samples=len(data) // 4)
-                frame.planes[0].update(data)
-                frame.pts = self._timestamp
-                frame.sample_rate = sample_rate
-
-                self._timestamp += len(data) // 4
-
-                return frame
-
-        relay = MediaRelay()
-        emu_audio = None
-        emu_video = None
-
-        @route.post("/rtc")
-        async def http_post_rtc(request: web.Request):
-            nonlocal rtc_connections, emu_video, emu_audio
-
-            params = await request.json()
-            offer = RTCSessionDescription(sdp=params["sdp"], type=params["type"])
-
-            connection = RTCPeerConnection()
-            rtc_connections.add(connection)
-
-            @connection.on("datachannel")
-            def on_datachannel(channel):
-                @channel.on("message")
-                def on_message(message):
-                    if isinstance(message, str) and message.startswith("ping"):
-                        channel.send("pong" + message[4:])
-
-            @connection.on("connectionstatechange")
-            async def on_connection_state_change():
-                if connection.connectionState == "failed":
-                    await connection.close()
-                    rtc_connections.discard(connection)
-
-            if emu_video is None:
-                emu_video = EmuVideo()
-
-            if emu_audio is None:
-                emu_audio = EmuAudio()
-
-            connection.addTrack(relay.subscribe(emu_video))
-            connection.addTrack(relay.subscribe(emu_audio))
-
-            await connection.setRemoteDescription(offer)
-
-            answer = await connection.createAnswer()
-            await connection.setLocalDescription(answer)
-
-            return web.json_response({"sdp": connection.localDescription.sdp, "type": connection.localDescription.type})
-
-    else:
-
-        @route.post("/rtc")
-        async def http_post_rtc(request: web.Request):
-            return web.Response(
-                text="WebRTC is not available because aiortc was not installed.",
-                status=503,
-                headers={"Content-Type": "text/plain"},
-            )
+        return web.json_response(await webrtc.close_all_connections())
 
     @route.get("/stream_video")
     async def http_get_video_stream(request: web.Request):
@@ -948,7 +1021,7 @@ def http_server(host: str, port: int) -> web.AppRunner:
     @route.get("/static/stream-overlay")
     @route.get("/static/stream-overlay/")
     async def http_stream_overlay_redirect(request: web.Request):
-        return web.HTTPFound(location="/static/stream-overlay/index.html")
+        raise web.HTTPFound(location="/static/stream-overlay/index.html")
 
     @route.get("/")
     async def http_index(request: web.Request):

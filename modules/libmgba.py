@@ -5,6 +5,7 @@ import zlib
 from collections import deque
 from contextlib import contextmanager
 from queue import Queue
+from typing import Callable
 
 import PIL.Image
 import PIL.PngImagePlugin
@@ -109,7 +110,7 @@ class LibmgbaEmulator:
     _audio_sample_rate: int = 32768
     _last_audio_data: Queue[bytes]
 
-    def __init__(self, profile: Profile, on_frame_callback: callable, is_test_run: bool = False):
+    def __init__(self, profile: Profile, on_frame_callback: Callable[[], None], is_test_run: bool = False):
         if not is_test_run:
             console.print(f"Running [cyan]{libmgba_version_string()}[/]")
 
@@ -595,11 +596,17 @@ class LibmgbaEmulator:
         else:
             self._gba_audio.clear()
 
-        try:
-            self._last_audio_data.put_nowait(audio_data)
-        except queue.Full:
-            self._last_audio_data.get()
-            self._last_audio_data.put_nowait(audio_data)
+        # When running unthrottled, the audio data is just silence and there would be far more of it
+        # than could be played back in real time. So it is only made available when throttled.
+        if self._throttled:
+            try:
+                self._last_audio_data.put_nowait(audio_data)
+            except queue.Full:
+                try:
+                    self._last_audio_data.get_nowait()
+                except queue.Empty:
+                    pass
+                self._last_audio_data.put_nowait(audio_data)
 
         self._on_frame_callback()
 

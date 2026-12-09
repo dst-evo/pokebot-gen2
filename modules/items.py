@@ -6,7 +6,6 @@ from functools import cached_property
 from modules.context import context
 from modules.memory import get_save_block, unpack_uint16, decrypt16
 from modules.runtime import get_data_path
-from modules.state_cache import state_cache
 
 
 class ItemType(Enum):
@@ -404,10 +403,13 @@ class ItemBag:
         else:
             stack_size = 99
 
-        return any(slot.item == item and slot.quantity + quantity <= stack_size for slot in pocket)
+        space = sum([stack_size - slot.quantity for slot in pocket if slot.item is item])
+        space += (pocket_size - len(pocket)) * stack_size
+        return quantity <= space
 
-    def pocket_for(self, item: Item) -> list[ItemSlot]:
-        match item.pocket:
+    def pocket_for(self, item: Item | ItemPocket) -> list[ItemSlot]:
+        pocket = item.pocket if isinstance(item, Item) else item
+        match pocket:
             case ItemPocket.Items:
                 return self.items
             case ItemPocket.KeyItems:
@@ -419,7 +421,7 @@ class ItemBag:
             case ItemPocket.Berries:
                 return self.berries
             case _:
-                raise RuntimeError(f"Invalid bag pocket: {str(item.pocket)}")
+                raise RuntimeError(f"Invalid bag pocket: {str(pocket)}")
 
     def quantity_of(self, item: Item) -> int:
         return sum(slot.quantity for slot in self.pocket_for(item) if slot.item == item)
@@ -431,9 +433,26 @@ class ItemBag:
             None,
         )
 
+    def lowest_quantity_slot_index_for(self, item: Item) -> int | None:
+        pocket = self.pocket_for(item)
+        slots = [(index, slot.quantity) for index, slot in enumerate(pocket) if slot.item is item]
+        return min(slots, key=lambda s: s[1])[0] if len(slots) > 0 else None
+
     @property
     def number_of_repels(self) -> int:
         return sum(slot.quantity for slot in self.items if slot.item.name in ("Repel", "Super Repel", "Max Repel"))
+
+    @property
+    def number_of_repel_steps(self) -> int:
+        result = 0
+        for slot in self.items:
+            if slot.item.name == "Repel":
+                result += 100 * slot.quantity
+            elif slot.item.name == "Super Repel":
+                result += 200 * slot.quantity
+            elif slot.item.name == "Max Repel":
+                result += 250 * slot.quantity
+        return result
 
     @property
     def number_of_balls_except_master_ball(self) -> int:
@@ -478,17 +497,20 @@ class ItemStorage:
                 result.append(ItemSlot(item, quantity))
         return result
 
-    def has_space_for(self, item: Item) -> bool:
-        if len(self.items) < self.number_of_slots:
-            return True
-
-        return any(slot.item == item and slot.quantity < 999 for slot in self.items)
+    def has_space_for(self, item: Item, quantity: int = 1) -> bool:
+        space = sum([999 - slot.quantity for slot in self.items if slot.item is item])
+        space += (self.number_of_slots - len(self.items)) * 999
+        return quantity <= space
 
     def first_slot_index_for(self, item: Item) -> int | None:
         for index, slot in enumerate(self.items):
             if slot.item.index == item.index:
                 return index
         return None
+
+    def lowest_quantity_slot_index_for(self, item: Item) -> int | None:
+        slots = [(index, slot.quantity) for index, slot in enumerate(self.items) if slot.item is item]
+        return min(slots, key=lambda s: s[1])[0] if len(slots) > 0 else None
 
     def quantity_of(self, item: Item) -> int:
         return sum(slot.quantity for slot in self.items if slot.item == item)
@@ -528,8 +550,8 @@ def get_item_by_move_id(move_id: int) -> Item | None:
 
 
 def get_item_bag() -> ItemBag:
-    if state_cache.item_bag.age_in_frames == 0:
-        return state_cache.item_bag.value
+    if context.state_cache.item_bag.age_in_frames == 0:
+        return context.state_cache.item_bag.value
 
     offset = 0x310 if context.rom.is_frlg else 0x560
     items_count = ItemPocket.Items.capacity
@@ -542,13 +564,13 @@ def get_item_bag() -> ItemBag:
     data = get_save_block(1, offset=offset, size=data_size)
 
     item_bag = ItemBag(data, items_count, key_items_count, poke_balls_count, tms_hms_count, berries_count)
-    state_cache.item_bag = item_bag
+    context.state_cache.item_bag = item_bag
     return item_bag
 
 
 def get_item_storage() -> ItemStorage:
-    if state_cache.item_storage.age_in_frames == 0:
-        return state_cache.item_storage.value
+    if context.state_cache.item_storage.age_in_frames == 0:
+        return context.state_cache.item_storage.value
 
     if context.rom.is_frlg:
         items_count = 30
@@ -559,7 +581,7 @@ def get_item_storage() -> ItemStorage:
 
     data = get_save_block(1, offset=offset, size=items_count * 4)
     item_storage = ItemStorage(data, items_count)
-    state_cache.item_storage = item_storage
+    context.state_cache.item_storage = item_storage
     return item_storage
 
 

@@ -24,7 +24,7 @@ import {updateInputs} from "./content/inputs.js";
 import {updateClock} from "./content/clock.js";
 import {getLastEncounterSpecies, sleep} from "./helper.js";
 import {updateDaycareBox} from "./content/daycare.js";
-import {fireConfetti} from "./content/effects.js";
+import {fireConfetti, fireWaterBubbleBurst} from "./content/effects.js";
 import {showSafariRates} from "./content/safari-rates.js";
 
 const BATTLE_STATES = ["BATTLE_STARTING", "BATTLE", "BATTLE_ENDING"];
@@ -90,7 +90,6 @@ async function doFullUpdate(state, retryOnError = true) {
 
             updateMapName(state.map);
             updateRouteEncountersList(state, config.sectionChecklist);
-            animateRouteEncounterSprite(getLastEncounterSpecies(state.encounterLog));
             updateSectionChecklist(config.sectionChecklist, state.stats, state.mapEncounters, state.additionalRouteSpecies, state.lastEncounterType);
             updateShinyLog(state.shinyLog);
             updateEncounterLog(state.encounterLog);
@@ -128,7 +127,6 @@ async function doUpdateAfterEncounter(state) {
         updateShinyLog(state.shinyLog);
         updateSectionChecklist(config.sectionChecklist, state.stats, state.mapEncounters, state.additionalRouteSpecies, state.lastEncounterType);
         updateRouteEncountersList(state, config.sectionChecklist);
-        animateRouteEncounterSprite(getLastEncounterSpecies(state.encounterLog));
         updateSectionChecklist(config.sectionChecklist, state.stats, state.mapEncounters, state.additionalRouteSpecies, state.lastEncounterType);
         updatePhaseStats(state.stats);
         updateTotalStats(state.stats, state.encounterRate);
@@ -215,7 +213,6 @@ function handleBotMode(event, state) {
     if (previousModeWasDaycare !== newModeIsDaycare) {
         updateDaycareBox(event, state);
         updateRouteEncountersList(state, config.sectionChecklist);
-        animateRouteEncounterSprite(getLastEncounterSpecies(state.encounterLog));
         updateSectionChecklist(config.sectionChecklist, state.stats, state.mapEncounters, state.additionalRouteSpecies, state.lastEncounterType);
     }
 }
@@ -290,7 +287,6 @@ function handleMapChange(event, state) {
 function handleMapEncounters(event, state) {
     state.mapEncounters = event;
     updateRouteEncountersList(state, config.sectionChecklist);
-    animateRouteEncounterSprite(getLastEncounterSpecies(state.encounterLog));
     updateSectionChecklist(config.sectionChecklist, state.stats, state.mapEncounters, state.additionalRouteSpecies, state.lastEncounterType);
 }
 
@@ -301,7 +297,6 @@ function handleMapEncounters(event, state) {
 function handlePlayerAvatar(event, state) {
     if (state.logPlayerAvatarChange(event)) {
         updateRouteEncountersList(state, config.sectionChecklist);
-        animateRouteEncounterSprite(getLastEncounterSpecies(state.encounterLog));
         updateSectionChecklist(config.sectionChecklist, state.stats, state.mapEncounters, state.additionalRouteSpecies, state.lastEncounterType);
     }
 }
@@ -382,12 +377,10 @@ function handleCustomEvent(event, state) {
                     state.daycare = data;
                     updateDaycareBox(state.emulator.bot_mode, state);
                     updateRouteEncountersList(state, config.sectionChecklist);
-                    animateRouteEncounterSprite(getLastEncounterSpecies(state.encounterLog));
                 });
             } else {
                 updateDaycareBox(state.emulator.bot_mode, state);
                 updateRouteEncountersList(state, config.sectionChecklist);
-                animateRouteEncounterSprite(getLastEncounterSpecies(state.encounterLog));
                 updateSectionChecklist(config.sectionChecklist, state.stats, state.mapEncounters, state.additionalRouteSpecies, state.lastEncounterType);
             }
             break;
@@ -467,6 +460,10 @@ export default async function runOverlay() {
                     .catch(error => console.error(error));
             }
         }
+
+        if (state.map && state.map.map && state.map.map.type === "Underwater" && Math.random() * 600 < 1) {
+            fireWaterBubbleBurst();
+        }
     }, 1000);
     updateClock(config.startDate, config.timeZone, config.overrideDisplayTimezone);
 
@@ -496,6 +493,10 @@ export default async function runOverlay() {
         const updateChecklist = () => {
             fetchers.eventFlags().then(flags => {
                 for (const li of gymListEntries) {
+                    if (!li.dataset.flag) {
+                        continue;
+                    }
+
                     let isCompleted = true;
                     let flagRequirements = li.dataset.flag.replaceAll(" ", "").split(",");
                     for (const requirement of flagRequirements) {
@@ -523,16 +524,66 @@ export default async function runOverlay() {
         currentLocation.innerText = state.map.map.pretty_name
             .replace("é", "e")
             .replace("’", "'");
+
+        let numberOfIceFails = 0;
+        const iceFailMessages = [
+            "Fail the ice puzzle once",
+            "Fail it a second time, for good measure",
+            "That was fun, do it again!",
+            "Starting to get embarrassing...",
+            "Oh my.",
+        ];
+
         eventListeners["MapChange"] = event => {
             /** @type {MapLocation} */
             const eventData = JSON.parse(event.data);
             currentLocation.innerText = eventData.map.pretty_name
                 .replace("é", "e")
                 .replace("’", "'");
+
+            if (eventData.map.pretty_name === "Sootopolis City Gym (B1F)" && eventData.player_position[1] < 22) {
+                fetchers.eventFlags().then(flags => {
+                    if (flags["BADGE08_GET"]) {
+                        return;
+                    }
+
+                    if (iceFailMessages.length > numberOfIceFails) {
+                        const lastEntry = document.querySelector("#gym-message ul li[data-flag=BADGE08_GET]");
+                        const entry = document.createElement("li");
+                        entry.className = "completed";
+                        entry.innerText = iceFailMessages[numberOfIceFails];
+                        lastEntry.parentElement.insertBefore(entry, lastEntry);
+                    } else if (numberOfIceFails === iceFailMessages.length) {
+                        const lastEntry = document.querySelector("#gym-message ul li[data-flag=BADGE08_GET]");
+                        const entry = document.createElement("li");
+                        entry.className = "completed ice-challenge-counter";
+                        entry.innerText = `Fail the ice challenge ${numberOfIceFails + 1} times in total`;
+                        lastEntry.parentElement.insertBefore(entry, lastEntry);
+                    } else {
+                        const entry = document.querySelector("#gym-message ul li.ice-challenge-counter");
+                        entry.innerText = `Fail the ice challenge ${numberOfIceFails + 1} times in total`;
+                    }
+
+                    numberOfIceFails++;
+                });
+            }
         };
     }
 
     setUpEventSource();
 
     window.handleCustomEvent = handleCustomEvent;
+
+    // Debug shortcuts
+    window.addEventListener("keydown", event => {
+        // Alt+Shift+W for Water Bubbles
+        if (event.altKey && event.shiftKey && event.code === "KeyW") {
+            fireWaterBubbleBurst();
+        }
+
+        // Alt+Shift+C for Confetti
+        if (event.altKey && event.shiftKey && event.code === "KeyC") {
+            fireConfetti(50, 10);
+        }
+    });
 }

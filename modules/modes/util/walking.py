@@ -185,7 +185,7 @@ def follow_waypoints(
             else:
                 frames_remaining_until_timeout += 300
         elif waypoint.action is WaypointAction.Waterfall:
-            frames_remaining_until_timeout += 195 + (get_player_location()[0][1] - waypoint.coordinates[1]) * 42
+            frames_remaining_until_timeout += 195 + (get_player_location()[1][1] - waypoint.coordinates[1]) * 42
 
         while not player_is_at(waypoint.map, waypoint.coordinates) or field_effect_is_active:
             player_object = get_player_map_object()
@@ -278,7 +278,12 @@ def follow_waypoints(
                     context.emulator.hold_button(waypoint.walking_direction)
                 else:
                     context.emulator.hold_button(waypoint.walking_direction)
-                    if run and not waypoint.is_water_tile and not AvatarFlags.OnAcroBike in get_player_avatar().flags:
+                    if (
+                        run
+                        and not waypoint.is_water_tile
+                        and not AvatarFlags.OnAcroBike in get_player_avatar().flags
+                        and not AvatarFlags.Underwater in get_player_avatar().flags
+                    ):
                         context.emulator.hold_button("B")
             else:
                 context.emulator.reset_held_buttons()

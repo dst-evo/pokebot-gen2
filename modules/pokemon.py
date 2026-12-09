@@ -717,7 +717,8 @@ class Species:
     name: str
     types: list[Type]
     abilities: list[Ability]
-    held_items: list[HeldItem]
+    _held_items_rse: list[HeldItem]
+    _held_items_frlg: list[HeldItem]
     base_stats: StatsValues
     gender_ratio: int
     egg_cycles: int
@@ -733,6 +734,10 @@ class Species:
     evolutions: list[SpeciesEvolution]
     evolves_from: int | None
     family: list[int]
+
+    @property
+    def held_items(self) -> list[HeldItem]:
+        return self._held_items_rse if context.rom is not None and context.rom.is_rse else self._held_items_frlg
 
     def has_type(self, type_to_find: Type) -> bool:
         return any(t.index == type_to_find.index for t in self.types)
@@ -762,7 +767,8 @@ class Species:
             name=data["name"],
             types=list(map(get_type_by_name, data["types"])),
             abilities=list(map(get_ability_by_name, data["abilities"])),
-            held_items=list(map(lambda e: HeldItem(e[0], e[1]), data["held_items"])),
+            _held_items_rse=list(map(lambda e: HeldItem(e[0], e[1]), data["held_items_rse"])),
+            _held_items_frlg=list(map(lambda e: HeldItem(e[0], e[1]), data["held_items_frlg"])),
             base_stats=StatsValues.from_dict(data["base_stats"]),
             gender_ratio=data["gender_ratio"],
             egg_cycles=data["egg_cycles"],
@@ -1502,37 +1508,6 @@ def get_opponent() -> Pokemon | None:
         return None
     else:
         return opponent_party[0]
-
-
-last_opid = pack_uint32(0)  # ReadSymbol('gEnemyParty', size=4)
-
-
-def clear_opponent() -> None:
-    global last_opid
-    last_opid = pack_uint32(0)
-
-
-def opponent_changed() -> bool:
-    """
-    Checks if the current opponent/encounter from `gEnemyParty` has changed since the function was last called.
-    Very fast way to check as this only reads the first 4 bytes (PID) and does not decode the Pokémon data.
-
-    :return: True if opponent changed, otherwise False (bool)
-    """
-    try:
-        global last_opid
-        opponent_pid = read_symbol("gEnemyParty", size=4)
-        battle_type = unpack_uint32(read_symbol("gBattleTypeFlags", size=0x04))
-        trainer_or_tutorial = (1 << 3) | (1 << 9)
-        if opponent_pid != last_opid and opponent_pid != b"\x00\x00\x00\x00" and battle_type & trainer_or_tutorial:
-            last_opid = opponent_pid
-            return True
-        else:
-            return False
-    except SystemExit:
-        raise
-    except Exception:
-        return False
 
 
 def pokemon_has_usable_damaging_move(pokemon: Pokemon) -> bool:
