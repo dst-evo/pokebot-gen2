@@ -20,10 +20,26 @@ if TYPE_CHECKING:
     from modules.config.schemas_v1 import DiscordWebhook
     from modules.encounter import EncounterInfo
     from modules.pokemon import Pokemon
+    from modules.pokemon_gen2 import PokemonGen2
     from modules.profiles import Profile
 
 
+def dv_table(pokemon: "PokemonGen2") -> str:
+    dvs = pokemon.dvs
+    return (
+        "```"
+        "╔═══╤═══╤═══╤═══╤═══╗\n"
+        "║HP │ATK│DEF│SPE│SPC║\n"
+        "╠═══╪═══╪═══╪═══╪═══╣\n"
+        f"║{dvs.hp:^3}│{dvs.attack:^3}│{dvs.defense:^3}│{dvs.speed:^3}│{dvs.special:^3}║\n"
+        "╚═══╧═══╧═══╧═══╧═══╝"
+        "```"
+    )
+
+
 def iv_table(pokemon: "Pokemon") -> str:
+    if getattr(pokemon, "dvs", None) is not None:
+        return dv_table(pokemon)
     return (
         "```"
         "╔═══╤═══╤═══╤═══╤═══╤═══╗\n"
@@ -48,13 +64,15 @@ def pokemon_label(encounter: "EncounterInfo") -> str:
         gender_code = ""
 
     map_name = encounter.map.pretty_name if encounter.map is not None else pokemon.location_met
-    return f"{pokemon.nature.name} **{pokemon.species_name_for_stats}{gender_code}** (Lv. {pokemon.level:,}) at {map_name}!"
+    nature = f"{pokemon.nature.name} " if pokemon.nature is not None else ""
+    return f"{nature}**{pokemon.species_name_for_stats}{gender_code}** (Lv. {pokemon.level:,}) at {map_name}!"
 
 
 def pokemon_fields(pokemon: "Pokemon", species_stats: "EncounterSummary", short: bool = False) -> dict[str, str]:
     result = {"Shiny Value": f"{pokemon.shiny_value:,}"}
     if not short:
-        result[f"IVs ({pokemon.ivs.sum()})"] = iv_table(pokemon)
+        iv_label = "DVs" if getattr(pokemon, "dvs", None) is not None else "IVs"
+        result[f"{iv_label} ({pokemon.ivs.sum()})"] = iv_table(pokemon)
         result["Held item"] = pokemon.held_item.name if pokemon.held_item else "None"
     result[f"{pokemon.species_name_for_stats} Encounters"] = (
         f"{species_stats.total_encounters:,} ({species_stats.shiny_encounters:,}✨)"
@@ -76,9 +94,10 @@ def phase_summary_fields(pokemon: "Pokemon", phase: "ShinyPhase | None", global_
 
     result = {"Phase Encounters": f"{phase.encounters:,} ({context.stats.encounter_rate:,}/h)"}
     if phase.highest_iv_sum is not None and phase.lowest_iv_sum is not None:
-        result["Phase IV Sum Records"] = (
-            f":arrow_up: `{phase.highest_iv_sum.value:,}` IV ({phase.highest_iv_sum.species_name})\n"
-            f":arrow_down: `{phase.lowest_iv_sum.value:,}` IV ({phase.lowest_iv_sum.species_name})"
+        iv = "DV" if context.rom.is_gen2 else "IV"
+        result[f"Phase {iv} Sum Records"] = (
+            f":arrow_up: `{phase.highest_iv_sum.value:,}` {iv} ({phase.highest_iv_sum.species_name})\n"
+            f":arrow_down: `{phase.lowest_iv_sum.value:,}` {iv} ({phase.lowest_iv_sum.species_name})"
         )
     if phase.highest_sv is not None and lowest_sv is not None:
         result["Phase SV Records"] = (
