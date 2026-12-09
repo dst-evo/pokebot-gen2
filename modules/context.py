@@ -1,6 +1,7 @@
 import os
 import shutil
-from typing import Generator, Optional, TYPE_CHECKING
+import threading
+from typing import Generator, Optional, TYPE_CHECKING, Callable
 
 from modules.config import Config
 from modules.runtime import get_base_path
@@ -9,9 +10,11 @@ if TYPE_CHECKING:
     from modules.gui import PokebotGui
     from modules.libmgba import LibmgbaEmulator
     from modules.modes import BotListener, BotMode
+    from modules.pokemon import Pokemon
     from modules.profiles import Profile
     from modules.roms import ROM
     from modules.stats import StatsDatabase
+    from modules.state_cache import StateCache
 
 
 def _initialise_config() -> None:
@@ -46,7 +49,11 @@ class BotContext:
         self.gui: Optional["PokebotGui"] = None
         self.profile: Optional["Profile"] = None
         self.stats: Optional["StatsDatabase"] = None
+        self.state_cache: Optional["StateCache"] = None
+        self.custom_catch_filters: Callable[["Pokemon"], str | bool] | None = None
         self.debug: bool = False
+        self.debug_action_stack: list[str] = []
+        self.debug_values = {}
         self.testing: bool = False
 
         self._current_message: str = ""
@@ -181,8 +188,17 @@ class BotContext:
         return self.profile.rom if self.profile else None
 
     def _update_gui(self) -> None:
-        if self.gui:
+        if not self.gui:
+            return
+
+        # Tk must only be used from the main thread, so updates triggered from
+        # other threads (HTTP server, plugins) are run through the work queue.
+        if threading.current_thread() is threading.main_thread():
             self.gui.on_settings_updated()
+        else:
+            from modules.main import work_queue
+
+            work_queue.put_nowait(self.gui.on_settings_updated)
 
 
 context = BotContext()

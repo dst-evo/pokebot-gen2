@@ -1,33 +1,53 @@
 import contextlib
 import os
 import platform
-from tkinter import Tk, ttk
-from typing import TYPE_CHECKING
+import time
+from typing import TYPE_CHECKING, Callable, Optional
 
 import PIL.Image
-import PIL.ImageTk
-import darkdetect
-from ttkthemes import ThemedTk
 
 from modules.console import console
 from modules.context import context
-from modules.debug import debug
-from modules.game import set_rom
-from modules.gui.create_profile_screen import CreateProfileScreen
-from modules.gui.emulator_screen import EmulatorScreen
-from modules.gui.load_state_window import LoadStateWindow
-from modules.gui.select_profile_screen import SelectProfileScreen
-from modules.libmgba import LibmgbaEmulator, input_map
+from modules.libmgba import input_map
 from modules.sprites import choose_random_sprite, crop_sprite_square
 from modules.version import pokebot_name, pokebot_version
 
+# Only PokebotGui needs these. Importing `modules.gui.headless` runs this package's
+# `__init__` first, so importing them unconditionally would make headless mode depend
+# on a GUI toolkit it never uses.
+try:
+    from tkinter import Tk, ttk
+
+    import PIL.ImageTk
+    import darkdetect
+    from ttkthemes import ThemedTk
+
+    from modules.gui.create_profile_screen import CreateProfileScreen
+    from modules.gui.emulator_screen import EmulatorScreen
+    from modules.gui.load_state_window import LoadStateWindow
+    from modules.gui.scaling import get_integer_ui_scale, initialise_ui_scaling, scaled
+    from modules.gui.select_profile_screen import SelectProfileScreen
+
+    GUI_AVAILABLE = True
+    GUI_IMPORT_ERROR = None
+except ImportError as exc:
+    GUI_AVAILABLE = False
+    GUI_IMPORT_ERROR = exc
+
 if TYPE_CHECKING:
-    from pokebot import StartupSettings
     from modules.profiles import Profile
 
 
 class PokebotGui:
-    def __init__(self, main_loop: callable, on_exit: callable, no_theme: bool = False, use_opengl: bool = False):
+    def __init__(
+        self, on_exit: Callable[[], None], no_theme: bool = False, always_on_top: bool = False, use_opengl: bool = False
+    ):
+        if not GUI_AVAILABLE:
+            raise RuntimeError(
+                "The graphical interface is unavailable because Tk could not be imported "
+                f"({GUI_IMPORT_ERROR}). Install tkinter for this Python, or run the bot "
+                "with --headless."
+            )
         if not no_theme:
             theme = "equilux" if darkdetect.isDark() else "clam"
             self.window = ThemedTk(className="PokeBot", theme=theme)
@@ -35,13 +55,12 @@ class PokebotGui:
             self.window = Tk(className="PokeBot")
             ttk.Style().theme_use("default")
         self._current_screen = None
-        self._main_loop = main_loop
         self._on_exit = on_exit
-        self._startup_settings: "StartupSettings | None" = None
         self.inputs_enabled = True
         self.is_headless = False
 
-        self.window.geometry("540x400")
+        initialise_ui_scaling(self.window)
+        self.window.geometry(f"{scaled(540)}x{scaled(400)}")
         self.window.resizable(context.debug, True)
         self.window.protocol("WM_DELETE_WINDOW", self._close_window)
         self.window.bind("<KeyPress>", self._handle_key_down_event)
@@ -49,14 +68,24 @@ class PokebotGui:
 
         self._apply_key_config()
 
+        self._selected_profile: Optional["Profile"] = None
+        self._has_selected_profile: bool = False
+
+        def select_profile(profile: Optional["Profile"]) -> None:
+            self._selected_profile = profile
+            self._has_selected_profile = True
+
         self._create_profile_screen = CreateProfileScreen(
-            self.window, self._enable_select_profile_screen, self._run_profile
+            self.window, self._enable_select_profile_screen, select_profile
         )
         self._select_profile_screen = SelectProfileScreen(
-            self.window, self._enable_create_profile_screen, self._run_profile
+            self.window, self._enable_create_profile_screen, select_profile
         )
         self._emulator_screen = EmulatorScreen(self.window, use_opengl)
         self._set_app_icon()
+
+        if always_on_top:
+            self.window.wm_attributes("-topmost", True)
 
     def _apply_key_config(self) -> None:
         """Applies key settings from the configuration."""
@@ -68,17 +97,24 @@ class PokebotGui:
         for action, value in dict(key_config.emulator).items():
             self._emulator_keys[value.lower()] = action
 
-    def run(self, startup_settings: "StartupSettings") -> None:
-        self._startup_settings = startup_settings
-        if startup_settings.always_on_top:
-            self.window.wm_attributes("-topmost", True)
+    def run_profile_selection(self) -> Optional["Profile"]:
+        self._enable_select_profile_screen()
+        self._has_selected_profile = False
+        self._selected_profile = None
+        while not self._has_selected_profile:
+            self.window.update()
+            self.window.update_idletasks()
+            time.sleep(1 / 60)
 
-        if startup_settings.profile is not None:
-            self._run_profile(startup_settings.profile)
-        else:
-            self._enable_select_profile_screen()
+        return self._selected_profile
 
-        self.window.mainloop()
+    def run_profile(self) -> None:
+        self._reset_screen()
+        self._current_screen = self._emulator_screen
+        self._emulator_screen.enable()
+
+    def on_frame(self) -> None:
+        self._emulator_screen.update()
 
     def on_settings_updated(self) -> None:
         if self._current_screen == self._emulator_screen:
@@ -129,27 +165,6 @@ class PokebotGui:
         self._current_screen = self._select_profile_screen
         self._select_profile_screen.enable()
 
-    def _run_profile(self, profile: "Profile") -> None:
-        self._reset_screen()
-        context.profile = profile
-        context.config.load(profile.path, strict=False)
-        set_rom(profile.rom)
-        context.emulator = LibmgbaEmulator(profile, self._emulator_screen.update)
-
-        if self._startup_settings:
-            context.audio = not self._startup_settings.no_audio
-            context.video = not self._startup_settings.no_video
-            context.emulation_speed = self._startup_settings.emulation_speed
-            context.debug = self._startup_settings.debug
-            context.bot_mode = self._startup_settings.bot_mode
-
-            if context.debug:
-                debug.enabled = True
-
-        self._current_screen = self._emulator_screen
-        self._emulator_screen.enable()
-        self._main_loop()
-
     def _handle_key_down_event(self, event):
         keysym_with_modifier = ("ctrl+" if event.state & 4 else "") + event.keysym.lower()
 
@@ -176,7 +191,7 @@ class PokebotGui:
                     case "toggle_stepping_mode":
                         self._emulator_screen.toggle_stepping_mode()
                     case "zoom_in":
-                        self._emulator_screen.scale = min(5, self._emulator_screen.scale + 1)
+                        self._emulator_screen.scale = min(5 * get_integer_ui_scale(), self._emulator_screen.scale + 1)
                     case "zoom_out":
                         self._emulator_screen.scale = max(1, self._emulator_screen.scale - 1)
                     case "toggle_manual":

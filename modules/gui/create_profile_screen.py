@@ -1,11 +1,12 @@
 import re
 from tkinter import StringVar, Tk, ttk
-from typing import Union
+from typing import Union, Callable
 
 import plyer
 from PIL import Image, ImageOps, ImageTk
 
-from modules.profiles import create_profile, list_available_profiles, profile_directory_exists
+from modules.gui.scaling import get_integer_ui_scale, scaled
+from modules.profiles import Profile, create_profile, list_available_profiles, profile_directory_exists
 from modules.roms import ROM, list_available_roms
 from modules.runtime import get_sprites_path
 from modules.save_import import MigrationError, migrate_save_state
@@ -13,10 +14,12 @@ from modules.version import pokebot_name
 
 
 class CreateProfileScreen:
-    def __init__(self, window: Tk, enable_profile_selection_screen: callable, run_profile: callable):
+    def __init__(
+        self, window: Tk, enable_profile_selection_screen: Callable[[], None], return_profile: Callable[[Profile], None]
+    ):
         self.window = window
         self.enable_profile_selection_screen = enable_profile_selection_screen
-        self.run_profile = run_profile
+        self.return_profile = return_profile
         self.frame: ttk.Frame | None = None
 
     def enable(self) -> None:
@@ -34,7 +37,7 @@ class CreateProfileScreen:
             return
 
         if len(list_available_profiles()) == 0:
-            self.window.geometry("540x480")
+            self.window.geometry(f"{scaled(540)}x{scaled(480)}")
             self._show_welcome_message()
         else:
             self._show_return_button()
@@ -63,7 +66,7 @@ class CreateProfileScreen:
         container.grid(sticky="N", row=row)
 
         birch_sprite = Image.open(get_sprites_path() / "other" / "Birch.png")
-        birch_sprite = ImageOps.scale(birch_sprite, 2, resample=False)
+        birch_sprite = ImageOps.scale(birch_sprite, 2 * get_integer_ui_scale(), resample=False)
         flipped_birch_sprite = ImageOps.mirror(birch_sprite)
         birch_image = ImageTk.PhotoImage(birch_sprite)
         flipped_birch_image = ImageTk.PhotoImage(flipped_birch_sprite)
@@ -129,7 +132,7 @@ class CreateProfileScreen:
                 message_label.config(text="")
                 message_label.grid_remove()
 
-        sv_name.trace("w", handle_name_input_change)
+        sv_name.trace_add("write", handle_name_input_change)
 
         entry = ttk.Entry(container, textvariable=sv_name)
         entry.grid(column=1, row=0, sticky="EW")
@@ -159,7 +162,7 @@ class CreateProfileScreen:
                 return
 
             profile = create_profile(name, selected_rom)
-            self.run_profile(profile)
+            self.return_profile(profile)
 
         def handle_load_save_press():
             def handle_selected_file(selection: list[str]) -> None:
@@ -171,7 +174,7 @@ class CreateProfileScreen:
                 try:
                     with open(selection[0], "rb") as file:
                         profile = migrate_save_state(file, sv_name.get(), selected_rom)
-                    self.run_profile(profile)
+                    self.return_profile(profile)
                 except MigrationError as error:
                     message_label.config(text=str(error), foreground="red")
                     message_label.grid(row=3, column=0, columnspan=2)
