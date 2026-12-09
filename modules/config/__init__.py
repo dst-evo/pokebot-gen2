@@ -6,7 +6,18 @@ from confz import BaseConfig, FileSource
 from ruamel.yaml import YAML
 
 from modules import exceptions
-from modules.config.schemas_v1 import Battle, CatchBlock, Cheats, Discord, OBS, Keys, Logging, HTTP, ProfileMetadata
+from modules.config.schemas_v1 import (
+    Battle,
+    CatchBlock,
+    Cheats,
+    Clock,
+    Discord,
+    OBS,
+    Keys,
+    Logging,
+    HTTP,
+    ProfileMetadata,
+)
 from modules.runtime import get_base_path
 
 # Defines which class attributes of the Config class are meant to hold required configuration data.
@@ -14,6 +25,7 @@ CONFIG_ATTRS = {
     "battle",
     "catch_block",
     "cheats",
+    "clock",
     "discord",
     "obs",
     "keys",
@@ -36,6 +48,7 @@ class Config:
         self.config_dir = Path(config_dir) if config_dir else get_base_path() / "profiles"
         self.catch_block: CatchBlock = CatchBlock()
         self.cheats: Cheats = Cheats()
+        self.clock: Clock = Clock()
         self.discord: Discord = Discord()
         self.obs: OBS = OBS()
         self.is_profile = is_profile

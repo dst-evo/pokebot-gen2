@@ -86,6 +86,13 @@ class Cheats(BaseConfig):
     faster_pickup: bool = False
 
 
+class Clock(BaseConfig):
+    """Schema for the clock configuration."""
+
+    filename: ClassVar = "clock.yml"
+    gen2_time_of_day: Literal["real", "morning", "day", "night"] = "real"
+
+
 class Discord(BaseConfig):
     """Schema for the discord configuration."""
 

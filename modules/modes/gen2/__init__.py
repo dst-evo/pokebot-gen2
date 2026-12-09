@@ -22,6 +22,6 @@ def get_gen2_bot_modes() -> list[Type["BotMode"]]:
 
 
 def get_gen2_bot_listeners() -> list["BotListener"]:
-    from ._listeners import Gen2BattleListener
+    from ._listeners import Gen2BattleListener, Gen2ClockListener
 
-    return [Gen2BattleListener()]
+    return [Gen2BattleListener(), Gen2ClockListener()]
