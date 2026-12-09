@@ -877,6 +877,7 @@ class EncounterType(Enum):
     FishingWithGoodRod = "fishing_good_rod"
     FishingWithSuperRod = "fishing_super_rod"
     RockSmash = "rock_smash"
+    Headbutt = "headbutt"
     Hatched = "hatched"
     Gift = "gift"
 

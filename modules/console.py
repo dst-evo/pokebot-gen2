@@ -220,4 +220,134 @@ def print_stats(stats: "GlobalStats", encounter: "EncounterInfo") -> None:
     )
 
 
+def dv_colour(value: int | None) -> str:
+    if value is None:
+        return "grey"
+    elif value == 15:
+        return "yellow"
+    elif value == 0:
+        return "purple"
+    elif value >= 12:
+        return "green"
+    elif value <= 3:
+        return "red"
+    else:
+        return "white"
+
+
+def shiny_distance_colour(value: "SpeciesRecord | int | None") -> str:
+    if value is None:
+        return "grey"
+    elif int(value) == 0:
+        return "yellow"
+    elif int(value) <= 3:
+        return "green"
+    else:
+        return "white"
+
+
+def print_stats_gen2(stats: "GlobalStats", encounter: "EncounterInfo") -> None:
+    """
+    Gen 2 version of `print_stats()`: DVs instead of IVs, no nature/ability/EVs, and
+    'shiny distance' (0 = shiny) instead of the Gen 3 shiny value.
+    """
+    pokemon = encounter.pokemon
+    type_colour = pokemon.species.types[0].safe_name.lower()
+    if pokemon.gender is not None and not pokemon.species.name.startswith("Nidoran"):
+        gender_code = "♂" if pokemon.gender == "male" else "♀"
+        gender_label = "[cyan]Male ♂[/]" if pokemon.gender == "male" else "[pink]Female ♀[/]"
+    else:
+        gender_code = ""
+        gender_label = "-"
+    rich_name = f"[{type_colour}][bold]{pokemon.species_name_for_stats}{gender_code}[/bold][/{type_colour}]"
+
+    pokemon_table = Table(show_header=False, border_style="#888888")
+    pokemon_table.add_column("Key", justify="right", width=14)
+    pokemon_table.add_column("Value", justify="left", width=15)
+    pokemon_table.add_row("[bold]Level[/]", str(pokemon.level))
+    pokemon_table.add_row("[bold]Gender[/]", gender_label)
+    pokemon_table.add_row("[bold]Item[/]", "-" if pokemon.held_item is None else pokemon.held_item.name)
+    pokemon_table.add_row(
+        "[bold]Hidden Power[/]",
+        f"[{pokemon.dvs.hidden_power_type.lower()}]{pokemon.dvs.hidden_power_type} ({pokemon.dvs.hidden_power_damage})[/]",
+    )
+    pokemon_table.add_row(
+        "[bold]Shiny distance[/]",
+        f"[{shiny_distance_colour(pokemon.shiny_value)}]{pokemon.shiny_value}[/]",
+    )
+
+    dv_table = Table(title="DVs", border_style="#888888")
+    for label, value in (
+        ("HP", pokemon.dvs.hp),
+        ("ATK", pokemon.dvs.attack),
+        ("DEF", pokemon.dvs.defense),
+        ("SPD", pokemon.dvs.speed),
+        ("SPC", pokemon.dvs.special),
+    ):
+        dv_table.add_column(label, justify="center", style=dv_colour(value), width=5)
+    dv_table.add_column("Total", justify="right", width=5)
+    dv_table.add_row(
+        *(
+            f"[{dv_colour(value)}]{value}[/]"
+            for value in (
+                pokemon.dvs.hp,
+                pokemon.dvs.attack,
+                pokemon.dvs.defense,
+                pokemon.dvs.speed,
+                pokemon.dvs.special,
+            )
+        ),
+        f"[bold]{pokemon.dvs.sum}[/]",
+    )
+
+    move_list = f"\n[bold]Moves:[/] {', '.join(pokemon.move_names)}"
+
+    stats_table = Table(title="Statistics", border_style="#888888")
+    stats_table.add_column("", justify="left", width=10)
+    stats_table.add_column("Phase Shiny Distance", justify="center", width=10)
+    stats_table.add_column("Phase Encounters", justify="right", width=10)
+    stats_table.add_column("Phase %", justify="right", width=10)
+    stats_table.add_column("Shiny Encounters", justify="right", width=10)
+    stats_table.add_column("Total Encounters", justify="right", width=10)
+    stats_table.add_column("Shiny Average", justify="right", width=10)
+
+    encounter_summaries: list["EncounterSummary"] = list(
+        filter(lambda e: e.phase_encounters > 0, stats.encounter_summaries.values())
+    )
+    encounter_summaries.sort(key=lambda e: e.species_name)
+    for summary in encounter_summaries:
+        stats_table.add_row(
+            summary.species_name,
+            f"[{shiny_distance_colour(summary.phase_lowest_sv)}]{number(summary.phase_lowest_sv)}[/]",
+            f"{number(summary.phase_encounters)}",
+            f"{percentage(summary.phase_encounters, stats.totals.phase_encounters)}",
+            f"{number(summary.shiny_encounters)}",
+            f"{number(summary.total_encounters)}",
+            format_shiny_average(summary),
+        )
+    stats_table.add_row(
+        "[bold yellow]Total",
+        f"[{shiny_distance_colour(stats.totals.phase_lowest_sv)}]{number(stats.totals.phase_lowest_sv)}[/]",
+        f"[bold yellow]{number(stats.totals.phase_encounters)}",
+        "[bold yellow]100%",
+        f"[bold yellow]{number(stats.totals.shiny_encounters)}",
+        f"[bold yellow]{number(stats.totals.total_encounters)}",
+        format_shiny_average(stats.totals),
+    )
+
+    grid = Table.grid(expand=True)
+    grid.add_column()
+    grid.add_column()
+    grid.add_row(pokemon_table, Group(dv_table, move_list))
+
+    map_name = encounter.map.pretty_name if encounter.map is not None else "?"
+    console.print(
+        Panel.fit(
+            Group(grid, "\n", stats_table),
+            border_style=type_colour,
+            title=f"{rich_name} [default]{encounter.type.verb} at [bold]{map_name}[/bold][/default]",
+        )
+    )
+
+
 console = Console(theme=theme)
