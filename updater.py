@@ -15,6 +15,10 @@ from modules.version import pokebot_version
 # Module `exceptions` is not being used, but it needs to be imported because otherwise `modules.console`
 # runs into a circular import issue.
 
+# Releases are looked up in this fork, never in upstream (40Cakes/pokebot-gen3): installing an
+# upstream release would replace this Gen 1/2 bot with the Gen 3 one.
+UPDATE_REPOSITORY = "dst-evo/pokebot-gen2"
+
 
 @dataclass
 class ReleaseInfo:
@@ -38,9 +42,21 @@ def get_last_update_check_datetime() -> datetime | None:
         return None
 
 
+def _write_last_update_check() -> None:
+    try:
+        with open(get_base_path() / ".last-update-check", "w") as file:
+            file.write(str(datetime.now()))
+    except OSError:
+        pass
+
+
 def get_most_recent_release_on_github() -> ReleaseInfo | None:
     try:
-        response = requests.get("https://api.github.com/repos/40cakes/pokebot-gen3/releases/latest")
+        response = requests.get(f"https://api.github.com/repos/{UPDATE_REPOSITORY}/releases/latest", timeout=10)
+        if response.status_code == 404:
+            # The repository has not published any release yet, so there is nothing to update to.
+            _write_last_update_check()
+            return None
         if response.status_code != 200:
             return None
         data = response.json()
@@ -49,25 +65,25 @@ def get_most_recent_release_on_github() -> ReleaseInfo | None:
         console.print(f"[bold yellow]Error while checking for updates:[/] [yellow]{str(e)}[/]")
         return None
 
-    if (
-        "html_url" in data
-        and "assets" in data
-        and len(data["assets"]) > 0
-        and "browser_download_url" in data["assets"][0]
-        and "name" in data["assets"][0]
-    ):
-        with open(get_base_path() / ".last-update-check", "w") as file:
-            file.write(str(datetime.now()))
+    _write_last_update_check()
 
-        return ReleaseInfo(
-            tag_name=data["tag_name"],
-            release_url=data["html_url"],
-            download_url=data["assets"][0]["browser_download_url"],
-            download_filename=data["assets"][0]["name"],
-            created_at=created_at,
-        )
-    else:
+    # Only a release that ships a bot zip can be installed: a release with just GitHub's own
+    # source archives (or some other file) is not something we can safely extract over the bot.
+    zip_assets = [
+        asset
+        for asset in data.get("assets", [])
+        if str(asset.get("name", "")).lower().endswith(".zip") and "browser_download_url" in asset
+    ]
+    if "html_url" not in data or "tag_name" not in data or len(zip_assets) == 0:
         return None
+
+    return ReleaseInfo(
+        tag_name=data["tag_name"],
+        release_url=data["html_url"],
+        download_url=zip_assets[0]["browser_download_url"],
+        download_filename=zip_assets[0]["name"],
+        created_at=created_at,
+    )
 
 
 def fetch_release_from_github(release_info: ReleaseInfo) -> bool:
