@@ -21,6 +21,7 @@ records the bot keeps in `shiny_phases` / `encounter_summaries`, because the bot
 records may still hold DV sums from before the DV sum fix (which counted Special twice.)
 """
 
+import math
 import sqlite3
 import threading
 import time
@@ -37,6 +38,27 @@ RECENT_ENCOUNTERS = 25
 RATE_SAMPLE_SIZE = 100
 HISTORY_HOURS = 24
 LOAD_CHUNK_SIZE = 5000
+# The history page's hourly series covers at most this many days (the rest is summed up by day.)
+HISTORY_HOURLY_DAYS = 120
+
+HIDDEN_POWER_TYPES = [
+    "Fighting",
+    "Flying",
+    "Poison",
+    "Ground",
+    "Rock",
+    "Bug",
+    "Ghost",
+    "Steel",
+    "Fire",
+    "Water",
+    "Grass",
+    "Electric",
+    "Psychic",
+    "Ice",
+    "Dragon",
+    "Dark",
+]
 
 
 @dataclass(frozen=True)
@@ -101,6 +123,28 @@ def _record(row: _EncounterRow | None) -> dict | None:
     }
 
 
+def _chance_of_shiny_within(encounters: int) -> float:
+    """Chance that at least one shiny shows up within this many encounters."""
+    return 1 - ((SHINY_ODDS - 1) / SHINY_ODDS) ** encounters
+
+
+def _poisson_at_least(count: int, expected: float) -> float:
+    """Chance of seeing `count` or more events when `expected` are expected (Poisson.)"""
+    if count <= 0:
+        return 1.0
+    term = math.exp(-expected)
+    below = term
+    for k in range(1, count):
+        term *= expected / k
+        below += term
+    return max(0.0, 1 - below)
+
+
+def _poisson_at_most(count: int, expected: float) -> float:
+    """Chance of seeing `count` or fewer events when `expected` are expected (Poisson.)"""
+    return 1 - _poisson_at_least(count + 1, expected)
+
+
 def _records_for(rows: list[_EncounterRow]) -> dict:
     best_dv_sum = None
     worst_dv_sum = None
@@ -141,6 +185,8 @@ class DashboardData:
         self._rows: list[_EncounterRow] = []
         self._last_encounter_id: int = -1
         self._last_snapshot: dict | None = None
+        self._last_history: dict | None = None
+        self._history_key: tuple | None = None
 
     def _connect(self) -> sqlite3.Connection:
         uri = f"{self._database_path.as_uri()}?mode=ro"
@@ -154,25 +200,36 @@ class DashboardData:
                          or `None` when the dashboard runs on its own.
         :return: Everything the dashboard page shows, as a JSON-serialisable dict.
         """
+        data = self._read(self._build, "_last_snapshot")
+        data["bot"] = bot_info
+        return data
+
+    def history(self) -> dict:
+        """
+        :return: Everything the history page shows, as a JSON-serialisable dict. This is only
+                 worked out again when there are new encounters or phases.
+        """
+        return self._read(self._build_history, "_last_history")
+
+    def _read(self, build, cache_attribute: str) -> dict:
         with self._lock:
             try:
                 connection = self._connect()
                 try:
-                    data = self._build(connection)
+                    data = build(connection)
                 finally:
                     connection.close()
             except sqlite3.OperationalError as error:
                 # Most likely the database is locked for a moment while the bot writes to it,
                 # or does not exist yet. Show the previous data rather than an error.
-                if self._last_snapshot is None:
+                previous = getattr(self, cache_attribute)
+                if previous is None:
                     raise
-                data = dict(self._last_snapshot)
+                data = dict(previous)
                 data["stale"] = str(error)
             else:
-                self._last_snapshot = data
-        data = dict(data)
-        data["bot"] = bot_info
-        return data
+                setattr(self, cache_attribute, data)
+        return dict(data)
 
     def _load_new_encounters(self, connection: sqlite3.Connection) -> None:
         newest = connection.execute("SELECT MAX(encounter_id), COUNT(*) FROM encounters").fetchone()
@@ -229,7 +286,7 @@ class DashboardData:
 
         if phase is not None:
             phase_encounters = phase["encounters"]
-            phase["shiny_chance_so_far"] = 1 - ((SHINY_ODDS - 1) / SHINY_ODDS) ** phase_encounters
+            phase["shiny_chance_so_far"] = _chance_of_shiny_within(phase_encounters)
             phase["records"] = _records_for(phase_rows)
 
         last_timestamp = self._rows[-1].timestamp if self._rows else None
@@ -444,3 +501,165 @@ class DashboardData:
                 }
             )
         return result
+
+    def _build_history(self, connection: sqlite3.Connection) -> dict:
+        self._load_new_encounters(connection)
+        phase_state = connection.execute(
+            "SELECT COUNT(*), MAX(shiny_phase_id), SUM(encounters), COUNT(end_time) FROM shiny_phases"
+        ).fetchone()
+        summary_state = connection.execute(
+            "SELECT SUM(total_encounters), SUM(shiny_encounters) FROM encounter_summaries"
+        ).fetchone()
+        key = (self._last_encounter_id, len(self._rows), tuple(phase_state), tuple(summary_state))
+        if key == self._history_key and self._last_history is not None and "stale" not in self._last_history:
+            return self._last_history
+
+        now = time.time()
+        total_encounters = summary_state[0] or 0
+        total_shinies = summary_state[1] or 0
+        expected_shinies = total_encounters / SHINY_ODDS
+
+        history = {
+            "generated_at": datetime.fromtimestamp(now, timezone.utc).isoformat(),
+            "profile": self._profile_name,
+            "shiny_odds": SHINY_ODDS,
+            "logged_encounters": len(self._rows),
+            "first_encounter_time": (
+                datetime.fromtimestamp(self._rows[0].timestamp, timezone.utc).isoformat() if self._rows else None
+            ),
+            "last_encounter_time": (
+                datetime.fromtimestamp(self._rows[-1].timestamp, timezone.utc).isoformat() if self._rows else None
+            ),
+            "hourly": self._hourly_history(),
+            "dvs": self._dv_distribution(),
+            "phases": self._phase_history(connection, now),
+            "odds": {
+                "encounters": total_encounters,
+                "shinies": total_shinies,
+                "expected_shinies": expected_shinies,
+                "chance_at_least_this_many": _poisson_at_least(total_shinies, expected_shinies),
+                "chance_at_most_this_many": _poisson_at_most(total_shinies, expected_shinies),
+            },
+        }
+        self._history_key = key
+        return history
+
+    def _hourly_history(self) -> dict:
+        """Encounters per clock hour, from the first logged encounter (or the last
+        `HISTORY_HOURLY_DAYS` days) up to the newest one."""
+        if not self._rows:
+            return {"start": None, "counts": [], "truncated": False}
+        last_hour = int(self._rows[-1].timestamp // 3600) * 3600
+        first_hour = int(self._rows[0].timestamp // 3600) * 3600
+        earliest_allowed = last_hour - (HISTORY_HOURLY_DAYS * 24 - 1) * 3600
+        truncated = first_hour < earliest_allowed
+        first_hour = max(first_hour, earliest_allowed)
+        counts = [0] * ((last_hour - first_hour) // 3600 + 1)
+        for row in reversed(self._rows):
+            if row.timestamp < first_hour:
+                break
+            counts[int((row.timestamp - first_hour) // 3600)] += 1
+        return {
+            "start": datetime.fromtimestamp(first_hour, timezone.utc).isoformat(),
+            "counts": counts,
+            "truncated": truncated,
+        }
+
+    def _dv_distribution(self) -> dict:
+        per_stat = [[0] * 16 for _ in range(5)]
+        dv_sums = [0] * 76
+        shiny_distance = [0] * 5
+        hidden_power = [0] * 16
+        for row in self._rows:
+            for index, value in enumerate(row.dvs):
+                per_stat[index][value] += 1
+            dv_sums[row.dv_sum] += 1
+            shiny_distance[min(4, max(0, row.dvs_off))] += 1
+            attack, defense = row.dvs[1], row.dvs[2]
+            hidden_power[((attack & 0b11) << 2) | (defense & 0b11)] += 1
+
+        return {
+            "count": len(self._rows),
+            "per_stat": dict(zip(("hp", "attack", "defense", "speed", "special"), per_stat)),
+            "dv_sum": dv_sums,
+            "dv_sum_expected": _DV_SUM_PROBABILITIES,
+            "shiny_distance": shiny_distance,
+            "shiny_distance_expected": _SHINY_DISTANCE_PROBABILITIES,
+            "hidden_power": [{"type": name, "count": count} for name, count in zip(HIDDEN_POWER_TYPES, hidden_power)],
+        }
+
+    def _phase_history(self, connection: sqlite3.Connection, now: float) -> dict:
+        phases = []
+        for phase_id, start_time, end_time, encounters, data in connection.execute("""
+            SELECT p.shiny_phase_id, p.start_time, p.end_time, p.encounters, e.data
+            FROM shiny_phases p
+            LEFT JOIN encounters e ON e.encounter_id = p.shiny_encounter_id
+            ORDER BY p.shiny_phase_id ASC
+            """):
+            pokemon = _decode(data) if data is not None else None
+            start = _parse_time(start_time)
+            end = _parse_time(end_time)
+            encounters = encounters or 0
+            duration = ((end.timestamp() if end else now) - start.timestamp()) if start else None
+            phases.append(
+                {
+                    "shiny_phase_id": phase_id,
+                    "start_time": _iso(start),
+                    "end_time": _iso(end),
+                    "encounters": encounters,
+                    "duration_seconds": duration,
+                    "species_name": pokemon.species_name_for_stats if pokemon is not None else None,
+                    "dv_sum": pokemon.dvs.sum if pokemon is not None else None,
+                    # How likely it was to find a shiny within this many encounters: low is lucky.
+                    "chance_within": _chance_of_shiny_within(encounters),
+                }
+            )
+
+        finished = sorted(phase["encounters"] for phase in phases if phase["end_time"] is not None)
+        summary = None
+        if finished:
+            middle = len(finished) // 2
+            median = finished[middle] if len(finished) % 2 else (finished[middle - 1] + finished[middle]) / 2
+            summary = {
+                "finished": len(finished),
+                "average": sum(finished) / len(finished),
+                "median": median,
+                "shortest": finished[0],
+                "longest": finished[-1],
+            }
+        return {
+            "list": phases,
+            "summary": summary,
+            # Half of all phases end within this many encounters.
+            "expected_median": math.log(0.5) / math.log((SHINY_ODDS - 1) / SHINY_ODDS),
+        }
+
+
+def _dv_sum_probabilities() -> list[float]:
+    """Chance of each DV sum (0-75) if all five DVs are independent and uniform 0-15."""
+    probabilities = [1.0]
+    for _ in range(5):
+        next_probabilities = [0.0] * (len(probabilities) + 15)
+        for total, chance in enumerate(probabilities):
+            for value in range(16):
+                next_probabilities[total + value] += chance / 16
+        probabilities = next_probabilities
+    return probabilities
+
+
+def _shiny_distance_probabilities() -> list[float]:
+    """Chance of being 0-4 DVs away from shiny: Def, Spe and Spc must be 10 (1/16 each), and
+    Atk one of 8 values (1/2)."""
+    chances = [1 / 2, 1 / 16, 1 / 16, 1 / 16]
+    probabilities = [1.0]
+    for chance in chances:
+        next_probabilities = [0.0] * (len(probabilities) + 1)
+        for off, probability in enumerate(probabilities):
+            next_probabilities[off] += probability * chance
+            next_probabilities[off + 1] += probability * (1 - chance)
+        probabilities = next_probabilities
+    return probabilities
+
+
+_DV_SUM_PROBABILITIES = _dv_sum_probabilities()
+_SHINY_DISTANCE_PROBABILITIES = _shiny_distance_probabilities()

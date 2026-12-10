@@ -1,0 +1,114 @@
+"""
+Optional live view of the game screen for the encounter dashboard.
+
+The dashboard often runs as its own process (`dashboard.py`, e.g. as a separate service on a
+Raspberry Pi), so it cannot read the emulator's screen directly. Instead, the two sides
+talk through two small files in the system's temporary directory (a RAM disk on most Linux
+systems, so this does not wear out an SD card):
+
+- The dashboard touches `viewer` whenever a browser asks it for a frame.
+- The bot, if `live_view.enable` is set in `http.yml`, checks that file's age a few times per
+  second. Only while it has been touched in the last few seconds (that is, while someone
+  actually has the video turned on) does it take a screenshot and write it to `frame.png`.
+
+So with nobody watching, the cost on the bot's side is one `stat()` call per frame interval,
+and with the setting off (the default) there is no cost at all.
+"""
+
+import os
+import re
+import tempfile
+import time
+from pathlib import Path
+
+# How long after the last request from a dashboard the bot keeps writing frames.
+VIEWER_TIMEOUT_SECONDS = 10
+# A frame older than this is not served (the bot is stopped, paused, or has live view off.)
+FRAME_MAX_AGE_SECONDS = 15
+# The dashboard only touches the viewer file this often, however many browsers are watching.
+TOUCH_INTERVAL_SECONDS = 1
+
+
+def live_view_directory(profile_name: str) -> Path:
+    safe_name = re.sub(r"[^A-Za-z0-9_.-]", "_", profile_name) or "default"
+    return Path(tempfile.gettempdir()) / "pokebot-live-view" / safe_name
+
+
+class LiveViewReader:
+    """The dashboard's side: asks for frames and reads the newest one."""
+
+    def __init__(self, profile_name: str):
+        self._directory = live_view_directory(profile_name)
+        self._last_touch = 0.0
+
+    def get_frame(self) -> tuple[bytes, float] | None:
+        """
+        Marks that someone is watching, and returns the newest frame (PNG data) and its age in
+        seconds, or `None` if there is no recent one.
+        """
+        now = time.time()
+        if now - self._last_touch >= TOUCH_INTERVAL_SECONDS:
+            self._last_touch = now
+            try:
+                self._directory.mkdir(parents=True, exist_ok=True)
+                (self._directory / "viewer").touch()
+            except OSError:
+                pass
+
+        frame_path = self._directory / "frame.png"
+        try:
+            age = now - frame_path.stat().st_mtime
+            if age > FRAME_MAX_AGE_SECONDS:
+                return None
+            return frame_path.read_bytes(), max(0.0, age)
+        except OSError:
+            return None
+
+
+class LiveViewWriter:
+    """The bot's side: writes a screenshot every `1 / fps` seconds while a dashboard is watching."""
+
+    def __init__(self, profile_name: str, fps: float):
+        self._directory = live_view_directory(profile_name)
+        self._directory.mkdir(parents=True, exist_ok=True)
+        self._viewer_path = self._directory / "viewer"
+        self._frame_path = self._directory / "frame.png"
+        self._temporary_path = self._directory / f"frame.{os.getpid()}.tmp"
+        self._interval = 1 / fps
+        self._next_check = 0.0
+
+    def is_watched(self, now: float) -> bool:
+        try:
+            return now - self._viewer_path.stat().st_mtime < VIEWER_TIMEOUT_SECONDS
+        except OSError:
+            return False
+
+    def on_frame(self, emulator) -> None:
+        """Called by the main loop once per emulated frame; returns at once most of the time."""
+        now = time.monotonic()
+        if now < self._next_check:
+            return
+        self._next_check = now + self._interval
+        if not self.is_watched(time.time()):
+            return
+        try:
+            # `get_screenshot()` also works with video output turned off (e.g. `--no-video`.)
+            emulator.get_screenshot().save(self._temporary_path, format="PNG")
+            os.replace(self._temporary_path, self._frame_path)
+        except OSError:
+            pass
+
+
+def live_view_response(frame: tuple[bytes, float] | None):
+    """An HTTP response with the newest frame, or 404 if the bot is not sending any (live view
+    off, or the bot stopped.)"""
+    from aiohttp import web
+
+    if frame is None:
+        return web.Response(status=404, text="No live view frame", headers={"Cache-Control": "no-store"})
+    png_data, age = frame
+    return web.Response(
+        body=png_data,
+        content_type="image/png",
+        headers={"Cache-Control": "no-store", "X-Frame-Age": f"{age:.2f}"},
+    )

@@ -607,6 +607,56 @@ def http_server(host: str, port: int) -> web.AppRunner:
         # Reading the database blocks, so keep it off the event loop (it also serves the video stream.)
         return web.json_response(await asyncio.to_thread(dashboard_data.snapshot, bot_info))
 
+    @route.get("/dashboard_history")
+    async def http_get_dashboard_history(request: web.Request):
+        """
+        ---
+        get:
+          description: Returns the statistics on the dashboard's history page (`/dashboard/history`), read from the profile's stats database (read-only.)
+          responses:
+            200:
+              content:
+                application/json: {}
+          tags:
+            - stats
+        """
+
+        nonlocal dashboard_data
+        if dashboard_data is None:
+            from modules.web.dashboard import DashboardData
+
+            dashboard_data = DashboardData(context.profile.path / "stats.db", context.profile.path.name)
+
+        return web.json_response(await asyncio.to_thread(dashboard_data.history))
+
+    live_view_reader = None
+
+    @route.get("/dashboard_frame")
+    async def http_get_dashboard_frame(request: web.Request):
+        """
+        ---
+        get:
+          description: The newest frame of the dashboard's optional live view (PNG), or 404 if `live_view` is off in `http.yml`. Asking for frames is what makes the bot write them.
+          responses:
+            200:
+              content:
+                image/png: {}
+            404:
+              description: Live view is off, or the bot has not written a frame yet.
+          tags:
+            - streams
+        """
+
+        nonlocal live_view_reader
+        if live_view_reader is None:
+            from modules.web.live_view import LiveViewReader
+
+            live_view_reader = LiveViewReader(context.profile.path.name)
+
+        from modules.web.live_view import live_view_response
+
+        return live_view_response(await asyncio.to_thread(live_view_reader.get_frame))
+
     @route.get("/fps")
     async def http_get_fps(request: web.Request):
         """
@@ -1056,6 +1106,10 @@ def http_server(host: str, port: int) -> web.AppRunner:
     @route.get("/dashboard")
     async def http_dashboard(request: web.Request):
         raise web.HTTPFound(location="/static/dashboard.html")
+
+    @route.get("/dashboard/history")
+    async def http_dashboard_history(request: web.Request):
+        raise web.HTTPFound(location="/static/dashboard-history.html")
 
     @route.get("/")
     async def http_index(request: web.Request):

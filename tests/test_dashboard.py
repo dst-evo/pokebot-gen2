@@ -4,6 +4,7 @@ Unit tests for the live encounter dashboard's data. These do not need a ROM.
 Run with: python -m unittest tests.test_dashboard
 """
 
+import math
 import sqlite3
 import tempfile
 import unittest
@@ -106,6 +107,52 @@ class TestDashboardData(unittest.TestCase):
         # Shinies do not count as 'closest to shiny'.
         self.assertEqual(data["records"]["closest_to_shiny"]["shiny_value"], 1)
 
+    def test_history(self):
+        data = DashboardData(self.database_path, "test").history()
+
+        self.assertEqual(data["logged_encounters"], 3)
+        self.assertEqual(sum(data["hourly"]["counts"]), 3)
+        self.assertFalse(data["hourly"]["truncated"])
+
+        dvs = data["dvs"]
+        self.assertEqual(dvs["count"], 3)
+        self.assertEqual(dvs["per_stat"]["attack"][15], 1)
+        self.assertEqual(dvs["per_stat"]["special"][9], 1)
+        self.assertEqual(dvs["dv_sum"][75], 1)
+        self.assertEqual(dvs["dv_sum"][0], 1)
+        self.assertEqual(dvs["shiny_distance"][1], 1)
+        self.assertAlmostEqual(sum(dvs["dv_sum_expected"]), 1)
+        self.assertAlmostEqual(sum(dvs["shiny_distance_expected"]), 1)
+        self.assertAlmostEqual(dvs["shiny_distance_expected"][0], 1 / 8192)
+        self.assertEqual(sum(entry["count"] for entry in dvs["hidden_power"]), 3)
+
+        phases = data["phases"]
+        self.assertEqual(len(phases["list"]), 1)
+        self.assertIsNone(phases["list"][0]["end_time"])
+        self.assertIsNone(phases["summary"])
+        self.assertAlmostEqual(phases["expected_median"], 5678, delta=1)
+
+        odds = data["odds"]
+        self.assertEqual(odds["encounters"], 3)
+        self.assertEqual(odds["shinies"], 0)
+        self.assertAlmostEqual(odds["chance_at_most_this_many"], math.exp(-3 / 8192))
+
+    def test_history_finished_phase(self):
+        connection = sqlite3.connect(self.database_path)
+        connection.execute(
+            "UPDATE shiny_phases SET end_time = ?, shiny_encounter_id = 1", (str(datetime.now(timezone.utc)),)
+        )
+        connection.execute("UPDATE encounter_summaries SET shiny_encounters = 1")
+        connection.commit()
+        connection.close()
+
+        data = DashboardData(self.database_path, "test").history()
+        self.assertEqual(data["phases"]["summary"]["finished"], 1)
+        self.assertEqual(data["phases"]["list"][0]["species_name"], "Cyndaquil")
+        self.assertAlmostEqual(data["phases"]["list"][0]["chance_within"], 1 - (8191 / 8192) ** 3)
+        self.assertGreater(data["odds"]["chance_at_least_this_many"], 0)
+        self.assertLess(data["odds"]["chance_at_least_this_many"], 0.001)
+
     def test_never_writes(self):
         dashboard = DashboardData(self.database_path, "test")
         connection = dashboard._connect()
@@ -116,3 +163,38 @@ class TestDashboardData(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestLiveView(unittest.TestCase):
+    def test_frames_only_while_watched(self):
+        from PIL import Image
+
+        from modules.web import live_view
+
+        profile = f"test-{id(self)}"
+
+        class FakeEmulator:
+            screenshots = 0
+
+            def get_screenshot(self):
+                FakeEmulator.screenshots += 1
+                return Image.new("RGB", (160, 144))
+
+        emulator = FakeEmulator()
+        writer = live_view.LiveViewWriter(profile, fps=1000)
+        reader = live_view.LiveViewReader(profile)
+        try:
+            writer.on_frame(emulator)
+            self.assertEqual(FakeEmulator.screenshots, 0, "Nobody is watching yet.")
+            self.assertIsNone(reader.get_frame())
+
+            writer._next_check = 0
+            writer.on_frame(emulator)
+            self.assertEqual(FakeEmulator.screenshots, 1)
+            frame = reader.get_frame()
+            self.assertIsNotNone(frame)
+            self.assertTrue(frame[0].startswith(b"\x89PNG"))
+        finally:
+            import shutil
+
+            shutil.rmtree(live_view.live_view_directory(profile), ignore_errors=True)
