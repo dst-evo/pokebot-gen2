@@ -2,7 +2,12 @@
 
 # 📊 Encounter Dashboard
 
-A live web page that shows what the bot has encountered, updated as encounters happen:
+A web page that shows what the bot has encountered. It has two pages, with links between them
+at the top, and an optional live video of the game screen.
+
+## Live page (`/dashboard`)
+
+Updated as encounters happen:
 
 - encounters per hour (current rate, last 60 minutes, and a chart of the last 24 hours)
 - the current shiny phase: encounters, how long it has been running, the current streak, and
@@ -12,6 +17,60 @@ A live web page that shows what the bot has encountered, updated as encounters h
   misses (only one DV off shiny)
 - the last 25 encounters with their DVs (DVs that match a shiny combination are highlighted)
 - the shiny log
+- optionally, a live view of the game screen (see [Live video](#live-video) below)
+
+## History page (`/dashboard/history`)
+
+Statistics over everything the bot has logged, refreshed every 30 seconds:
+
+- shinies found against the number expected at 1/8192, and how lucky or unlucky that is
+- finished shiny phases: how many, and their median, shortest and longest length
+- the share of hours with encounters, and the encounter rate while the bot runs
+- encounters per hour (last 48 hours) or per day (last 30 days, or all)
+- the length of every shiny phase, against the 5,678 encounters within which half of all
+  phases end
+- a weekday and hour heatmap of when the bot runs, in the browser's time zone
+- DV distributions: each DV, the DV sum, how many DVs away from shiny, and Hidden Power types,
+  each against what random DVs would give (a dashed line), which shows at a glance if
+  something about the DVs is off
+- a table of all shiny phases, with how much of the odds each one used up (low is lucky)
+
+The detailed hourly data covers the last 120 days; older encounters still count everywhere else.
+
+## Several games in one database
+
+A Gen 1 profile (e.g. Yellow) can write into a Crystal profile's `stats.db`
+(`shared_stats_database` in `logging.yml`). Each game then has its own shiny phase, so a game
+picker appears next to the page links as soon as the database holds more than one game:
+
+- Live page: shows one game at a time. Left alone, it follows the game with the newest
+  encounter; the bot's own `/dashboard` shows the bot's own game.
+- History page: all games together, or one of them.
+
+The choice is kept in the URL (`/dashboard?game=Yellow`) and remembered per browser. The
+per-species totals stay combined for all games, because the database keeps them that way.
+
+## Live video
+
+The live page has a **Show video** button. It is off by default, and the choice is remembered
+per browser. To make it work, turn it on in the bot's `http.yml` and restart the bot:
+
+```yaml
+live_view:
+  enable: true
+  fps: 2
+```
+
+This works with both ways of opening the dashboard, and with the bot's HTTP server turned off,
+`--headless` and `--no-video`. The bot only takes a screenshot while a dashboard page has the
+video turned on (checked once per frame interval, through a small file in the system's temporary
+directory), and never more often than `fps` per second, so it costs nothing while nobody
+watches. A frame is a small PNG (about 2-3 KB). The page asks for one every second by default;
+the drop-down next to the video changes that, but the bot's `fps` is the upper limit.
+
+On a Raspberry Pi, 1-2 frames per second are plenty. The bot and a standalone dashboard must
+run as the same user (or at least share the temporary directory, so no `PrivateTmp=` in the
+systemd services) for the frames to reach the dashboard.
 
 The dashboard only **reads** the profile's `stats.db`, through a read-only SQLite connection.
 It never writes to it.

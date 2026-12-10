@@ -232,6 +232,7 @@ class HTTP(BaseConfig):
     filename: ClassVar = "http.yml"
     http_server: HTTPServer = Field(default_factory=lambda: HTTPServer())
     webrtc: WebRTC = Field(default_factory=lambda: WebRTC())
+    live_view: LiveView = Field(default_factory=lambda: LiveView())
 
 
 class OBS(BaseConfig):
@@ -261,6 +262,13 @@ class HTTPServer(BaseConfig):
     enable: bool = False
     ip: str = "127.0.0.1"
     port: Annotated[int, Field(gt=0, lt=65536)] = 8888
+
+
+class LiveView(BaseConfig):
+    """Schema for the live_view section in the HTTP config (the dashboard's optional video feed)."""
+
+    enable: bool = False
+    fps: Annotated[float, Field(gt=0, le=10)] = 2
 
 
 class WebRTC(BaseConfig):
