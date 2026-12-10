@@ -25,7 +25,8 @@ you can build a byte-identical Crystal ROM from the pret disassembly: see
 [Building a clean Pokémon Crystal ROM](docs/building-crystal-rom.md) and
 [Building clean Yellow, Red and Blue ROMs](docs/building-gen1-roms.md). Put the `.gbc` file in `roms/`.
 
-The Gen 3 code from upstream is still in the repository, but this fork is developed and tested only with Crystal.
+Gen 3 games are no longer supported: their bot modes, battle handling, symbol tables, tests and wiki pages have been
+removed (see [What was removed from upstream](#-what-was-removed-from-upstream)).
 
 # 🔎 Bot modes
 
@@ -38,8 +39,8 @@ The Gen 3 code from upstream is still in the repository, but this fork is develo
 | **Rock Smash**  | Save facing a breakable rock on a map with Rock Smash encounters (Cianwood City, Route 40, Dark Cave, Slowpoke Well B1F). Smashes it, then soft resets to get the rock back. |
 | **Manual**      | You play, the bot watches and logs encounters. |
 
-The Gen 3 modes (Static Soft Resets, Starters, Sweet Scent, Daycare, Safari, ...) don't work with Crystal and are
-not offered when a Gen 2 ROM is loaded. The bot does not fight trainer battles: move to the hunting spot yourself.
+The Gen 3 modes from upstream (Static Soft Resets, Starters, Sweet Scent, Daycare, Safari, ...) have been removed.
+The bot does not fight trainer battles: move to the hunting spot yourself.
 
 The modes check that there is room in the party or the current PC box for a caught or received Pokémon, and stop
 with a message if there isn't.
@@ -131,8 +132,26 @@ Without the Pi scripts you can still run the bot headless anywhere with
    (Windows, macOS and x86-64 Linux), then asks you to create a profile.
 4. Load your save, pick a bot mode from the menu, and let it run.
 
-The [wiki](wiki/Readme.md) is inherited from the Gen 3 bot. Pages on installation, key mappings, profiles, Discord,
-the HTTP server and the statistics database still apply; pages about specific Gen 3 modes and games do not.
+The [wiki](wiki/Readme.md) is inherited from the Gen 3 bot. The pages about Gen 3 modes and games have been removed;
+the rest (installation, key mappings, profiles, Discord, the HTTP server, the statistics database) still applies,
+although some screenshots show Gen 3 games.
+
+# 🧹 What was removed from upstream
+
+To keep the fork small and focused on Crystal, these Gen 3-only parts of upstream were deleted:
+
+- the Gen 3 bot modes and listeners in `modules/modes/` (including `modules/modes/util/`), and the Gen 3 battle
+  handling (`battle_handler.py`, `battle_strategies/`, Safari and Pokéblock helpers, naming-screen keyboard, PC
+  and mart navigation, `save_data.py`)
+- the Gen 3 symbol tables and patches, event flag and event var lists, and the FRLG Safari catch strategies in
+  `modules/data/`
+- the Gen 3 end-to-end tests and their save states in `tests/`
+- the wiki pages for Gen 3 modes, games and the upstream stream, and the images only they used
+
+Shared modules that contain both Gen 2 and Gen 3 branches (`memory.py`, `pokemon.py`, `map.py`, `encounter.py`, the
+GUI, the HTTP server, ...) were left as they are, so upstream changes to them still merge cleanly. When merging
+upstream, git reports files that upstream changed but this fork deleted as "deleted by us" conflicts; keep them
+deleted with `git rm`. A new Gen 3 mode or data file that upstream adds can be deleted the same way.
 
 # ❤ Attributions
 
@@ -150,7 +169,8 @@ Decompiled symbol tables and game data:
 
 - [Pokémon Crystal disassembly](https://github.com/pret/pokecrystal)
 - [Pokémon Emerald](https://github.com/pret/pokeemerald), [Ruby and Sapphire](https://github.com/pret/pokeruby) and
-  [FireRed and LeafGreen](https://github.com/pret/pokefirered) decompilations (used by the upstream Gen 3 code)
+  [FireRed and LeafGreen](https://github.com/pret/pokefirered) decompilations (source of the species, move and item
+  data inherited from upstream)
 
 Other awesome PokéBot projects:
 

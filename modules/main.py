@@ -67,6 +67,12 @@ def main_loop() -> None:
                 port=context.config.http.http_server.port,
             )
 
+        live_view_writer = None
+        if context.config.http.live_view.enable:
+            from modules.web.live_view import LiveViewWriter
+
+            live_view_writer = LiveViewWriter(context.profile.path.name, context.config.http.live_view.fps)
+
         context.bot_listeners = get_bot_listeners(context.rom)
         previous_frame_info: FrameInfo | None = None
 
@@ -145,6 +151,8 @@ def main_loop() -> None:
 
             inputs_each_frame.append(context.emulator.get_inputs())
             context.emulator.run_single_frame()
+            if live_view_writer is not None:
+                live_view_writer.on_frame(context.emulator)
             previous_frame_info = frame_info
             previous_frame_info.previous_frame = None
 

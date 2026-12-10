@@ -142,6 +142,11 @@ def _get_webrtc_error() -> str | None:
     return None
 
 
+def _query(request: web.Request) -> str:
+    """Keeps the query (such as `?game=Yellow`) when redirecting to a dashboard page."""
+    return f"?{request.query_string}" if request.query_string else ""
+
+
 def http_server(host: str, port: int) -> web.AppRunner:
     """
     Run Flask server to make bot data available via HTTP requests.
@@ -597,15 +602,71 @@ def http_server(host: str, port: int) -> web.AppRunner:
         if dashboard_data is None:
             from modules.web.dashboard import DashboardData
 
-            dashboard_data = DashboardData(context.profile.path / "stats.db", context.profile.path.name)
+            # A profile can write into another profile's (shared) stats database.
+            database_path = getattr(context.stats, "database_path", None) or context.profile.path / "stats.db"
+            dashboard_data = DashboardData(database_path, context.profile.path.name)
 
         bot_info = {
             "encounter_rate": context.stats.encounter_rate,
             "encounter_rate_at_1x": context.stats.encounter_rate_at_1x,
             "bot_mode": context.bot_mode,
         }
+        # With a stats database that several games share, show this bot's own game unless asked otherwise.
+        game = request.query.get("game") or getattr(context.stats, "game", None) or None
         # Reading the database blocks, so keep it off the event loop (it also serves the video stream.)
-        return web.json_response(await asyncio.to_thread(dashboard_data.snapshot, bot_info))
+        return web.json_response(await asyncio.to_thread(dashboard_data.snapshot, bot_info, game))
+
+    @route.get("/dashboard_history")
+    async def http_get_dashboard_history(request: web.Request):
+        """
+        ---
+        get:
+          description: Returns the statistics on the dashboard's history page (`/dashboard/history`), read from the profile's stats database (read-only.)
+          responses:
+            200:
+              content:
+                application/json: {}
+          tags:
+            - stats
+        """
+
+        nonlocal dashboard_data
+        if dashboard_data is None:
+            from modules.web.dashboard import DashboardData
+
+            # A profile can write into another profile's (shared) stats database.
+            database_path = getattr(context.stats, "database_path", None) or context.profile.path / "stats.db"
+            dashboard_data = DashboardData(database_path, context.profile.path.name)
+
+        return web.json_response(await asyncio.to_thread(dashboard_data.history, request.query.get("game") or None))
+
+    live_view_reader = None
+
+    @route.get("/dashboard_frame")
+    async def http_get_dashboard_frame(request: web.Request):
+        """
+        ---
+        get:
+          description: The newest frame of the dashboard's optional live view (PNG), or 404 if `live_view` is off in `http.yml`. Asking for frames is what makes the bot write them.
+          responses:
+            200:
+              content:
+                image/png: {}
+            404:
+              description: Live view is off, or the bot has not written a frame yet.
+          tags:
+            - streams
+        """
+
+        nonlocal live_view_reader
+        if live_view_reader is None:
+            from modules.web.live_view import LiveViewReader
+
+            live_view_reader = LiveViewReader(context.profile.path.name)
+
+        from modules.web.live_view import live_view_response
+
+        return live_view_response(await asyncio.to_thread(live_view_reader.get_frame))
 
     @route.get("/fps")
     async def http_get_fps(request: web.Request):
@@ -1055,7 +1116,11 @@ def http_server(host: str, port: int) -> web.AppRunner:
 
     @route.get("/dashboard")
     async def http_dashboard(request: web.Request):
-        raise web.HTTPFound(location="/static/dashboard.html")
+        raise web.HTTPFound(location=f"/static/dashboard.html{_query(request)}")
+
+    @route.get("/dashboard/history")
+    async def http_dashboard_history(request: web.Request):
+        raise web.HTTPFound(location=f"/static/dashboard-history.html{_query(request)}")
 
     @route.get("/")
     async def http_index(request: web.Request):

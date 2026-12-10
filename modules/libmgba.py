@@ -9,7 +9,13 @@ from typing import Callable
 
 import PIL.Image
 import PIL.PngImagePlugin
-import sounddevice
+
+try:
+    import sounddevice
+except OSError:
+    # sounddevice raises this when the PortAudio library is not installed, which is common
+    # on headless Linux machines (e.g. a Raspberry Pi). The bot then simply runs without sound.
+    sounddevice = None
 
 import mgba.audio
 import mgba.core
@@ -25,6 +31,9 @@ from modules.profiles import Profile
 from modules.tasks import task_is_active
 
 SAMPLE_RATE_MULTIPLIER = 59.727500569606 / 60
+
+# How many backups of the save game to keep in the profile's `saves/` directory.
+SAVE_BACKUPS_TO_KEEP = 25
 
 input_map = {
     "A": 0x1,
@@ -107,7 +116,7 @@ class LibmgbaEmulator:
     # How often a frame should be drawn to the screen (can be less frequent than the emulation rate)
     _target_seconds_per_render = 1 / 60
 
-    _audio_stream: sounddevice.RawOutputStream | None = None
+    _audio_stream: "sounddevice.RawOutputStream | None" = None
     _audio_sample_rate: int = 32768
     _last_audio_data: Queue[bytes]
 
@@ -182,6 +191,11 @@ class LibmgbaEmulator:
             self._audio_stream.close(ignore_errors=True)
             self._audio_stream = None
 
+        if sounddevice is None:
+            self._gba_audio.set_rate(int(32768 * SAMPLE_RATE_MULTIPLIER))
+            self._audio_sample_rate = 32768
+            return
+
         try:
             default_sound_device = sounddevice.query_devices(device=sounddevice.default.device, kind="output")
             sample_rate = int(default_sound_device["default_samplerate"])
@@ -253,8 +267,10 @@ class LibmgbaEmulator:
         This is called every time the emulator writes out the save game (which happens when the player
         uses the 'Save' function in-game.)
 
-        For backup purposes, we keep a copy of every save ever created and put it inside the profile's
-        `saves/` directory.
+        For backup purposes, we keep copies of the newest saves inside the profile's `saves/`
+        directory. Gen 2 games write the save on every soft reset, so keeping every one would fill
+        the disk (about 100 MB an hour), so only the newest `SAVE_BACKUPS_TO_KEEP` are kept.
+        Save states in `states/` (which includes those made for shiny encounters) are never removed.
         """
         with open(self._current_save_path, "rb") as save_file:
             saves_directory = self._profile.path / "saves"
@@ -262,6 +278,11 @@ class LibmgbaEmulator:
                 saves_directory.mkdir()
             with open(saves_directory / time.strftime("%Y-%m-%d_%H-%M-%S.sav"), "wb") as backup_file:
                 backup_file.write(save_file.read())
+
+        # The file names are timestamps, so sorting them by name sorts them by age.
+        backups = sorted(saves_directory.glob("????-??-??_??-??-??.sav"))
+        for old_backup in backups[:-SAVE_BACKUPS_TO_KEEP]:
+            old_backup.unlink(missing_ok=True)
 
     def get_frame_count(self) -> int:
         """

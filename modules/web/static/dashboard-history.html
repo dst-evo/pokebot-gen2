@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>History · Encounter dashboard</title>
+    <link rel="stylesheet" href="dashboard-common.css">
+</head>
+<body>
+<main>
+    <header>
+        <div class="title-row">
+            <h1>Encounter dashboard <span class="profile" id="profile"></span></h1>
+            <nav class="pages"><a href="/dashboard">Live</a><a href="/dashboard/history" class="active">History</a></nav>
+            <select class="game-picker" id="game-picker" style="display: none" title="This stats database has encounters from more than one game"></select>
+        </div>
+        <div class="status"><span class="dot" id="status-dot"></span><span id="status-text">Loading…</span></div>
+    </header>
+
+    <div class="banner" id="error-banner"></div>
+
+    <section class="grid kpis">
+        <div class="card kpi">
+            <div class="label">Shinies found</div>
+            <div class="value" id="kpi-shinies">–</div>
+            <div class="sub" id="kpi-shinies-sub"></div>
+        </div>
+        <div class="card kpi">
+            <div class="label">Luck so far</div>
+            <div class="value" id="kpi-luck">–</div>
+            <div class="sub" id="kpi-luck-sub"></div>
+        </div>
+        <div class="card kpi">
+            <div class="label">Finished shiny phases</div>
+            <div class="value" id="kpi-phases">–</div>
+            <div class="sub" id="kpi-phases-sub"></div>
+        </div>
+        <div class="card kpi">
+            <div class="label">Bot running</div>
+            <div class="value" id="kpi-uptime">–</div>
+            <div class="sub" id="kpi-uptime-sub"></div>
+        </div>
+    </section>
+
+    <section class="card" style="margin-bottom: 12px">
+        <div class="card-head">
+            <h2 id="timeline-title">Encounters over time</h2>
+            <div class="scope" id="timeline-scope">
+                <button data-range="48h">48 hours</button>
+                <button data-range="30d" class="active">30 days</button>
+                <button data-range="all">All</button>
+            </div>
+        </div>
+        <div class="chart" id="timeline">
+            <svg id="timeline-svg" role="img" aria-label="Encounters over time"></svg>
+            <div class="tooltip" id="timeline-tooltip"></div>
+        </div>
+        <div class="note" id="timeline-note"></div>
+    </section>
+
+    <section class="grid two">
+        <div class="card">
+            <h2>Shiny phase lengths</h2>
+            <div class="chart" id="phases-chart">
+                <svg id="phases-svg" role="img" aria-label="Encounters per shiny phase"></svg>
+                <div class="tooltip" id="phases-tooltip"></div>
+            </div>
+            <div class="legend">
+                <span><span class="swatch"></span>Encounters in the phase (last bar: current phase)</span>
+                <span><span class="swatch line"></span><span id="phases-median-label">Half of all phases end within this</span></span>
+            </div>
+        </div>
+        <div class="card">
+            <h2>Activity by weekday and hour</h2>
+            <div class="heatmap" id="heatmap"></div>
+            <div class="note">Encounters per hour of the day, in this browser's time zone. Stronger color is more.</div>
+        </div>
+    </section>
+
+    <section class="card" style="margin-bottom: 12px">
+        <div class="card-head">
+            <h2>DV distribution per stat</h2>
+            <span class="muted" style="font-size: 12px" id="dv-count"></span>
+        </div>
+        <div class="small-multiples" id="dv-stats"></div>
+        <div class="legend">
+            <span><span class="swatch"></span>Encounters with this DV</span>
+            <span><span class="swatch line"></span>Expected if DVs are random (1 in 16 each)</span>
+        </div>
+    </section>
+
+    <section class="grid three">
+        <div class="card">
+            <h2>DV sum</h2>
+            <div class="chart" id="dv-sum">
+                <svg id="dv-sum-svg" role="img" aria-label="Encounters by DV sum"></svg>
+                <div class="tooltip" id="dv-sum-tooltip"></div>
+            </div>
+            <div class="legend"><span><span class="swatch line"></span>Expected</span></div>
+        </div>
+        <div class="card">
+            <h2>DVs away from shiny</h2>
+            <div class="chart" id="distance">
+                <svg id="distance-svg" role="img" aria-label="Encounters by number of DVs away from shiny"></svg>
+                <div class="tooltip" id="distance-tooltip"></div>
+            </div>
+            <div class="legend"><span><span class="swatch line"></span>Expected</span></div>
+        </div>
+        <div class="card">
+            <h2>Hidden Power type</h2>
+            <div class="chart" id="hidden-power">
+                <svg id="hidden-power-svg" role="img" aria-label="Encounters by Hidden Power type"></svg>
+                <div class="tooltip" id="hidden-power-tooltip"></div>
+            </div>
+            <div class="legend"><span><span class="swatch line"></span>Expected (1 in 16 each)</span></div>
+        </div>
+    </section>
+
+    <section class="card">
+        <h2>Shiny phases</h2>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                <tr>
+                    <th>Phase</th>
+                    <th>Started</th>
+                    <th>Ended</th>
+                    <th class="num">Duration</th>
+                    <th class="num">Encounters</th>
+                    <th>Shiny</th>
+                    <th class="num" title="How likely it was to find a shiny within this many encounters. Low is lucky, high is unlucky.">Odds used up</th>
+                </tr>
+                </thead>
+                <tbody id="phases"></tbody>
+            </table>
+        </div>
+    </section>
+</main>
+
+<script src="dashboard-common.js"></script>
+<script>
+    const POLL_INTERVAL_MS = 30000;
+    const STAT_NAMES = {hp: "HP", attack: "Attack", defense: "Defense", speed: "Speed", special: "Special"};
+    const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+    let latest = null;
+    let lastFetchError = null;
+    let timelineRange = localStorage.getItem("dashboard.historyRange") || "30d";
+
+    const dayFormat = new Intl.DateTimeFormat(undefined, {month: "short", day: "numeric"});
+    const longDayFormat = new Intl.DateTimeFormat(undefined, {weekday: "short", month: "short", day: "numeric", year: "numeric"});
+    const oneDecimal = new Intl.NumberFormat(undefined, {maximumFractionDigits: 1});
+    const twoDecimals = new Intl.NumberFormat(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2});
+
+    function hours(data) {
+        const start = data.hourly.start ? new Date(data.hourly.start).getTime() : 0;
+        return data.hourly.counts.map((count, i) => ({time: new Date(start + i * 3600 * 1000), count}));
+    }
+
+    function localDayKey(date) {
+        return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+    }
+
+    function renderKpis(data) {
+        const odds = data.odds;
+        $("kpi-shinies").textContent = numberFormat.format(odds.shinies);
+        $("kpi-shinies-sub").textContent =
+            `${oneDecimal.format(odds.expected_shinies)} expected in ${numberFormat.format(odds.encounters)} encounters`;
+
+        if (odds.encounters === 0) {
+            $("kpi-luck").textContent = "–";
+            $("kpi-luck-sub").textContent = "";
+        } else if (odds.chance_at_least_this_many > 0.2 && odds.chance_at_most_this_many > 0.2) {
+            $("kpi-luck").textContent = "As expected";
+            $("kpi-luck-sub").textContent =
+                `${numberFormat.format(odds.shinies)} found, ${oneDecimal.format(odds.expected_shinies)} expected`;
+        } else if (odds.shinies >= odds.expected_shinies) {
+            $("kpi-luck").textContent = "Lucky";
+            $("kpi-luck-sub").textContent =
+                `${percentFormat.format(odds.chance_at_least_this_many)} chance of ${numberFormat.format(odds.shinies)} or more shinies by now`;
+        } else {
+            $("kpi-luck").textContent = "Unlucky";
+            $("kpi-luck-sub").textContent =
+                `${percentFormat.format(odds.chance_at_most_this_many)} chance of ${numberFormat.format(odds.shinies)} or fewer shinies by now`;
+        }
+
+        const summary = data.phases.summary;
+        if (summary) {
+            $("kpi-phases").textContent = numberFormat.format(summary.finished);
+            $("kpi-phases-sub").textContent =
+                `median ${numberFormat.format(Math.round(summary.median))} · shortest ${numberFormat.format(summary.shortest)} · longest ${numberFormat.format(summary.longest)}`;
+        } else {
+            $("kpi-phases").textContent = "0";
+            $("kpi-phases-sub").textContent = `Half of all phases end within ${numberFormat.format(Math.round(data.phases.expected_median))} encounters`;
+        }
+
+        // Share of the hours since the first logged encounter in which there was at least one encounter.
+        const hourList = hours(data);
+        const active = hourList.filter(h => h.count > 0).length;
+        if (hourList.length) {
+            $("kpi-uptime").textContent = percentFormat.format(active / hourList.length);
+            const totalLogged = hourList.reduce((sum, h) => sum + h.count, 0);
+            $("kpi-uptime-sub").textContent =
+                `of hours had encounters · ${numberFormat.format(Math.round(totalLogged / Math.max(1, active)))}/h while running`;
+        } else {
+            $("kpi-uptime").textContent = "–";
+            $("kpi-uptime-sub").textContent = "No logged encounters yet";
+        }
+    }
+
+    function renderTimeline(data) {
+        const hourList = hours(data);
+        let bars;
+        let title;
+        if (timelineRange === "48h") {
+            const recent = hourList.slice(-48);
+            title = "Encounters per hour";
+            bars = recent.map((h, i) => ({
+                value: h.count,
+                axisLabel: i % 6 === 0 ? hourFormat.format(h.time) : null,
+                tip: `<strong>${numberFormat.format(h.count)} encounters</strong>${longDayFormat.format(h.time)}, ${hourFormat.format(h.time)}`,
+            }));
+        } else {
+            const days = [];
+            for (const h of hourList) {
+                const key = localDayKey(h.time);
+                if (!days.length || days[days.length - 1].key !== key) {
+                    days.push({key, date: h.time, count: 0, activeHours: 0});
+                }
+                const day = days[days.length - 1];
+                day.count += h.count;
+                if (h.count > 0) day.activeHours++;
+            }
+            const shown = timelineRange === "30d" ? days.slice(-30) : days;
+            const labelEvery = Math.max(1, Math.ceil(shown.length / 10));
+            title = "Encounters per day";
+            bars = shown.map((day, i) => ({
+                value: day.count,
+                axisLabel: (shown.length - 1 - i) % labelEvery === 0 ? dayFormat.format(day.date) : null,
+                tip: `<strong>${numberFormat.format(day.count)} encounters</strong>${longDayFormat.format(day.date)}` +
+                    (day.activeHours ? `<br>${numberFormat.format(Math.round(day.count / day.activeHours))}/h over ${day.activeHours} h with encounters` : ""),
+            }));
+        }
+        $("timeline-title").textContent = title;
+        drawBarChart($("timeline-svg"), $("timeline-tooltip"), bars, {height: 200});
+        $("timeline-note").textContent = data.hourly.truncated
+            ? "Only the most recent days are shown in detail. All encounters still count towards the other statistics."
+            : (hourList.length ? "" : "No logged encounters yet. Is log_encounters enabled in logging.yml?");
+    }
+
+    function renderPhaseChart(data) {
+        const list = data.phases.list.slice(-60);
+        const median = data.phases.expected_median;
+        $("phases-median-label").textContent = `Half of all phases end within ${numberFormat.format(Math.round(median))}`;
+        const bars = list.map(phase => ({
+            value: phase.encounters,
+            axisLabel: null,
+            tip: `<strong>Phase ${phase.shiny_phase_id}: ${numberFormat.format(phase.encounters)} encounters</strong>` +
+                (phase.end_time ? `${escapeHtml(phase.species_name ?? "Shiny")} · ${percentFormat.format(phase.chance_within)} odds used up`
+                    : "Current phase"),
+        }));
+        drawBarChart($("phases-svg"), $("phases-tooltip"), bars, {height: 180, expected: list.map(() => median)});
+    }
+
+    function renderHeatmap(data) {
+        const grid = Array.from({length: 7}, () => Array(24).fill(0));
+        const daysSeen = Array.from({length: 7}, () => new Set());
+        for (const h of hours(data)) {
+            const weekday = (h.time.getDay() + 6) % 7;
+            grid[weekday][h.time.getHours()] += h.count;
+            daysSeen[weekday].add(localDayKey(h.time));
+        }
+        // Average per weekday occurrence, so a weekday that appears more often is not darker for that reason.
+        const averages = grid.map((row, d) => row.map(count => count / Math.max(1, daysSeen[d].size)));
+        const max = Math.max(1, ...averages.flat());
+        let html = `<div></div>`;
+        for (let hour = 0; hour < 24; hour++) {
+            html += `<div class="hour-label">${hour % 3 === 0 ? hour : ""}</div>`;
+        }
+        averages.forEach((row, d) => {
+            html += `<div>${WEEKDAYS[d]}</div>`;
+            row.forEach((value, hour) => {
+                const share = value / max;
+                const style = value > 0 ? `background: color-mix(in srgb, var(--series-1) ${Math.round(15 + share * 85)}%, var(--surface-2))` : "";
+                html += `<div class="cell" style="${style}" title="${WEEKDAYS[d]} ${hour}:00–${hour + 1}:00: ${oneDecimal.format(value)} encounters on average"></div>`;
+            });
+        });
+        $("heatmap").innerHTML = html;
+    }
+
+    function renderDvStats(data) {
+        const dvs = data.dvs;
+        $("dv-count").textContent = `from ${numberFormat.format(dvs.count)} logged encounters`;
+        const container = $("dv-stats");
+        if (!container.children.length) {
+            container.innerHTML = Object.keys(STAT_NAMES).map(stat => `<div>
+                <h3>${STAT_NAMES[stat]}</h3>
+                <div class="chart short"><svg id="dv-${stat}-svg" role="img" aria-label="${STAT_NAMES[stat]} DV distribution"></svg><div class="tooltip" id="dv-${stat}-tooltip"></div></div>
+            </div>`).join("");
+        }
+        const expected = dvs.count / 16;
+        // One scale for all five, so they can be compared at a glance.
+        const sharedMax = niceMax(Math.max(1, expected, ...Object.values(dvs.per_stat).flat()));
+        for (const stat of Object.keys(STAT_NAMES)) {
+            const counts = dvs.per_stat[stat];
+            const bars = counts.map((count, value) => ({
+                value: count,
+                axisLabel: value % 5 === 0 || value === 15 ? String(value) : null,
+                tip: `<strong>${STAT_NAMES[stat]} DV ${value}: ${numberFormat.format(count)}</strong>` +
+                    `${dvs.count ? percentFormat.format(count / dvs.count) : "–"} · expected ${oneDecimal.format(expected)}`,
+            }));
+            drawBarChart($(`dv-${stat}-svg`), $(`dv-${stat}-tooltip`), bars, {height: 140, expected: counts.map(() => expected), maxValue: sharedMax});
+        }
+
+        const sumBars = dvs.dv_sum.map((count, sum) => ({
+            value: count,
+            axisLabel: sum % 15 === 0 ? String(sum) : null,
+            tip: `<strong>DV sum ${sum}: ${numberFormat.format(count)}</strong>expected ${oneDecimal.format(dvs.dv_sum_expected[sum] * dvs.count)}`,
+        }));
+        drawBarChart($("dv-sum-svg"), $("dv-sum-tooltip"), sumBars,
+            {height: 180, expected: dvs.dv_sum_expected.map(p => p * dvs.count)});
+
+        const distanceLabels = ["Shiny", "1 off", "2 off", "3 off", "4 off"];
+        const distanceBars = dvs.shiny_distance.map((count, off) => ({
+            value: count,
+            axisLabel: distanceLabels[off],
+            tip: `<strong>${distanceLabels[off]}: ${numberFormat.format(count)}</strong>expected ${twoDecimals.format(dvs.shiny_distance_expected[off] * dvs.count)}`,
+        }));
+        drawBarChart($("distance-svg"), $("distance-tooltip"), distanceBars,
+            {height: 180, expected: dvs.shiny_distance_expected.map(p => p * dvs.count)});
+
+        const hpBars = dvs.hidden_power.map((entry, i) => ({
+            value: entry.count,
+            axisLabel: i % 3 === 0 ? entry.type.slice(0, 4) : null,
+            tip: `<strong>${entry.type}: ${numberFormat.format(entry.count)}</strong>expected ${oneDecimal.format(expected)}`,
+        }));
+        drawBarChart($("hidden-power-svg"), $("hidden-power-tooltip"), hpBars,
+            {height: 180, expected: dvs.hidden_power.map(() => expected)});
+    }
+
+    function renderPhaseTable(data) {
+        const list = data.phases.list.slice().reverse();
+        if (!list.length) {
+            $("phases").innerHTML = `<tr><td colspan="7" class="empty">No shiny phases yet.</td></tr>`;
+            return;
+        }
+        const showGame = (data.games || []).length > 1 && !data.game;
+        $("phases").innerHTML = list.map(phase => {
+            const current = !phase.end_time;
+            return `<tr>
+                <td>${phase.shiny_phase_id}${current ? ` <span class="badge">current</span>` : ""}${showGame && phase.game ? ` <span class="muted">${escapeHtml(phase.game)}</span>` : ""}</td>
+                <td class="muted">${phase.start_time ? dateTimeFormat.format(new Date(phase.start_time)) : "–"}</td>
+                <td class="muted">${phase.end_time ? dateTimeFormat.format(new Date(phase.end_time)) : "–"}</td>
+                <td class="num">${phase.duration_seconds !== null ? formatDuration(phase.duration_seconds) : "–"}</td>
+                <td class="num">${numberFormat.format(phase.encounters)}</td>
+                <td>${current ? `<span class="muted">still hunting</span>` : (phase.species_name
+                    ? sprite(phase.species_name, true) + escapeHtml(phase.species_name) + (phase.dv_sum !== null ? ` <span class="muted">DV sum ${phase.dv_sum}</span>` : "")
+                    : `<span class="muted">not logged</span>`)}</td>
+                <td class="num">${percentFormat.format(phase.chance_within)}<span class="luck"><span style="width: ${(phase.chance_within * 100).toFixed(1)}%"></span></span></td>
+            </tr>`;
+        }).join("");
+    }
+
+    function renderStatus() {
+        const dot = $("status-dot");
+        const text = $("status-text");
+        if (lastFetchError) {
+            dot.className = "dot error";
+            text.textContent = `Cannot reach the dashboard server (${lastFetchError})`;
+            return;
+        }
+        if (!latest) return;
+        dot.className = "dot live";
+        const parts = [`Updated ${ago(latest.generated_at)}`];
+        if (latest.first_encounter_time) parts.push(`logging since ${dateTimeFormat.format(new Date(latest.first_encounter_time))}`);
+        if (latest.stale) parts.push("database busy, showing previous data");
+        text.textContent = parts.join(" · ");
+    }
+
+    function render(data) {
+        latest = data;
+        $("profile").textContent = data.profile ? `· ${data.profile}` : "";
+        renderGamePicker(data, "All games", refresh);
+        renderKpis(data);
+        renderTimeline(data);
+        renderPhaseChart(data);
+        renderHeatmap(data);
+        renderDvStats(data);
+        renderPhaseTable(data);
+        renderStatus();
+    }
+
+    async function refresh() {
+        try {
+            const response = await fetch(withGame("/dashboard_history"), {cache: "no-store"});
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const data = await response.json();
+            lastFetchError = null;
+            render(data);
+        } catch (error) {
+            lastFetchError = error.message;
+            renderStatus();
+        }
+    }
+
+    document.querySelectorAll("#timeline-scope button").forEach(button => {
+        button.classList.toggle("active", button.dataset.range === timelineRange);
+        button.addEventListener("click", () => {
+            timelineRange = button.dataset.range;
+            localStorage.setItem("dashboard.historyRange", timelineRange);
+            document.querySelectorAll("#timeline-scope button").forEach(b => b.classList.toggle("active", b === button));
+            if (latest) renderTimeline(latest);
+        });
+    });
+
+    window.addEventListener("resize", () => latest && render(latest));
+    setInterval(() => { if (!document.hidden) refresh(); }, POLL_INTERVAL_MS);
+    setInterval(renderStatus, 5000);
+    refresh();
+</script>
+</body>
+</html>

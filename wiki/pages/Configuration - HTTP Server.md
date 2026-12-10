@@ -20,6 +20,14 @@ The `http_server` config will enable a Flask HTTP server, which can be used to r
 `port` - TCP port for HTTP server to listen on
 - Port must be unique for each bot instance
 
+## Live view
+`live_view` turns on the optional live video on the [Encounter Dashboard](Encounter%20Dashboard.md).
+It does not need the HTTP server.
+
+`enable` - let dashboards ask for screenshots (default: off)
+
+`fps` - the most screenshots per second the bot takes while a dashboard is watching (up to 10, default 2)
+
 ### HTTP Endpoints
 The bot has a built-in HTTP server that can serve lots of data about the running emulator the current profile.
 
@@ -28,6 +36,7 @@ It also allows remote-controlling the bot.
 The following pages are available if the HTTP server is enabled:
 - Test/example UI: [http://127.0.0.1:8888/](http://127.0.0.1:8888/)
 - Swagger UI (API Documentation): [http://127.0.0.1:8888/docs/](http://127.0.0.1:8888/docs/)
-- Live encounter dashboard: [http://127.0.0.1:8888/dashboard](http://127.0.0.1:8888/dashboard) (see [Encounter Dashboard](Encounter%20Dashboard.md))
+- Live encounter dashboard: [http://127.0.0.1:8888/dashboard](http://127.0.0.1:8888/dashboard) (see [Encounter Dashboard](Encounter%20Dashboard.md)), and its history page at
+  [http://127.0.0.1:8888/dashboard/history](http://127.0.0.1:8888/dashboard/history)
 
 ![image](../images/http_api.png)
