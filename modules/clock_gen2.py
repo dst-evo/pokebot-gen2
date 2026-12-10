@@ -1,7 +1,7 @@
 """
-Control over the real-time clock in Pokémon Crystal.
+Control over the real-time clock in Pokémon Crystal, Gold and Silver.
 
-Crystal's time of day (morning 4:00-9:59, day 10:00-17:59, night 18:00-3:59) decides which wild
+The time of day (morning 4:00-9:59, day 10:00-17:59, night 18:00-3:59) decides which wild
 Pokémon appear, so a hunt for a morning-only or night-only Pokémon depends on the clock. The
 game's clock is the cartridge's RTC plus an offset chosen when the player set the time at the
 start of the game. This module drives mGBA's RTC so that the game's clock shows a chosen time

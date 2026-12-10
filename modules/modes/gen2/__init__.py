@@ -1,6 +1,6 @@
 """
-Bot modes and listeners for Game Boy games: Generation 2 (Pokémon Crystal) and
-Generation 1 (Pokémon Yellow.)
+Bot modes and listeners for Game Boy games: Generation 2 (Pokémon Crystal, Gold and Silver) and
+Generation 1 (Pokémon Yellow, Red and Blue.)
 
 The Gen 3 modes in `modules/modes/` rely on Gen 3 engine structures (tasks, callbacks,
 script contexts, save blocks) and cannot run on a Game Boy game, so these get their own list.

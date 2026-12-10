@@ -258,7 +258,7 @@ def list_available_roms(force_recheck: bool = False) -> list[ROM]:
         if file.is_file():
             try:
                 rom = load_rom_data(file)
-                if rom.is_crystal or rom.is_gen1:
+                if rom.is_gen2 or rom.is_gen1:
                     result.append(rom)
             except InvalidROMError:
                 pass

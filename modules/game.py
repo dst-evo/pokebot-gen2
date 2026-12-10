@@ -52,6 +52,17 @@ def get_game_data(rom: ROM) -> GameData:
                 symbols_file = "pokecrystal.sym"
             game_data = GameData(*_load_gen2_symbols(symbols_file), {}, {}, {}, {}, _get_gen2_character_table(), True)
 
+        case "AAU":
+            # Gold and Silver share their RAM layout with each other. Every symbol the bot uses
+            # exists in them under the same name as in Crystal (mostly at other addresses), so
+            # Gold and Silver run the Crystal code paths.
+            game_data = GameData(*_load_gen2_symbols("pokegold.sym"), {}, {}, {}, {}, _get_gen2_character_table(), True)
+
+        case "AAX":
+            game_data = GameData(
+                *_load_gen2_symbols("pokesilver.sym"), {}, {}, {}, {}, _get_gen2_character_table(), True
+            )
+
         case "APS":
             game_data = GameData(
                 *_load_gen2_symbols("pokeyellow.sym"), {}, {}, {}, {}, _get_gen1_character_table(), True
