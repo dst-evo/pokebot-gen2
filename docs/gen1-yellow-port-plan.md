@@ -1,6 +1,9 @@
 # Gen 1 (Pokémon Yellow, then Red/Blue) support: plan
 
-Status: proposal, 2026-12-10. Branch `feature/gen1-yellow`.
+Status: implemented on `feature/gen1-yellow` (PR 19), 2026-12-10. Phases 0-3 and 2b are done and were tested
+in the emulator with ROMs built from pret (Yellow: Spin on Route 1, Soft Resets on the starter Pikachu, Fishing with
+all three rods, a forced Crystal-shiny; Red: Soft Resets on the starter; Blue: boot.) The notes below are the
+original plan.
 
 ## Why
 

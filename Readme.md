@@ -1,7 +1,7 @@
 # PokéBot Gen2 (libmgba)
 [![Python 3.14](wiki/images/badge_python.svg)](https://www.python.org/downloads/release/python-3149/) [![Code Formatting](wiki/images/badge_black.svg)](https://github.com/psf/black)
 
-**PokéBot Gen2** is a shiny hunting bot for **Pokémon Crystal**, written in Python, that runs `libmgba` and the mGBA
+**PokéBot Gen2** is a shiny hunting bot for **Pokémon Crystal** (and **Yellow, Red and Blue**), written in Python, that runs `libmgba` and the mGBA
 Python bindings under the hood. It is a port of [40Cakes' PokéBot Gen3](https://github.com/40Cakes/pokebot-gen3) to
 the Game Boy Color: the emulator, GUI, profiles, stats database, Discord webhooks and HTTP API come from the Gen 3
 bot, and the game-specific parts (memory layout, battles, encounters, bot modes) have been rewritten for Crystal.
@@ -16,11 +16,14 @@ dashboard you can open from any device on your network.
 | Pokémon Crystal 1.0 (US/EU) | ✅ Supported |
 | Pokémon Crystal 1.1 (US/EU) | ✅ Supported |
 | Pokémon Crystal (Australia) | ✅ Supported |
+| Pokémon Yellow (US/EU)      | ✅ Supported |
+| Pokémon Red / Blue (US/EU)  | ✅ Supported |
 | Pokémon Gold / Silver       | ❌ Recognised, but not supported yet (no symbol tables) |
 
 Only known-good dumps are accepted (see `GB_ROMS` in [`modules/roms.py`](modules/roms.py)). If you don't have one,
 you can build a byte-identical Crystal ROM from the pret disassembly: see
-[Building a clean Pokémon Crystal ROM](docs/building-crystal-rom.md). Put the `.gbc` file in `roms/`.
+[Building a clean Pokémon Crystal ROM](docs/building-crystal-rom.md) and
+[Building clean Yellow, Red and Blue ROMs](docs/building-gen1-roms.md). Put the `.gbc` file in `roms/`.
 
 The Gen 3 code from upstream is still in the repository, but this fork is developed and tested only with Crystal.
 
@@ -40,6 +43,25 @@ not offered when a Gen 2 ROM is loaded. The bot does not fight trainer battles: 
 
 The modes check that there is room in the party or the current PC box for a caught or received Pokémon, and stop
 with a message if there isn't.
+
+# 🟡 Gen 1 (Yellow, Red, Blue)
+
+Crystal can't complete the National Dex: the Kanto starters, Articuno, Zapdos, Moltres and Mewtwo are only in the
+Gen 1 games. Yellow gives you all three starters.
+
+- **Shiny in Crystal.** Gen 1 has no shinies, but a Pokémon keeps its DVs when it is moved to Gen 2, and Gen 2
+  decides shininess from the DVs alone. So the bot treats a Gen 1 Pokémon whose DVs would be shiny in Crystal as a
+  shiny (same 1 in 8192 odds), stops, makes a save state and exports a `.pk2` of the Pokémon as it will be in
+  Gen 2. PKHeX can import that file straight into a Crystal save; a Time Capsule trade works too.
+- **Modes:** Spin, Soft Resets and Fishing. Gen 1 has no Headbutt or Rock Smash. Soft Resets: save facing the
+  Pokémon or the person giving it, and start the mode while still facing it (Gen 1 turns the player to face down
+  when loading a save, so the bot turns back.) Fishing uses the best rod in the bag and moves it to the top of the
+  bag, because Gen 1 can't register items to Select. No time of day, because Gen 1 has no clock.
+- **One database for both games (optional).** Set `shared_stats_database` in the Gen 1 profile's `logging.yml` to
+  the name of your Crystal profile, and its encounters go into the Crystal profile's `stats.db`: one dashboard,
+  combined totals. Every encounter records which game it came from, and each game keeps its own shiny phase. Both
+  bots can run at the same time.
+- Encounters are stored by National Dex number, so Gen 1 encounters show the same (Crystal) sprites.
 
 # ✨ Gen 2 features
 
