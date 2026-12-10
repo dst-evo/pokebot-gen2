@@ -1,37 +1,62 @@
-🏠 [`pokebot-gen3` Wiki Home](../Readme.md)
+🏠 [Wiki Home](../Readme.md)
 
 # 🛠 Configuration Overview
 
-The bot stores all profile information, such as save games, screenshots, statistics, etc. in the profile `./profiles/<profile name>/`) folder, which is automatically created once you create a new profile.
+Everything that belongs to a profile lives in its folder, `profiles/<profile name>/`, which the bot creates with
+the profile:
 
-Encounter statistics are saved into a sub-folder of your profile as `./profiles/<profile name>/stats/totals.json`.
+| File or folder          | What it is |
+|-------------------------|------------|
+| `metadata.yml`          | Which ROM the profile uses |
+| `current_save.sav`      | The in-game save |
+| `current_state.ss1`     | The save state the bot loads on start |
+| `stats.db`              | The [statistics database](Customisation%20-%20Statistics%20Database.md) |
+| `saves/`                | Copies of the newest 25 in-game saves |
+| `states/`               | Save states, including the ones made for shinies (never deleted) |
+| `pokemon/`              | `.pk2` files (`.pk1` in Gen 1) of shinies and custom filter matches |
+| `screenshots/`          | Screenshots (`F12`) and OBS screenshots |
+| `soft_reset_frames.json`| RNG states that Soft Resets and Rock Smash have already used |
 
-Default configurations can be overridden by creating a copy of config files inside a profile folder.
+## Config files
 
-Most configuration files are in `yml` format and are loaded and validated against a schema at bot launch. Changes made while the bot is running must be reloaded (default mapping is `Ctrl + C`.
+The config files are copied into `profiles/` on first start. A file in `profiles/` applies to every profile. To
+change a setting for one profile only, put a copy of the file into that profile's folder: it is used instead of the
+one in `profiles/`.
 
-The wiki page for each configuration file will describe all options that are available, examples and defaults will also be shown.
-
-Example:
 ```
 ├── /profiles
     │
-    ├── /emerald-profile
+    ├── /crystal
     │     current_save.sav
     │     current_state.ss1
-    │     discord.yml          <-- config loaded for 'emerald-profile'
-    │     logging.yml          <-- config loaded for 'emerald-profile'
+    │     clock.yml            <-- used for 'crystal'
+    │     discord.yml          <-- used for 'crystal'
     │
-    ├── /firered-profile
+    ├── /yellow
     │     current_save.sav
     │     current_state.ss1
-    │     logging.yml          <-- config loaded for 'firered-profile'
+    │     logging.yml          <-- used for 'yellow' (e.g. to share Crystal's stats.db)
     │
-    │ catch_block.yml          <-- config loaded for all profiles
-    │ cheats.yml               <-- config loaded for all profiles
-    │ customcatchfilters.py    <-- config loaded for all profiles
-    │ customhooks.py           <-- config loaded for all profiles
-    │ discord.yml              <-- config loaded for all profiles except 'emerald-profile'
-    │ logging.yml              <-- config loaded for all profiles except 'emerald-profile' and 'firered-profile'
-    │ http.yml                  <-- config loaded for all profiles
+    │ catch_block.yml          <-- used for all profiles
+    │ cheats.yml               <-- used for all profiles
+    │ customcatchfilters.py    <-- used for all profiles
+    │ discord.yml              <-- used for all profiles except 'crystal'
+    │ logging.yml              <-- used for all profiles except 'yellow'
+    │ http.yml                 <-- used for all profiles
 ```
+
+`.yml` files are checked against a schema when the bot starts. Press `Ctrl+C` in the bot window to reload them
+while the bot runs. `customcatchfilters.py` needs a restart.
+
+| File                    | Page |
+|-------------------------|------|
+| `keys.yml`              | [Key Mappings](Configuration%20-%20Key%20Mappings.md) |
+| `clock.yml`             | [Clock](Configuration%20-%20Clock.md) (Crystal only) |
+| `logging.yml`           | [Console, Logging and Image Config](Console,%20Logging%20and%20Image%20Config.md) |
+| `discord.yml`           | [Discord](Configuration%20-%20Discord.md) |
+| `catch_block.yml`       | [Catch Block List](Configuration%20-%20Catch%20Block%20List.md) |
+| `customcatchfilters.py` | [Custom Catch Filters](Configuration%20-%20Custom%20Catch%20Filters.md) |
+| `cheats.yml`            | [Cheats](Configuration%20-%20Cheats.md) |
+| `http.yml`              | [HTTP Server](Configuration%20-%20HTTP%20Server.md) |
+| `obs.yml`               | [OBS](Configuration%20-%20OBS.md) |
+| `battle.yml`            | Left over from the Gen 3 bot. The Game Boy modes don't battle, catch or use Pickup, so none of its settings have an effect. |

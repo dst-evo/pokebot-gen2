@@ -1,3 +1,5 @@
+# See wiki for documentation: https://github.com/dst-evo/pokebot-gen2/tree/main/wiki/pages/Configuration%20-%20Clock.md
+
 # Pokémon Crystal only: keeps the game's clock at a fixed time of day, which decides which
 # wild Pokémon appear (some only show up in the morning or at night.)
 #

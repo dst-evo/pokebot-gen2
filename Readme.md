@@ -2,8 +2,8 @@
 [![Python 3.14](wiki/images/badge_python.svg)](https://www.python.org/downloads/release/python-3149/) [![Code Formatting](wiki/images/badge_black.svg)](https://github.com/psf/black)
 
 **PokéBot Gen2** is a shiny hunting bot for **Pokémon Crystal**, **Gold** and **Silver**, plus **Yellow, Red and Blue**. It is written in
-Python and runs the games in `libmgba`, the mGBA emulator library. It's a port of
-[40Cakes' PokéBot Gen3](https://github.com/40Cakes/pokebot-gen3) to the Game Boy and Game Boy Color.
+Python and runs the games in `libmgba`, the mGBA emulator library. It's built on
+[40Cakes' PokéBot](https://github.com/40Cakes/pokebot-gen3) and brings it to the Game Boy and Game Boy Color.
 
 <!-- IMAGE PLACEHOLDER: hero image. Save as wiki/images/readme/hero.png, then replace this block with:
 ![PokéBot Gen2](wiki/images/readme/hero.png) -->
@@ -20,7 +20,7 @@ Python and runs the games in `libmgba`, the mGBA emulator library. It's a port o
 - [Running 24/7 on a Raspberry Pi](#-running-247-on-a-raspberry-pi)
 - [Configuration reference](#%EF%B8%8F-configuration-reference)
 - [Development](#-development)
-- [Differences from upstream](#-differences-from-upstream)
+- [Feature status](#-feature-status)
 - [Attributions](#-attributions)
 
 ## ✨ Highlights
@@ -31,7 +31,7 @@ Python and runs the games in `libmgba`, the mGBA emulator library. It's a port o
 - 🕐 **Time-of-day lock.** Hunt morning-only or night-only Pokémon at any hour.
 - 📊 **Live dashboard.** A web page with live stats, history charts and optional live video, viewable from any device on your network.
 - 🍓 **Runs 24/7 on a Raspberry Pi** as headless services.
-- 💾 **`.pk2` export** for PKHeX, Discord webhooks and the upstream HTTP API.
+- 💾 **`.pk2` / `.pk1` export** for PKHeX, Discord webhooks and an HTTP API.
 - 🖼️ **Crystal sprites** everywhere: GUI, Discord, dashboard and notifications.
 
 ## 🎮 Supported games
@@ -45,7 +45,6 @@ Python and runs the games in `libmgba`, the mGBA emulator library. It's a port o
 | Pokémon Red / Blue (US/EU)  | 1          | ✅ Supported                              |
 | Pokémon Gold (US/EU)        | 2          | ✅ Supported                              |
 | Pokémon Silver (US/EU)      | 2          | ✅ Supported                              |
-| Ruby, Sapphire, Emerald, FireRed, LeafGreen | 3 | ❌ Removed (use [upstream](https://github.com/40Cakes/pokebot-gen3)) |
 
 - Only known-good dumps are accepted (see `GB_ROMS` in [`modules/roms.py`](modules/roms.py)).
 - No dump? Build a byte-identical ROM from the pret disassemblies:
@@ -80,8 +79,8 @@ Python and runs the games in `libmgba`, the mGBA emulator library. It's a port o
 
 **Good to know**
 
-- **Spin:** Gen 1 and Gen 2 only roll for an encounter after a completed step, so the bot walks instead of turning
-  on the spot like it does in Gen 3.
+- **Spin:** Gen 1 and Gen 2 only roll for an encounter after a completed step, so the bot walks back and forth
+  instead of turning on the spot.
 - **Soft Resets** and **Rock Smash** wait a random 0 to 255 frames after each reset, then wait until the RNG is in a
   state no earlier reset has used. Crystal's RNG is only two bytes and falls back into step after the title screen,
   so without this the same few hundred DV spreads came up again and again.
@@ -107,8 +106,9 @@ Gen 2 has no personality value. Shininess comes from the four DVs alone:
 - **Logging:** the bot logs every encounter with its DVs, DV sum and "DVs away from shiny".
 - **Gen 1:** Gen 1 has no shinies, but DVs carry over when a Pokémon is moved to Gen 2. The bot treats a Gen 1
   Pokémon as shiny if its DVs would be shiny in Crystal.
-- **When it finds one:** the bot stops, makes a save state and writes a `.pk2` file of the Pokémon as it will be in
-  Gen 2. PKHeX can import it into a Crystal save, or you can use the Time Capsule.
+- **When it finds one:** the bot stops, makes a save state and writes a PKHeX file of the Pokémon: a `.pk2` in
+  Crystal, a `.pk1` in Gen 1. A `.pk1` keeps the DVs, so PKHeX can import it into a Gen 1 save or move it into a
+  Crystal save, where it shows up shiny. The Time Capsule works too.
 
 <!-- IMAGE PLACEHOLDER: Save as wiki/images/readme/shiny-found.png, then replace this block with:
 ![Shiny found](wiki/images/readme/shiny-found.png) -->
@@ -222,14 +222,14 @@ Profile settings live in `profiles/*.yml`. These are the ones added or changed f
 | File          | Setting                             | Values                            | Purpose |
 |---------------|-------------------------------------|-----------------------------------|---------|
 | `clock.yml`   | `gen2_time_of_day`                  | `real`, `morning`, `day`, `night` | Gen 2 only. Moves the clock to 7:00, 14:00 or 22:00 and stops it there. `real` leaves it alone. |
-| `logging.yml` | `save_pk2`                          | `shiny`, `custom`, ...            | Which Pokémon to export as `.pk2` files |
+| `logging.yml` | `save_pk2`                          | `shiny`, `custom`, ...            | Which Pokémon to export as `.pk2` files (`.pk1` in Gen 1) |
 | `logging.yml` | `log_encounters`                    | `true` / `false`                  | Log every encounter, not only shinies (needed for the full dashboard) |
 | `logging.yml` | `shared_stats_database`             | a profile name, or `""`           | Write into another profile's `stats.db`, for example a Yellow profile writing into the Crystal one. Each game keeps its own phase. |
 | `http.yml`    | `http_server.enable`                | `true` / `false`                  | The bot's HTTP server and `/dashboard` (port 8888) |
 | `http.yml`    | `live_view.enable`, `live_view.fps` | `false`, `2`                      | Live video on the dashboard |
 | `discord.yml` | (webhooks)                          |                                   | Shiny notifications show a DV table instead of nature and IVs |
 
-The rest of the configuration (key mappings, Discord, OBS, cheats, catch filters, plugins) works as in upstream. See
+The rest of the configuration (key mappings, Discord, OBS, cheats, catch filters, plugins) is described in
 the [wiki](wiki/Readme.md).
 
 ## 🧪 Development
@@ -250,39 +250,17 @@ the [wiki](wiki/Readme.md).
 - **Sprites:** [`utility/generate_crystal_sprites.py`](utility/generate_crystal_sprites.py) regenerates all Pokémon
   sprites from a [pret/pokecrystal](https://github.com/pret/pokecrystal) checkout.
 
-## 🧹 Differences from upstream
-
-**Added**
-
-- Gen 1 and Gen 2 support: memory, battles, encounters, modes, symbol tables
-- Encounter dashboard, Raspberry Pi scripts, CI and ROM-free tests
-- Crystal sprites (all 251 species plus Unown A–Z, normal and shiny) and Johto badges
-
-**Ported, with parts still missing**
+## 🧩 Feature status
 
 | Area             | State |
 |------------------|-------|
-| Discord webhooks | ✅ Gen 2 data (DV table) |
+| Discord webhooks | ✅ Shiny notifications with a DV table |
 | HTTP API         | ⚠️ Party, opponent and event stream work. Player, map and Pokédex return `null`. |
 | Stream overlay   | ❌ Not ported yet |
 
-**Removed (Gen 3 only)**
-
-- The 23 Gen 3 bot modes and the Gen 3 battle handling
-- Gen 3 symbol tables, event flags and vars, and the FRLG Safari data
-- Gen 3 end-to-end tests and their save states
-- Wiki pages about Gen 3 modes and games
-
-**Merging upstream**
-
-- Shared modules (`memory.py`, `pokemon.py`, `map.py`, `encounter.py`, the GUI, the HTTP server, ...) keep their
-  Gen 3 branches, so upstream changes still merge cleanly.
-- Files that upstream changes but this fork deleted show up as "deleted by us" conflicts. Keep them deleted with
-  `git rm`, and delete any new Gen 3 mode or data file upstream adds.
-
 ## ❤ Attributions
 
-This is a fork of [**PokéBot Gen3**](https://github.com/40Cakes/pokebot-gen3) by 40Cakes and its contributors.
+This is a fork of [**40Cakes' PokéBot**](https://github.com/40Cakes/pokebot-gen3) and builds on the work of its contributors.
 Nearly everything that isn't game-specific is their work. Please support the original project, its
 [Discord](https://discord.com/invite/UtxR3cazUa) and its [24/7 stream](https://www.youtube.com/@40_Cakes/streams),
 but please don't take Gen 1 or Gen 2 questions there.
@@ -291,5 +269,5 @@ but please don't take Gen 1 or Gen 2 questions there.
 |---------------------------------------------|---------|
 | Emulation                                   | [mGBA](https://github.com/mgba-emu/mgba), [libmgba-py](https://github.com/hanzi/libmgba-py/) |
 | Symbols, sprites                            | [pret/pokecrystal](https://github.com/pret/pokecrystal), [pret/pokegold](https://github.com/pret/pokegold), [pret/pokeyellow](https://github.com/pret/pokeyellow), [pret/pokered](https://github.com/pret/pokered) |
-| Species, move and item data (from upstream) | [pret/pokeemerald](https://github.com/pret/pokeemerald), [pret/pokeruby](https://github.com/pret/pokeruby), [pret/pokefirered](https://github.com/pret/pokefirered) |
+| Species, move and item data                 | [pret/pokeemerald](https://github.com/pret/pokeemerald), [pret/pokeruby](https://github.com/pret/pokeruby), [pret/pokefirered](https://github.com/pret/pokefirered) |
 | Other PokéBots                              | [PokéBot NDS](https://github.com/wyanido/pokebot-nds/) |

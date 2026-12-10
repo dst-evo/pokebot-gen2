@@ -1,42 +1,54 @@
-🏠 [`pokebot-gen3` Wiki Home](../Readme.md)
+🏠 [Wiki Home](../Readme.md)
 
 # 📡 HTTP Server Config
 
 [`profiles/http.yml`](../../modules/config/templates/http.yml)
 
-This configuration can be used to drive custom stream overlays and web UIs.
+The bot has a built-in HTTP server that serves data about the running game and the bot, the
+[encounter dashboard](Encounter%20Dashboard.md), and an API to control the bot.
 
-Note that if you enable the HTTP server, you can only run one instance of the bot at once. Or rather, you can run
-multiple instances but only the first one will have its HTTP server running -- while the rest will show an error message
-on startup.
+Only one bot at a time can run the HTTP server on a port. If you run several bots, give each a different `port`.
 
 ## HTTP server
-The `http_server` config will enable a Flask HTTP server, which can be used to retrieve data and drive stream overlays.
+`http_server`:
 
-`enable` - toggle HTTP server on/off
+`enable` - turn the HTTP server on or off (default: off).
 
-`ip` - IP address for HTTP server to listen on
+`ip` - the address to listen on. Keep `127.0.0.1` unless you know you need more: the server has no password and can
+control the bot. To open the dashboard from other devices, use the read-only
+[standalone dashboard](Encounter%20Dashboard.md#2-standalone) instead.
 
-`port` - TCP port for HTTP server to listen on
-- Port must be unique for each bot instance
+`port` - the port to listen on (default: 8888).
 
 ## Live view
-`live_view` turns on the optional live video on the [Encounter Dashboard](Encounter%20Dashboard.md).
-It does not need the HTTP server.
+`live_view` turns on the optional live video on the [encounter dashboard](Encounter%20Dashboard.md#live-video).
+It doesn't need the HTTP server.
 
-`enable` - let dashboards ask for screenshots (default: off)
+`enable` - let dashboards ask for screenshots (default: off).
 
-`fps` - the most screenshots per second the bot takes while a dashboard is watching (up to 10, default 2)
+`fps` - the most screenshots per second the bot takes while a dashboard is watching (1 to 10, default 2).
 
-### HTTP Endpoints
-The bot has a built-in HTTP server that can serve lots of data about the running emulator the current profile.
+## WebRTC
+`webrtc.enabled` streams video and audio to the test page and takes inputs back. It needs the `aiortc` package,
+which the bot doesn't install. Off by default.
 
-It also allows remote-controlling the bot.
+## Pages and endpoints
 
-The following pages are available if the HTTP server is enabled:
-- Test/example UI: [http://127.0.0.1:8888/](http://127.0.0.1:8888/)
-- Swagger UI (API Documentation): [http://127.0.0.1:8888/docs/](http://127.0.0.1:8888/docs/)
-- Live encounter dashboard: [http://127.0.0.1:8888/dashboard](http://127.0.0.1:8888/dashboard) (see [Encounter Dashboard](Encounter%20Dashboard.md)), and its history page at
+With the server on, these pages are available:
+
+- Encounter dashboard: [http://127.0.0.1:8888/dashboard](http://127.0.0.1:8888/dashboard) and
   [http://127.0.0.1:8888/dashboard/history](http://127.0.0.1:8888/dashboard/history)
+- API documentation (Swagger UI): [http://127.0.0.1:8888/docs/](http://127.0.0.1:8888/docs/)
+- Test page: [http://127.0.0.1:8888/](http://127.0.0.1:8888/)
 
-![image](../images/http_api.png)
+What works in the Game Boy games:
+
+| Endpoints | State |
+|-----------|-------|
+| `/party`, `/opponent`, `/stream_events` | ✅ Work |
+| `/stats`, `/encounter_log`, `/shiny_log`, `/encounter_rate`, `/dashboard_data`, `/dashboard_history`, `/dashboard_frame` | ✅ Work (from the stats database) |
+| `/emulator`, `/input`, `/fps`, `/bot_modes`, `/custom_state` | ✅ Work (emulator and bot control) |
+| `/player`, `/map`, `/pokedex` | ⚠️ Return `null` |
+| `/items`, `/pokemon_storage`, `/daycare`, `/event_flags`, `/map_encounters`, `/map/{group}/{number}` | ❌ Read Gen 3 memory or map data; not ported |
+
+The stream overlay (`/stream-overlay`) is built for Gen 3 and has not been ported.

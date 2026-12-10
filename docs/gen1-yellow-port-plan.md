@@ -59,8 +59,8 @@ Trainer battles stay manual, as for Crystal.
 ## Getting the Pokémon into Crystal
 
 The bot cannot link two emulators. Proposed route: when a target is caught, the bot already makes a save state and
-(for Crystal) exports a `.pk2`. For Gen 1 it would export a `.pk1`, which PKHeX can import into the Crystal save
-(PKHeX keeps the DVs, so the Pokémon shows up shiny). Trading on real hardware or another emulator via the Time
+(for Crystal) exports a `.pk2`. For Gen 1 it exports a `.pk1`, which PKHeX can import into a Gen 1 save or move into
+the Crystal save (PKHeX keeps the DVs, so the Pokémon shows up shiny). Trading on real hardware or another emulator via the Time
 Capsule also works and needs nothing from the bot.
 
 ## Phases

@@ -1,33 +1,21 @@
-🏠 [`pokebot-gen3` Wiki Home](../Readme.md)
+🏠 [Wiki Home](../Readme.md)
 
 # 🆘 Reporting an Issue
 
-If you're having issues with the bot, please follow the below steps to report an issue.
+1. Read the wiki page for the bot mode or config file you're having trouble with, and check that you followed every
+   step. [Bot Modes](Bot%20Modes.md) lists what each mode needs before it starts.
+2. If it still doesn't work, open an issue in the
+   [PokéBot Gen2 repository](https://github.com/dst-evo/pokebot-gen2/issues).
 
-- Carefully read the [wiki](../Readme.md) page for the bot mode you are using, or configuration you're trying to change
-    - Read the page thoroughly, and follow all steps
+Please include:
 
+- The game and revision (for example Crystal 1.1 or Yellow), the bot mode, and where the player stands.
+- The console output, or a screenshot of it, including any error message.
+- The config file involved. **Remove `webhook_url` values and passwords first**, since anyone who has them can post
+  to your Discord channel or control OBS.
+- What you expected, and what the bot did instead. A short screen recording helps a lot.
+- If the bot got stuck in a particular spot, the save state from `profiles/<profile name>/states/` (or the
+  `current_state.ss1`), so the problem can be reproduced.
 
-- If you're still having issues, please provide the following information in [#pokebot-gen3-support❔](https://discord.com/channels/1057088810950860850/1139190426834833528) channel in the Discord
-    - A screenshot of any error messages in the console window
-    - A screenshot of the relevant config file
-
-
-- For Discord config issues (`discord.yml`) - **make sure you remove any sensitive `webhook_url` values if you're providing this screenshot**
-- A screenshot of your profiles folder structure `./profiles/<profile_name>/`, showing where the files are located
-- An explanation of both expected behaviour, and what your bot is doing. If you can screen record it, even better!
-- Wait for a response (please be patient), the volunteers who support do so in their free time, across multiple timezones
-
-### Examples 
-
-#### ❌ Example of a bad report
-![image](../images/issue_bad.png)
-
-This gives us no indication of what you've tried, how your config file is set up, or what is happening.    
-This means we need to spend time asking for more information, which slows down support.
-
-#### ✅ Example of a good report
-![image](../images/issue_good.png)
-
-Here, we can immediately see issues in the config, and we can see where the file is. This means we can usually solve the issue within a couple of minutes.     
-_In this example, you can see `iv_format: format` should be `iv_format: formatted`, and also no `ping_id: ` was provided!_
+This bot is a fork of [40Cakes' PokéBot](https://github.com/40Cakes/pokebot-gen3). Please don't take Gen 1 or
+Gen 2 questions to their Discord; they support the Gen 3 bot.

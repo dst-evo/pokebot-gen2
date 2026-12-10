@@ -26,6 +26,9 @@ GEN1_SOURCE_FILES = [
     *MODULES_PATH.glob("*_gen1.py"),
     *(MODULES_PATH / "modes" / "gen2").glob("*_gen1.py"),
 ]
+# Symbols that only some Gen 1 games have; the code that uses them handles their absence.
+# Red and Blue keep Mew's base stats apart from the other species', Yellow does not.
+GEN1_PARTIAL_SYMBOLS = {"MewBaseStats": ("Red", "Blue")}
 SYMBOL_CALL = re.compile(r"\b(?:get_symbol|read_symbol|write_symbol)\(\s*\"([A-Za-z0-9_]+)\"")
 
 
@@ -84,7 +87,12 @@ class TestCrystalSymbols(unittest.TestCase):
         not_in_crystal = missing_symbols(CRYSTAL_VARIANTS, used_symbols)
         # Gold and Silver run the same code paths as Crystal.
         self.assertEqual(set(), missing_symbols(GOLD_SILVER_VARIANTS, used_symbols - not_in_crystal))
-        self.assertEqual(set(), missing_symbols(GEN1_VARIANTS, not_in_crystal | gen1_symbols))
+        self.assertEqual(
+            set(), missing_symbols(GEN1_VARIANTS, (not_in_crystal | gen1_symbols) - GEN1_PARTIAL_SYMBOLS.keys())
+        )
+        for symbol, games in GEN1_PARTIAL_SYMBOLS.items():
+            self.assertIn(symbol, gen1_symbols)
+            self.assertEqual(set(), missing_symbols({game: GEN1_VARIANTS[game] for game in games}, {symbol}))
         self.assertLess(len(not_in_crystal), len(used_symbols) // 2, "Most symbols should be Crystal ones")
 
     def test_known_wram_addresses(self):

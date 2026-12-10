@@ -5,14 +5,19 @@ Run with: python -m unittest tests.test_gen1
 """
 
 import unittest
+from unittest import mock
 
 from modules.pokemon_gen1 import (
     BATTLE_STRUCT_LENGTH,
+    BOX_STRUCT_LENGTH,
     PARTY_STRUCT_LENGTH,
     PokemonGen1,
+    calculate_gen1_stats,
     dex_number_to_internal_index,
+    experience_for_level,
     internal_index_to_dex_number,
 )
+from modules.pokemon_gen2 import DVs
 from modules.pokemon_gen2 import PokemonGen2
 
 
@@ -96,7 +101,80 @@ class TestPokemonGen1(unittest.TestCase):
         self.assertEqual(restored.dvs, pokemon.dvs)
         self.assertEqual(restored.level, 5)
         self.assertTrue(restored.is_shiny)
-        self.assertEqual(len(pokemon.to_pk2("RED")), 73)
+
+
+class TestGen1Formulas(unittest.TestCase):
+    def test_experience_for_level(self):
+        self.assertEqual(experience_for_level(0, 5), 125)  # medium fast
+        self.assertEqual(experience_for_level(3, 5), 135)  # medium slow (Bulbasaur at level 5)
+        self.assertEqual(experience_for_level(4, 5), 100)  # fast
+        self.assertEqual(experience_for_level(5, 5), 156)  # slow
+        self.assertEqual(experience_for_level(3, 100), 1059860)
+        self.assertEqual(experience_for_level(3, 1), 0)  # would be negative
+
+    def test_stats(self):
+        pikachu = (35, 55, 30, 90, 50)
+        self.assertEqual(calculate_gen1_stats(pikachu, DVs(0, 0, 0, 0), (0,) * 5, 5), (18, 10, 8, 14, 10))
+        # Maximum DVs and stat experience at level 100
+        self.assertEqual(
+            calculate_gen1_stats(pikachu, DVs(15, 15, 15, 15), (65535,) * 5, 100), (273, 208, 158, 278, 198)
+        )
+
+
+class TestPk1Export(unittest.TestCase):
+    def test_party_pokemon_is_exported_as_it_is_in_memory(self):
+        data = _party_struct(0x54, bytes([0xEA, 0xAA]), 5)
+
+        # The character table comes from the ROM, so this uses a stand-in for A-Z ($80-$99).
+        def encode_string(text: str, ignore_errors: bool = False) -> bytes:
+            return bytes(0x80 + ord(character) - ord("A") for character in text)
+
+        with mock.patch("modules.game.encode_string", encode_string):
+            pk1 = PokemonGen1.from_party_struct(data, "SPARKY").to_pk1("RED")
+        self.assertEqual(len(pk1), 69)
+        self.assertEqual(pk1[0:3], bytes([1, 0x54, 0xFF]))  # internal species index, not the dex number
+        self.assertEqual(pk1[3:47], data)
+        self.assertEqual(pk1[47:58], bytes([0x91, 0x84, 0x83]) + b"\x50" * 8)  # RED
+        self.assertEqual(pk1[58:69], bytes([0x92, 0x8F, 0x80, 0x91, 0x8A, 0x98]) + b"\x50" * 5)  # SPARKY
+
+    def test_box_pokemon_gets_level_and_stats(self):
+        data = _party_struct(0x54, bytes([0xEA, 0xAA]), 5)[:BOX_STRUCT_LENGTH]
+        pokemon = PokemonGen1.from_party_struct(data, "PIKACHU")
+        with mock.patch("modules.pokemon_gen1.get_gen1_base_stats", return_value=(35, 55, 30, 90, 50)):
+            struct = pokemon.to_gen1_party_struct()
+        self.assertEqual(len(struct), PARTY_STRUCT_LENGTH)
+        self.assertEqual(struct[:BOX_STRUCT_LENGTH], data)
+        self.assertEqual(struct[0x21], 5)
+        expected = calculate_gen1_stats((35, 55, 30, 90, 50), pokemon.dvs, (0,) * 5, 5)
+        self.assertEqual(struct[0x22:0x2C], b"".join(stat.to_bytes(2, "big") for stat in expected))
+
+    def test_wild_pokemon_is_exported_as_if_caught(self):
+        data = bytearray(BATTLE_STRUCT_LENGTH)
+        data[0x00] = 0x24  # Pidgey
+        data[0x01:0x03] = (15).to_bytes(2, "big")
+        data[0x05:0x07] = bytes([0x00, 0x02])  # Normal/Flying
+        data[0x07] = 255
+        data[0x08:0x0C] = bytes([0x21, 0, 0, 0])  # Tackle
+        data[0x0C:0x0E] = bytes([0xEA, 0xAA])
+        data[0x0E] = 3
+        data[0x0F:0x19] = bytes([0, 15, 0, 7, 0, 7, 0, 8, 0, 6])
+        data[0x19:0x1D] = bytes([35, 0, 0, 0])
+        pokemon = PokemonGen1.from_battle_struct(bytes(data), ot_id=12345)
+        with mock.patch("modules.pokemon_gen1.get_gen1_growth_rate", return_value=3):
+            struct = pokemon.to_gen1_party_struct()
+        self.assertEqual(len(struct), PARTY_STRUCT_LENGTH)
+        restored = PokemonGen1.from_party_struct(struct)
+        self.assertEqual(restored.species_id, 16)
+        self.assertEqual(restored.level, 3)
+        self.assertEqual(restored.dvs, pokemon.dvs)
+        self.assertEqual(restored.ot_id, 12345)
+        self.assertEqual(restored.experience, experience_for_level(3, 3))
+        self.assertEqual(restored.move_ids, (0x21, 0, 0, 0))
+        self.assertEqual(restored.pp, (35, 0, 0, 0))
+        self.assertEqual(restored.stats, pokemon.stats)
+        self.assertEqual(struct[0x03], 3)  # box level
+        self.assertEqual(struct[0x05:0x08], bytes([0x00, 0x02, 255]))  # types and catch rate
+        self.assertEqual(struct[0x11:0x1B], bytes(10))  # no stat experience
 
 
 if __name__ == "__main__":
