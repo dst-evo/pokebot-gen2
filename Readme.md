@@ -1,67 +1,135 @@
-# PokéBot Gen3 (libmgba)
-[![Wiki](wiki/images/badge_wiki.svg)](wiki/Readme.md) [![Python 3.14](wiki/images/badge_python.svg)](https://www.python.org/downloads/release/python-3149/) [![Code Formatting](wiki/images/badge_black.svg)](https://github.com/psf/black)
+# PokéBot Gen2 (libmgba)
+[![Python 3.14](wiki/images/badge_python.svg)](https://www.python.org/downloads/release/python-3149/) [![Code Formatting](wiki/images/badge_black.svg)](https://github.com/psf/black)
 
-[![Discord](wiki/images/badge_discord.svg)](https://discord.com/invite/UtxR3cazUa) [![YouTube](wiki/images/badge_youtube.svg)](https://www.youtube.com/@40_Cakes/streams)
+**PokéBot Gen2** is a shiny hunting bot for **Pokémon Crystal**, written in Python, that runs `libmgba` and the mGBA
+Python bindings under the hood. It is a port of [40Cakes' PokéBot Gen3](https://github.com/40Cakes/pokebot-gen3) to
+the Game Boy Color: the emulator, GUI, profiles, stats database, Discord webhooks and HTTP API come from the Gen 3
+bot, and the game-specific parts (memory layout, battles, encounters, bot modes) have been rewritten for Crystal.
 
-**PokéBot Gen3** is a shiny hunting bot, written in Python that runs `libmgba` + mGBA Python bindings under the hood. Pokémon Ruby, Sapphire, Emerald, FireRed and LeafGreen are supported. 
+It can run on a desktop with the usual GUI, or headless around the clock on a Raspberry Pi, with a live encounter
+dashboard you can open from any device on your network.
 
-Initially created to complete a Prof. Oak and Living ✨Shiny✨ Dex Challenge in Pokémon Emerald, a 24/7 livestream of the challenge can be found ongoing [here](https://www.youtube.com/watch?v=aQWyyI7JmTk).
+# 🎮 Supported games
 
-[![🔴24/7✨Shiny✨Hunting Bot](https://img.youtube.com/vi/aQWyyI7JmTk/0.jpg)](https://www.youtube.com/watch?v=aQWyyI7JmTk)
+| Game                        | Status       |
+|-----------------------------|--------------|
+| Pokémon Crystal 1.0 (US/EU) | ✅ Supported |
+| Pokémon Crystal 1.1 (US/EU) | ✅ Supported |
+| Pokémon Crystal (Australia) | ✅ Supported |
+| Pokémon Gold / Silver       | ❌ Recognised, but not supported yet (no symbol tables) |
 
-# ❓ Getting Started
+Only known-good dumps are accepted (see `GB_ROMS` in [`modules/roms.py`](modules/roms.py)). If you don't have one,
+you can build a byte-identical Crystal ROM from the pret disassembly: see
+[Building a clean Pokémon Crystal ROM](docs/building-crystal-rom.md). Put the `.gbc` file in `roms/`.
 
-Visit the [wiki](wiki/Readme.md) for information:
-- ❓ [Getting Started](wiki/pages/Getting%20Started.md)
-- 🎮 [Emulator Input Mapping](wiki/pages/Configuration%20-%20Key%20Mappings.md)
-- 🔎 [Pokémon by Bot Mode](wiki/pages/Pokemon%20By%20Bot%20Mode.md)
+The Gen 3 code from upstream is still in the repository, but this fork is developed and tested only with Crystal.
 
-# ✨ Preamble
+# 🔎 Bot modes
 
-You are welcome to use or stream the bot in any way you want, including streaming your own 24/7 Prof. Oak challenge streams.
+| Mode            | What it does |
+|-----------------|--------------|
+| **Spin**        | Walks back and forth between two encounter tiles in grass or a cave. Crystal only rolls for an encounter after a completed step, so unlike Gen 3 it can't just turn on the spot. Runs from anything that isn't shiny. |
+| **Soft Resets** | Save in front of a gift Pokémon or the person giving it (starters, Odd Egg, ...) or a stationary Pokémon (Sudowoodo, Lapras, Snorlax, Suicune, Ho-Oh, Lugia, ...), facing it. The bot loads the save, presses A until a battle starts or a Pokémon joins the party, checks it and resets. |
+| **Fishing**     | Stand facing water. Uses the rod registered to Select, or registers the best rod you own. |
+| **Headbutt**    | Headbutts the tree in front of the player over and over. |
+| **Rock Smash**  | Save facing a breakable rock on a map with Rock Smash encounters (Cianwood City, Route 40, Dark Cave, Slowpoke Well B1F). Smashes it, then soft resets to get the rock back. |
+| **Manual**      | You play, the bot watches and logs encounters. |
 
-The intent of this bot is not to _cheat_ for shinies or complete the game as fast as possible, but instead to transform generation 3 Pokémon games into somewhat of an idle game, stacking up millions of encounters searching for that one encounter, or completing an absurd challenge.
+The Gen 3 modes (Static Soft Resets, Starters, Sweet Scent, Daycare, Safari, ...) don't work with Crystal and are
+not offered when a Gen 2 ROM is loaded. The bot does not fight trainer battles: move to the hunting spot yourself.
 
-The bot is frame perfect and can _technically_ cheat by reading data from any point in memory and manipulating RNG. By default, it will attempt to perform actions as if a human were playing to make gameplay as representative as possible, some examples:
-- Starter Pokémon are generated just _1 frame_ after confirming the starter selection, the bot will wait until the battle begins, and the starter Pokémon sprite is visible before soft resetting
-- It's possible to peek inside un-hatched eggs to view stats and shininess as soon as they're received from the daycare, the bot will wait until the eggs are fully hatched before checking and logging
-- Feebas tile locations _could_ be instantly located by reading memory, instead, the bot will attempt to locate the tiles by searching each tile individually
+The modes check that there is room in the party or the current PC box for a caught or received Pokémon, and stop
+with a message if there isn't.
 
-# 😎 Showcase
+# ✨ Gen 2 features
 
-|              Main interface              |              Load save state              |              Debug mode              |
-|:----------------------------------------:|:-----------------------------------------:|:------------------------------------:|
-| ![image](wiki/images/main_interface.png) | ![image](wiki/images/load_save_state.png) | ![image](wiki/images/debug_mode.png) |
+- **Shinies by DVs.** Gen 2 has no personality value: a Pokémon is shiny when its Defense, Speed and Special DVs
+  are 10 and its Attack DV is 2, 3, 6, 7, 10, 11, 14 or 15 (1 in 8192). The bot reads the DVs, logs every encounter
+  with its DVs to the profile's `stats.db`, and tracks the DV sum and how close each encounter was to shiny.
+- **Soft-reset RNG fix.** Crystal's RNG state is only two bytes, and after the title screen the game falls back
+  into step, so resetting with a fixed timing gave the same few hundred DV spreads over and over. The Soft Resets
+  and Rock Smash modes now wait a random 0 to 255 frames in the overworld, then wait until the RNG is in a state
+  that no earlier reset has used, so each reset gives different DVs.
+- **Time of day lock.** Set `gen2_time_of_day` in `profiles/clock.yml` to `morning`, `day` or `night` and the bot
+  moves Crystal's clock forward to 7:00, 14:00 or 22:00 and stops it there. Morning-only and night-only Pokémon can
+  then be hunted at any hour. `real` (the default) leaves the clock alone.
+- **PKHeX files.** Shinies and other Pokémon you choose in `profiles/logging.yml` (`save_pk2`) are saved as `.pk2`
+  files that PKHeX can import.
+- **Discord webhooks.** Shiny notifications show a DV table instead of nature and IVs. The stream overlay has not
+  been ported yet.
+- **HTTP API.** The party, opponent and event stream endpoints return Gen 2 data. Player, map and Pokédex data
+  return `null` until they are ported.
 
-| Shiny encounter GIFs            | 
-|---------------------------------|
-| ![image](wiki/images/shiny.gif) |
+# 📊 Live encounter dashboard
 
-|             Discord shiny notifications              |              Discord phase stats              |              Discord milestones              |
-|:----------------------------------------------------:|:---------------------------------------------:|:--------------------------------------------:|
-| ![image](wiki/images/discord_shiny_notification.png) | ![image](wiki/images/discord_phase_stats.png) | ![image](wiki/images/discord_milestones.png) |
+A web page that updates as encounters happen: encounters per hour (with a 24-hour chart), the current shiny phase
+and the chance a shiny would have shown up by now, totals per species, DV records and near misses, the last 25
+encounters with their DVs, and the shiny log. It only ever reads `stats.db`.
 
-| Automatically saves PKHeX .pk3 file | HTTP API                           |
-|-------------------------------------|------------------------------------|
-| ![image](wiki/images/pk3_files.png) | ![image](wiki/images/http_api.png) |
+- **In the bot:** enable the HTTP server (`enable: true` in `profiles/http.yml`) and open
+  `http://127.0.0.1:8888/dashboard` while the bot runs.
+- **Standalone:** `python dashboard.py <profile name>` starts a read-only server on `http://127.0.0.1:8889/`. It
+  works whether or not the bot is running. Add `--host 0.0.0.0` to open it from your phone or other devices on
+  your network, and `--port` / `--no-browser` as needed.
+
+For per-encounter charts and DV records, turn on `log_encounters` in `profiles/logging.yml`. See the
+[Encounter Dashboard](wiki/pages/Encounter%20Dashboard.md) wiki page for details.
+
+# 🍓 Running 24/7 on a Raspberry Pi
+
+The bot runs headless on a Raspberry Pi (64-bit Raspberry Pi OS or Debian, tested on a Pi 3 with about 1 GB of
+RAM). The scripts are in [`pi/`](pi/):
+
+1. Clone the repository on the Pi and copy your profile (with its save file) into `profiles/`.
+2. **Build mGBA and libmgba-py from source.** There is no prebuilt libmgba-py for ARM Linux, so run
+   `./pi/build-libmgba.sh` once as your normal user. It builds mGBA 0.10.2 without any GUI or optional libraries and
+   puts the bindings in `mgba/`. This needs no root and takes about 15 to 20 minutes on a Pi 3.
+3. **Install and start the services** with `./pi/update.sh`. It pulls the newest version, creates `.venv`, installs
+   the Python packages (and Tk), and installs two systemd services that start at boot:
+   - `pokebot.service`: the bot, headless, without audio or video. Edit the profile, bot mode and emulation speed
+     in [`pi/pokebot.service`](pi/pokebot.service) (by default `--bot-mode "Soft Resets" --emulation-speed 8`).
+   - `pokebot-dashboard.service`: the standalone dashboard on port **251**, reachable from your network at
+     `http://<pi address>:251/`.
+4. Run `./pi/update.sh` again whenever you want to update the bot or after changing a service file.
+
+The bot writes a save state when the service stops, so a restart picks up where it left off.
+
+**Disk space:** Crystal writes the save game on every soft reset, and the bot copies each save into the profile's
+`saves/` folder. To keep a long run from filling the SD card, only the **25 newest save backups** are kept. Save
+states in `states/`, including the ones made for shiny encounters, are **never deleted**.
+
+Without the Pi scripts you can still run the bot headless anywhere with
+`python pokebot.py <profile name> --headless --no-audio --no-video`.
+
+# ❓ Getting started on a desktop
+
+1. Install Python 3.11 or newer (3.14 recommended).
+2. Put a supported Crystal ROM in `roms/`.
+3. Run `python pokebot.py`. On the first start it installs the Python packages it needs and downloads libmgba-py
+   (Windows, macOS and x86-64 Linux), then asks you to create a profile.
+4. Load your save, pick a bot mode from the menu, and let it run.
+
+The [wiki](wiki/Readme.md) is inherited from the Gen 3 bot. Pages on installation, key mappings, profiles, Discord,
+the HTTP server and the statistics database still apply; pages about specific Gen 3 modes and games do not.
 
 # ❤ Attributions
+
+This project is a fork of [**PokéBot Gen3**](https://github.com/40Cakes/pokebot-gen3) by 40Cakes and its
+contributors. Nearly everything that isn't Crystal-specific is their work. Please support the original project and
+its [Discord](https://discord.com/invite/UtxR3cazUa) and [24/7 stream](https://www.youtube.com/@40_Cakes/streams),
+but don't take Gen 2 questions there.
 
 Core functionality:
 
 - [mGBA](https://github.com/mgba-emu/mgba)
 - [libmgba-py](https://github.com/hanzi/libmgba-py/)
 
+Decompiled symbol tables and game data:
+
+- [Pokémon Crystal disassembly](https://github.com/pret/pokecrystal)
+- [Pokémon Emerald](https://github.com/pret/pokeemerald), [Ruby and Sapphire](https://github.com/pret/pokeruby) and
+  [FireRed and LeafGreen](https://github.com/pret/pokefirered) decompilations (used by the upstream Gen 3 code)
+
 Other awesome PokéBot projects:
 
 - [PokéBot NDS](https://github.com/wyanido/pokebot-nds/)
-
-Decompiled symbol tables and other various data from the following projects:
-
-- [Pokémon Emerald decompilation](https://github.com/pret/pokeemerald) ([symbols](https://github.com/pret/pokeemerald/tree/symbols))
-- [Pokémon Ruby and Sapphire decompilation](https://github.com/pret/pokeruby) ([symbols](https://github.com/pret/pokeruby/tree/symbols))
-- [Pokémon FireRed and LeafGreen decompilation](https://github.com/pret/pokefirered) ([symbols](https://github.com/pret/pokefirered/tree/symbols))
-
-Test save states and bot profiles:
-
-- [Johnnie's PokéBot-Profiles](https://github.com/johnnieb333/Pokebot-Profiles)
