@@ -23,6 +23,12 @@ main() {
         exit 1
     fi
 
+    # The bot imports Tk even when it runs headless.
+    if ! python3 -c "import tkinter" 2>/dev/null; then
+        echo "Installing Tk for Python ..."
+        sudo apt-get install -y python3-tk
+    fi
+
     if [ ! -x "$dir/.venv/bin/python" ]; then
         echo "Creating Python environment ..."
         python3 -m venv "$dir/.venv"
