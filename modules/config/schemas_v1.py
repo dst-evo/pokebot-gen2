@@ -219,7 +219,7 @@ class Logging(BaseConfig):
 class LoggingSavePK2(BaseConfig):
     """Schema for the save_pk2 section in the Logging config.
 
-    On Gen 2 games this creates .pk2 files, on Gen 3 games .pk3 files.
+    On Gen 2 games this creates .pk2 files, on Gen 1 games .pk1 files, on Gen 3 games .pk3 files.
     """
 
     shiny: bool = True
