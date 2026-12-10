@@ -65,21 +65,21 @@ class CreateProfileScreen:
         container = ttk.Frame(self.frame, padding=(0, 40, 0, 0))
         container.grid(sticky="N", row=row)
 
-        birch_sprite = Image.open(get_sprites_path() / "other" / "Birch.png")
-        birch_sprite = ImageOps.scale(birch_sprite, 2 * get_integer_ui_scale(), resample=False)
-        flipped_birch_sprite = ImageOps.mirror(birch_sprite)
-        birch_image = ImageTk.PhotoImage(birch_sprite)
-        flipped_birch_image = ImageTk.PhotoImage(flipped_birch_sprite)
+        oak_sprite = Image.open(get_sprites_path() / "other" / "Oak.png")
+        oak_sprite = ImageOps.scale(oak_sprite, 2 * get_integer_ui_scale(), resample=False)
+        flipped_oak_sprite = ImageOps.mirror(oak_sprite)
+        oak_image = ImageTk.PhotoImage(oak_sprite)
+        flipped_oak_image = ImageTk.PhotoImage(flipped_oak_sprite)
 
-        icon = ttk.Label(container, image=flipped_birch_image, padding=(0, 0, 15, 0))
+        icon = ttk.Label(container, image=flipped_oak_image, padding=(0, 0, 15, 0))
         icon.grid(sticky="N", row=0, column=0)
-        icon.img1 = birch_image
-        icon.img2 = flipped_birch_image
+        icon.img1 = oak_image
+        icon.img2 = flipped_oak_image
         # Very important.
         icon.bind(
             "<Button-1>",
             lambda *_: icon.config(
-                image=(flipped_birch_image if icon.cget("image")[0] == str(birch_image) else birch_image)
+                image=(flipped_oak_image if icon.cget("image")[0] == str(oak_image) else oak_image)
             ),
         )
 
