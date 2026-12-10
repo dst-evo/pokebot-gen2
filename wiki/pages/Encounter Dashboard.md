@@ -124,7 +124,9 @@ Your firewall may ask whether to allow Python to accept connections the first ti
 ## Running on a Raspberry Pi
 
 [`pi/update.sh`](../../pi/update.sh) installs the standalone dashboard as a systemd service
-(`pi/pokebot-dashboard.service`) on **port 251**, next to the bot's own service. See
+(`pi/pokebot-dashboard.service`) on **127.0.0.1:251**, next to the bot's own service. It only listens on the Pi
+itself; from outside it is opened through the login portal (`https://pk2db.dst-evo.ch`), so nobody on the home
+network gets past the login. See
 [Running on a Raspberry Pi](Running%20on%20a%20Raspberry%20Pi.md).
 
 The standalone dashboard doesn't need libmgba, only Python 3.11+ and the bot's Python packages, so it also runs on
