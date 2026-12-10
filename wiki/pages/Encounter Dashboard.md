@@ -79,11 +79,7 @@ computer: SQLite's locking does not work reliably over network file systems. If 
 your PC, run the dashboard on the PC with `--host 0.0.0.0` instead, and open it from the Pi (or
 any other device) in a browser.
 
-Or copy the database over instead: [`pi/push_stats.py`](../../pi/push_stats.py), run on the PC,
-takes a consistent snapshot of the profile's `stats.db` with SQLite's backup API, copies it to
-the Pi over SSH and swaps it in there in one step.
-`python pi/push_stats.py <profile name> --target user@pi-address --every 30` keeps it up to
-date every 30 seconds. [`pi/update.sh`](../../pi/update.sh), run on the Pi, installs the
+[`pi/update.sh`](../../pi/update.sh), run on the Pi, installs the
 packages and a systemd service (`pi/pokebot-dashboard.service`, port 251).
 
 **The bot itself** needs libmgba-py, and its prebuilt releases (0.2.0) only cover Windows,
