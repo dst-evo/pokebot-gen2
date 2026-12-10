@@ -1,139 +1,122 @@
-🏠 [`pokebot-gen3` Wiki Home](../Readme.md)
+🏠 [Wiki Home](../Readme.md)
 
 # ❓ Getting Started
 
-## Supported Operating Systems
+## Supported operating systems
 
-<img src="../images/os_windows.png" alt="Windows" style="max-width: 80px"> <img src="../images/os_apple.png" alt="MacOS" style="max-width: 80px"> <img src="../images/os_ubuntu.png" alt="Ubuntu" style="max-width: 80px"> <img src="../images/os_debian.png" alt="Debian" style="max-width: 80px"> <img src="../images/os_pop.png" alt="PopOS" style="max-width: 80px"> <img src="../images/os_arch.png" alt="Arch Linux" style="max-width: 80px">
+<img src="../images/os_windows.png" alt="Windows" style="max-width: 80px"> <img src="../images/os_apple.png" alt="MacOS" style="max-width: 80px"> <img src="../images/os_ubuntu.png" alt="Ubuntu" style="max-width: 80px"> <img src="../images/os_debian.png" alt="Debian" style="max-width: 80px">
 
-- Windows
-- MacOS (see: [macOS Installation](/wiki/pages/MacOS%20Installation.md))
-- Linux, tested and confirmed working on the following distros:
-  - Ubuntu 24.04 and 26.04
-  - Debian 12 and 13
-  - Pop!\_OS 22.04 LTS
-  - Arch Linux
+- **Windows** (64-bit)
+- **macOS**, Apple Silicon or Intel (see [macOS Installation](MacOS%20Installation.md))
+- **Linux on x86-64.** The bot downloads the Ubuntu build of libmgba-py, which is tested on Ubuntu 23.04 to 26.04.
+  Other distributions ask for confirmation first.
+- **Raspberry Pi and other ARM Linux.** There is no prebuilt libmgba-py, so it has to be built once. See
+  [Running on a Raspberry Pi](Running%20on%20a%20Raspberry%20Pi.md).
 
 ## Requirements
 
-### Windows
+- **Python 3.11 to 3.14**, 64-bit. 3.14 is recommended.
+  - Windows: the [64-bit installer](https://www.python.org/downloads/windows/). Tick `Add Python to PATH`.
+  - macOS: the [universal2 installer](https://www.python.org/downloads/macos/) or `brew install python@3.14`, plus
+    mGBA 0.10 (`brew install mgba`, needs [Homebrew](https://brew.sh/)).
+  - Linux: your distribution's `python3`, plus Tk and the libraries libmgba-py needs:
 
-- [Python 3.14](https://www.python.org/downloads/windows/) **Windows installer 64-bit**
-  - Tick `Add Python to PATH` when installing Python
+    ```
+    sudo apt install python3-tk libmgba0.10t64 libportaudio2
+    ```
 
-### MacOS
+    On older releases the mGBA package is called `libmgba0.10`.
+- **A supported ROM.** Only known-good dumps are accepted:
 
-- [Python 3.14](https://www.python.org/downloads/macos/) **macOS 64-bit universal2 installer** or `brew install python@3.14`
-- mGBA 0.10.x `brew install mgba`
+  | Game | Generation | Notes |
+  |------|:----------:|-------|
+  | Pokémon Crystal 1.0 and 1.1 (US/EU), Crystal (Australia) | 2 | All modes |
+  | Pokémon Yellow (US/EU) | 1 | Spin, Soft Resets, Fishing |
+  | Pokémon Red and Blue (US/EU) | 1 | Spin, Soft Resets, Fishing |
+  | Pokémon Gold and Silver | 2 | Recognised, but not supported yet |
 
-Note: `brew` requires [Homebrew](https://brew.sh/) to be installed.
+  If you don't have a dump, you can build a byte-identical ROM from the pret disassemblies:
+  [Crystal](../../docs/building-crystal-rom.md), [Yellow, Red and Blue](../../docs/building-gen1-roms.md).
 
-### Linux
+## Download the bot
 
-- [Python 3.14](https://www.python.org/downloads/source/) or `sudo apt install python3.14`
-- Install the following packages with `apt` or appropriate package manager: `sudo apt install python3-distutils python3-tk libmgba0.10 portaudio19-dev`
-- If `libmgba0.10` is not available on your distro, you can manually install the [mGBA 0.10.x .deb package](https://mgba.io/downloads.html) which includes `libmgba0.10`
+This fork has no release downloads. Clone it with git, so you can update with `git pull`:
 
-## Download the Bot
+```
+git clone https://github.com/dst-evo/pokebot-gen2.git
+```
 
-### Stable Releases
+[GitHub Desktop](https://desktop.github.com/) works too: **Clone a repository from the Internet...**, then
+**Fetch origin** and **Pull origin** to update.
 
-Visit the [releases](https://github.com/40Cakes/pokebot-gen3/releases) page for the latest stable releases, download the **pokebot-DATE.zip** file.
+> ⚠️ Run the bot from a git checkout. In a folder without `.git`, the built-in updater looks for releases of the
+> upstream Gen 3 bot and offers to install them over this one. Answer `N` if it asks.
 
-The bot has an auto-updater that will check for new stable releases, once a day.
-
-### Dev Releases
-
-<details>
-<summary>Expand</summary>
-
-To download the latest dev releases, go to the top of the repo page > click the green **Code** button > **Download ZIP**.
-
-Alternatively, if you'd like to be able to easily pull the latest dev releases, use git:
-
-- Install [GitHub Desktop](https://desktop.github.com/) (you don't need an account)
-- Click **Clone a repository from the Internet...**
-- Use repository URL `https://github.com/40Cakes/pokebot-gen3.git` and choose a save location on your PC
-- Click **Clone**
-- Any time there's a new update, you can pull the latest changes by clicking **Fetch origin**, then **Pull origin**
-
-</details>
+Back up your `profiles/` folder before you update.
 
 ### Optional
 
-- [Windows Terminal](https://github.com/microsoft/terminal/releases) - recommended for full 🌈<span style="color:#FF0000">c</span><span style="color:#FF7F00">o</span><span style="color:#FFFF00">l</span><span style="color:#00FF00">o</span><span style="color:#00FFFF">u</span><span style="color:#CF9FFF">r</span>🌈 and ✨emoji support✨ in the console output
-- [Notepad++](https://notepad-plus-plus.org/) - recommended for syntax highlighting while editing `.yml` config files
+- [Windows Terminal](https://github.com/microsoft/terminal/releases), for colours and emoji in the console.
+- [Notepad++](https://notepad-plus-plus.org/) or any editor with YAML highlighting, for the `.yml` config files.
+- A virtual environment (`python -m venv .venv`). Inside one, the bot installs its packages without asking.
 
-### Use a `venv` (optional)
+## Run the bot
 
-<details>
-<summary>Expand</summary>
-If you're using Python for any other projects, it is **highly recommended** to use a virtual environment (`venv`) to isolate these packages from your base environment.
+1. Put your `.gbc` or `.gb` ROM in the `roms/` folder.
+2. Run `python pokebot.py`.
+   - On first start it checks and installs the Python packages it needs, and downloads libmgba-py into `mgba/`.
+   - Then it asks you to create a profile: give it a name and pick the game.
+3. Load your save (see below), stand where you want to hunt, and pick a [bot mode](Bot%20Modes.md).
 
-Once Python is installed, set up a `venv`, open a shell in the bot directory and enter the following command:
+The default keys are on the [key mappings](Configuration%20-%20Key%20Mappings.md) page.
 
-`python -m venv .`
+**Things to know before you start**
 
-A `venv` may be “activated” using a script in its binary directory (`bin` on POSIX; `Scripts` on Windows). This will prepend that directory to your PATH, so that running python will invoke the environment’s Python interpreter and you can run installed scripts without having to use their full path. The invocation of the activation script is platform-specific (`<venv>` must be replaced by the path to the directory containing the virtual environment):
+- The bot runs from every wild Pokémon that isn't shiny, and keeps choosing RUN until it gets away. Each failed
+  escape gives the wild Pokémon a free attack, so lead with a Pokémon that is faster than anything on the route.
+- The bot doesn't fight trainer battles. If one starts, it switches to Manual mode. Walk to your hunting spot
+  yourself.
+- When it finds a shiny, it switches to Manual mode and leaves the catching to you. It can't throw Poké Balls yet.
+- Keep room in your party or the current PC box. Every mode checks this and stops if both are full.
 
-| Platform | Shell                                         | Command to activate virtual environment                                                                                                       |
-| -------- | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| POSIX    | bash/zsh<br/>fish<br/>csh/tcsh<br/>PowerShell | `$ source <venv>/bin/activate`<br/>`$ source <venv>/bin/activate.fish`<br/>`$ source <venv>/bin/activate.csh`<br/>`$ <venv>/bin/Activate.ps1` |
-| Windows  | cmd.exe<br/>PowerShell                        | `C:\> <venv>\Scripts\activate.bat`<br/>`PS C:\> <venv>\Scripts\Activate.ps1`                                                                  |
+## Import a save
 
-Once activated, run the bot (your shell should show `(venv)` if activated correctly):
+- In mGBA, load your game and make a save state: **File** > **Save State File...** > **Save**.
+- Run `python pokebot.py`, type a profile name and click **Load Existing Save**.
+- Pick the save state file. The bot finds the matching ROM in `roms/` by its checksum, creates the profile in
+  `profiles/<name>/` and starts it.
 
-`(venv)$ python ./pokebot.py` (POSIX)
+Only mGBA save states can be imported this way. Raw `.sav` files are only recognised for the Gen 3 games, so
+for a Game Boy `.sav`, load it in mGBA first and make a save state from it.
 
-`(venv) PS C:\> python ./pokebot.py` (Windows)
-
-</details>
-
-## Run the Bot
-
-- Place some **official** Pokémon .gba ROMs into the `./roms/` folder
-- Double click `pokebot.py` or run `python pokebot.py` in a terminal and follow the on-screen steps to create and/or select a profile
-
-The bot ships with the default mGBA input mapping, see [here](pages/Configuration%20-%20Key%20Mappings.md) for the default mapping, or customise them to your preference.
-
-You **must** ensure you are able to escape battle **100% of the time**, otherwise the bot will get stuck.
-If you have a save from mGBA that you'd like to import and use with the bot, then you will need to import the save state.
-
-This bot is still in development, as such, functionality is subject to change - always make sure you back up your `./profiles/` folder before updating your bot!
-
-## Import a Save
-
-- In mGBA (standalone), run a game and load into the save file
-- **File** > **Save State File...** > **Save**
-- Double click `pokebot.py` or run `python pokebot.py` in a terminal > type a profile **name** > click **Load Existing Save**
-- Open the save state file you just saved
-- A new bot profile will be created in the `./profiles/` folder, and launched
-
-## Debugging (advanced)
-
-<details>
-<summary>Expand</summary>
-
-The bot supports auto-starting a profile and can also be launched into a "debug" mode which will open an extra pane next to the emulator to aid bot development.
-
-The debug tabs includes information such as currently running game tasks and callbacks, emulator inputs, as well as information about recent battles, player status, current map, daycare and event flags.
+## Command-line options
 
 ```
-positional arguments:
-  profile               Profile to initialize. Otherwise, the profile selection menu will appear.
+python pokebot.py [profile] [options]
 
-options:
-  -h, --help            show this help message and exit
-  -m {MODE_NAME}, --bot-mode {MODE_NAME}
-                        Initial bot mode (default: Manual)
-  -s {0,1,2,3,4,8,16,32}, --emulation-speed {0,1,2,3,4,8,16,32}
-                        Initial emulation speed (0 for unthrottled; default: 1)
-  -nv, --no-video       Turn off video output by default
-  -na, --no-audio       Turn off audio output by default
-  -t, --always-on-top   Keep the bot window always on top of other windows
-  -d, --debug           Enable extra debug options and a debug menu
+  profile                   Start this profile directly, without the profile selection screen
+  -m, --bot-mode MODE       Mode to start in, e.g. "Soft Resets" (default: Manual)
+  -s, --emulation-speed N   0 (unthrottled), 1, 2, 3, 4, 8, 16 or 32 (default: 1)
+  -hl, --headless           No window, console only
+  -nv, --no-video           Start with video output off
+  -na, --no-audio           Start with audio off
+  -nt, --no-theme           Turn off the GUI theme
+  -gl, --use-opengl         Render the video with OpenGL
+  -t, --always-on-top       Keep the window on top of other windows
+  -d, --debug               Add the debug menu and debug tabs
 ```
 
-Use environment variable `POKEBOT_UNTHEMED=1` with debug mode as `ttkthemes` causes major lag with complex UIs.
+For example, a headless hunt at 8× speed:
 
-</details>
+```
+python pokebot.py crystal --headless --no-audio --no-video --bot-mode "Soft Resets" --emulation-speed 8
+```
+
+## Debug mode
+
+`--debug` adds a **Debug** menu and a set of tabs next to the game screen. Both come from the Gen 3 bot and read
+Gen 3 memory structures (tasks, save blocks, event flags), so most of them show nothing useful in the Game Boy games
+and their editors should not be used there. The **Emulator** tab (inputs and emulator state) doesn't depend on
+the game.
+
+Set the environment variable `POKEBOT_UNTHEMED=1` (or pass `--no-theme`) if the GUI theme makes debug mode slow.

@@ -1,36 +1,36 @@
-🏠 [`pokebot-gen3` Wiki Home](../Readme.md)
+🏠 [Wiki Home](../Readme.md)
 
-# 🎥 OBS and HTTP Server Config
+# 📺 OBS Config
 
 [`profiles/obs.yml`](../../modules/config/templates/obs.yml)
 
-This configuration can be used to drive stream overlays and web UIs.
+The bot can tell OBS to take a screenshot or save the replay buffer when it finds a shiny, through OBS's
+[WebSocket server](https://github.com/obsproject/obs-websocket). The OBS connection only starts when `screenshot` or
+`replay_buffer` is on.
 
-## OBS
-### OBS WebSocket Server Settings
-The `obs_websocket` config will allow the bot to send commands to OBS via WebSockets,
-see [here](https://github.com/obsproject/obs-websocket) for more information on OBS WebSockets.
+Turn on the WebSocket server in **OBS** > **Tools** > **WebSocket Server Settings** > **Enable WebSocket Server**.
 
-Enable WebSockets in **OBS** > **Tools** > **Websocket Server Settings** > **Enable WebSocket Server**
+## OBS WebSocket server settings
+`obs_websocket`:
 
-`host` - hostname/IP address OBS WebSockets is listening on
+`host` - hostname or IP address OBS listens on
 
-`port` - TCP port OBS WebSockets is listening on
+`port` - TCP port OBS listens on
 
-`password` - password to authenticate to WebSocket server (**required**)
+`password` - password for the WebSocket server (**required**)
 
-### OBS WebSocket Parameters
-`shiny_delay` - delay catching a shiny encounter by `n` frames, useful to give you viewers some time to react before saving a replay
+## What the bot does in OBS
+`screenshot` - take an OBS screenshot when a shiny or a custom filter match appears. Screenshots go into the
+profile's `screenshots/obs/` folder.
 
-`discord_delay` - delay Discord webhooks by `n` seconds, prevent spoilers if there is a stream delay
+`discord_webhook_url` - post the screenshot of a shiny to this Discord webhook.
 
-`screenshot` - take OBS screenshot of shiny encounter
-- Screenshot is taken after `shiny_delay` to allow stream overlays to update
+`discord_delay` - wait this many seconds before posting that screenshot, to avoid spoilers on a delayed stream.
 
-`replay_buffer` - save OBS replay buffer after `replay_buffer_delay`
+`replay_buffer` - save the OBS replay buffer when a shiny appears.
 
-`replay_buffer_delay` - delay saving OBS replay buffer by `n` seconds
-- Runs in a separate thread and will not pause main bot thread
-- If the replay buffer is long enough, it will also capture some encounters after the shiny encounter
+`replay_buffer_delay` - wait this many seconds before saving the replay buffer, so it also catches what happens
+after the shiny. This runs in its own thread and doesn't pause the bot.
 
-`discord_webhook_url` - Discord webhook URL to post OBS `screenshot`, after a shiny encounter
+`shiny_delay` - in the Gen 3 bot, pauses the bot for this many seconds after a shiny so viewers can react. It has no
+effect in the Game Boy games, where the bot stops in Manual mode at every shiny anyway.

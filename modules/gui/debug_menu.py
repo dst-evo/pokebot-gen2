@@ -314,6 +314,6 @@ class DebugMenu(Menu):
         self.add_command(
             label="Help",
             command=lambda: webbrowser.open_new_tab(
-                "https://github.com/40Cakes/pokebot-gen3/blob/main/wiki/pages/Data%20Manipulation%20-%20Save%20Modification.md"
+                "https://github.com/dst-evo/pokebot-gen2/blob/main/wiki/pages/Getting%20Started.md#debug-mode"
             ),
         )
