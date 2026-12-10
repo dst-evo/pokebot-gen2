@@ -1,68 +1,56 @@
-🏠 [`pokebot-gen3` Wiki Home](../Readme.md)
+🏠 [Wiki Home](../Readme.md)
 
 # 📄 Console, Logging and Image Config
 
 [`profiles/logging.yml`](../../modules/config/templates/logging.yml)
 
-This file allows you to enable or disable features of the bot that may generate data or images, such as .csv data logging, .pk3 dumping or shiny GIFs.
+This file decides what the bot logs and which files it writes.
 
 ## Logging
 
-### Options
-`log_encounters` - (Can be `true` or `false`.)   
-Log _all_ encounters (and not just shiny ones) to the stats database.  
-This doesn't impact performance much, but it means that the database file (`profiles/<profile name>/stats.db`) will grow much quicker.   
-It adds about 200 byte for each encounter. So for each 1 million encounters, the database would have a size of about 190 MB.
+`log_encounters` - (`true` or `false`, default `false`)
+Log _every_ encounter to the stats database, not only shinies and custom filter matches. The
+[dashboard](Encounter%20Dashboard.md)'s per-encounter charts, DV records and recent encounters need this. It
+doesn't slow the bot down much, but `stats.db` grows by about 200 bytes per encounter, so about 190 MB per million
+encounters.
 
-`desktop_notifications` - (Can be `true` or `false`.)   
-Show a desktop notification if a shiny, roamer, or Pokémon matching your  Custom Catch Filters is encountered, or the bot is switched to manual mode.
+`shared_stats_database` - (a profile name, or `""`)
+Write this profile's statistics into another profile's `stats.db` instead of its own. For example, set it to the
+name of your Crystal profile in your Yellow profile's `logging.yml` to see both games in one place (dashboard,
+totals, Pokédex progress). Each encounter records which game it is from, and each game keeps its own shiny phase.
+Leave it empty to use the profile's own database.
 
-`log_encounters_to_console` - (Can be `true` or `false`.)   
-Display information about wild encounters (and gift Pokémon) as well as your current phase statistics to the console.
+`desktop_notifications` - (`true` or `false`)
+Show a desktop notification when a shiny or a Pokémon matching your custom catch filters appears, or when the bot
+switches to Manual mode.
 
-## Save raw Pokémon data (.pk2 / .pk3)
-The bot can dump individual Pokémon files to be managed/transferred in the [PKHeX save editor](https://github.com/kwsch/PKHeX): .pk2 files for Pokémon Crystal, .pk3 files for the Gen 3 games.
+`log_encounters_to_console` - (`true` or `false`)
+Print each wild encounter (and gift Pokémon) with its DVs, and the current phase stats, to the console.
 
-The Pokémon are dumped to the `./profile/<profile_name>/pokemon/` folder, in the following format:
+`create_save_state_for_shiny` - (`true` or `false`, default `true`)
+Make a save state in the profile's `states/` folder when a shiny or custom filter match appears. This setting isn't
+in the template; add it to `logging.yml` to turn it off.
 
-- Crystal: `155 ★ - Cyndaquil [54] - EAAA.pk2` (`<dex_num> <shiny ★> - <mon_name> [<DV sum>] - <DVs>.pk2`)
-- Gen 3: `273 ★ - SEEDOT - Modest [180] - C88CF14B19C6.pk3` (`<nat_dex_num> <shiny ★> - <mon_name> - <nature> [<IV sum>] - <pid>.pk3`)
+## Save Pokémon files (.pk2)
 
-A .pk2 file holds the 48-byte party data plus the Original Trainer name (the player) and the nickname, in the 73-byte single-Pokémon format that PKHeX reads.
+The bot can write single Pokémon as `.pk2` files, which the [PKHeX save editor](https://github.com/kwsch/PKHeX)
+opens and can import into a Crystal save.
 
-### Options
-`save_pk2`: (each option can be either `true` or `false`. Older config files call this section `save_pk3`, which still works.)
-- `shiny` - Create .pk2/.pk3 files for Shiny encounters
-- `custom` - Create .pk2/.pk3 files for Pokémon that match your custom catch filters.
-- `roamer` - Create .pk2/.pk3 files for the Roaming Pokémon (Latias/Latios on R/S/E, Entei/Raikou/Suicine on FR/LG) the first time it is encountered.
+The files go into `profiles/<profile name>/pokemon/` and are named
+`<dex number> <★ if shiny> - <name> [<DV sum>] - <DV bytes>.pk2`, for example
+`155 ★ - Cyndaquil [54] - EAAA.pk2`.
 
-Feel free to share any rare/interesting .pk3 files in [#pkhexchange💱](https://discord.com/channels/1057088810950860850/1123523909745135616)!
+A `.pk2` file holds the 48-byte party data plus the original trainer's name (the player) and the nickname, in the
+73-byte single-Pokémon format that PKHeX reads. Pokémon from Yellow, Red and Blue are written as the Gen 2 Pokémon
+they become when traded through the Time Capsule.
 
-## Shiny GIFs
-Capture and save a GIF of shiny encounters, example GIF below. If shiny [Discord webhooks](Configuration%20-%20Discord%20Integration.md) are enabled, the GIF will also be added to the webhook!
+`save_pk2` - each option is `true` or `false`. Older config files call this section `save_pk3`, which still works.
+- `shiny` - write shinies, including ones on the catch block list.
+- `custom` - write Pokémon that match your custom catch filters.
+- `roamer` - has no effect yet: the bot doesn't recognise Raikou and Entei as roamers.
 
-Shiny GIFs are saved to the `./profile/<profile_name>/screenshots/gif/` folder.
+## Shiny GIFs and TCG cards
 
-`shiny_gifs` - (Can be `true` or `false`.)
-
-![image](../images/shiny.gif)
-
-## TCG Cards
-Creates fun (fake) TCG cards for all shiny encounters and shiny evolutions, example card below.
-
-TCG cards are saved to the `./profile/<profile_name>/screenshots/cards/` folder.
-
-- The card theme is based on the encounter's primary type
-- Shinies are denoted by the shiny stars (top right)
-- Origin game is denoted by the coloured shape (top right):
-  - Blue square: Sapphire
-  - Red square: Ruby
-  - Green square: Emerald
-  - Orange circle: FireRed
-  - Green circle: LeafGreen
-- National dex number (`004 / 386`) is bottom right of portrait
-- The cyan exp bar is based on the encounter's % of max IV sum (186)
-
-`tcg_cards` - (Can be `true` or `false`.)
-
-![image](../images/tcg_example.png)
+`shiny_gifs` and `tcg_cards` come from the Gen 3 bot, which records a GIF of the battle intro and draws a trading
+card for each shiny. Neither is made in the Game Boy games yet: the events they hook into aren't sent there, and the
+card layout is built from Gen 3 Pokémon data. Leaving them on does no harm.

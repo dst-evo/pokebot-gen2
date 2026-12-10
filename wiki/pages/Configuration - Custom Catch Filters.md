@@ -1,37 +1,74 @@
-🏠 [`pokebot-gen3` Wiki Home](../Readme.md)
+🏠 [Wiki Home](../Readme.md)
 
 # 🥅 Custom Catch Filters Config
 
 [`profiles/customcatchfilters.py`](../../modules/config/templates/customcatchfilters.py)
 
-All Pokémon encounters are checked by custom catch filters, use this file if you are after Pokémon that match very specific criteria, some examples are provided.
+Every encounter goes through the custom catch filters. Use them to stop for Pokémon that aren't shiny but that you
+still want, such as perfect DVs or a particular Hidden Power.
 
-Most examples are disabled (commented out with a `#` at start of line) to prevent wasting Poké Balls, however exceptionally rare filters are enabled by default such as `Pokémon with perfect IVs`, `Pokémon with all 0 IVs`, `Pokémon with 6 identical IVs of any value`.
+When a filter matches, the bot treats the Pokémon like a shiny: it makes a save state, writes a `.pk2` file if
+`save_pk2.custom` is on, sends the `custom_filter_pokemon_encounter` [Discord message](Configuration%20-%20Discord.md)
+and switches to Manual mode, so you can catch it. Matches don't end the shiny phase.
 
-These filters are checked _after_ the catch block list, so if Wurmple is on your [catch block list](Configuration%20-%20Catch%20Block%20List.md), the Wurmple evolution example below will still be checked.
+- ✅ `return "any message"` tells the bot to stop for this Pokémon. The message shows in the console and on Discord.
+- `return False` (or reaching the end) lets the bot carry on.
+- Species in the `exceptions` list at the top of the file (starters, legendaries, gifts) are not checked.
 
-- ✅ `return "any message"` (string) - will command the bot to catch the current encounter, the string returned will be added to the Discord webhook if `custom_filter_pokemon_encounter` is enabled in [Discord config](Configuration%20-%20Discord%20Integration.md)
-- 💾 `save_pk3(pokemon)` will [dump a .pk3 file](Console,%20Logging%20and%20Image%20Config.md)
+> **Restart the bot after editing this file.** `Ctrl+C` only reloads `.yml` files.
 
-If you are not familiar with Python, it is highly recommended to use an IDE such as [PyCharm](https://www.jetbrains.com/products/compare/?product=pycharm&product=pycharm-ce) (Community Edition) to edit this file as any syntax errors will be highlighted, and the `pokemon` object will auto-complete and show available parameters for you to filter on.
+## The default filters
 
-If you are familiar with Python, a comprehensive list of `pokemon` properties can be found [here](../../modules/pokemon.py).
+The file comes from the Gen 3 bot, and three of its filters are on by default. In Gen 1 and Gen 2 they work like
+this:
 
-The following example will catch any shiny Wurmple that will evolve into Silcoon/Beautifly, and ignore any that would evolve into Cascoon/Dustox:
+| Filter | In Gen 1/2 |
+|--------|------------|
+| `pokemon.ivs.sum() == (6 * 31)` (perfect IVs) | Never matches. DVs only go up to 15. |
+| `pokemon.ivs.sum() == 0` (all 0 IVs) | Matches all DVs 0, 1 in 65,536. |
+| 6 identical IVs | Matches all DVs 15, and all DVs 0 (the HP DV is only the same as the others in those two cases). |
+
+Comment out a filter with a `#` at the start of each of its lines if you don't want it.
+
+## Writing filters for Gen 1 and Gen 2
+
+`pokemon` is the encounter. These properties are useful in the Game Boy games:
+
+| Property | Value |
+|----------|-------|
+| `pokemon.species.name` | English species name, e.g. `"Dratini"` |
+| `pokemon.species_name_for_stats` | Same, with the letter for Unown, e.g. `"Unown (F)"` |
+| `pokemon.level` | Level |
+| `pokemon.is_shiny` | Shiny DVs (in Gen 1: shiny once moved to Crystal) |
+| `pokemon.dvs.attack`, `.defense`, `.speed`, `.special`, `.hp` | DVs, 0 to 15 |
+| `pokemon.dvs.sum` | All five DVs added up, 0 to 75 |
+| `pokemon.dvs.shiny_distance` | How many of the four DVs would have to change to make it shiny, 0 to 4 |
+| `pokemon.dvs.hidden_power_type` | Hidden Power type, e.g. `"Ice"` |
+| `pokemon.dvs.hidden_power_damage` | Hidden Power base power, 31 to 70 |
+| `pokemon.gender` | `"male"`, `"female"` or `None` |
+| `pokemon.unown_letter` | Unown's letter, or `None` |
+| `pokemon.held_item` | Held item (`.name`), or `None` |
+| `pokemon.move_names` | List of move names |
+
+`pokemon.ivs` still works for filters written for Gen 3. It shows the DVs, with Special as both `special_attack` and
+`special_defence`.
+
+Examples to put between the `### Edit below this line ###` and `### Edit above this line ###` markers:
 
 ```py
-# Shiny Wurmple that will evolve into Silcoon
-if pokemon.is_shiny and pokemon.species.name == "Wurmple":
-    if pokemon.wurmple_evolution == "silcoon":
-        return "Shiny Wurmple evolving into Silcoon/Beautifly"
+# Perfect DVs (all 15)
+if pokemon.dvs.sum == 75:
+    return "Perfect DVs"
+
+# One DV away from shiny
+if pokemon.dvs.shiny_distance == 1:
+    return "One DV away from shiny"
+
+# Dratini with Hidden Power Ice at 70 base power
+if pokemon.species.name == "Dratini" and pokemon.dvs.hidden_power_type == "Ice" and pokemon.dvs.hidden_power_damage == 70:
+    return "Dratini with HP Ice 70"
 ```
 
-The following example will catch any Pokémon with all perfect IVs:
-
-```py
-# Pokémon with perfect IVs
-if pokemon.ivs.sum() == (6 * 31):
-    return "Pokémon with perfect IVs"
-```
-
-- **Note**: for technical reasons, you **must** restart the bot after editing this file for changes to take effect! Reloading config with `Ctrl + C` will not work for `py` files.
+If you know Python, the full list of properties is in [`modules/pokemon_gen2.py`](../../modules/pokemon_gen2.py).
+An editor such as [PyCharm](https://www.jetbrains.com/pycharm/) or VS Code highlights syntax errors, which
+would otherwise only show when the bot starts.

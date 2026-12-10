@@ -70,12 +70,12 @@ class EmulatorControls:
         self.help_menu = Menu(self.window, tearoff=0)
         self.help_menu.add_command(
             label=f"{pokebot_name} Wiki",
-            command=lambda: webbrowser.open_new_tab("https://github.com/40Cakes/pokebot-gen3/tree/main/wiki"),
+            command=lambda: webbrowser.open_new_tab("https://github.com/dst-evo/pokebot-gen2/tree/main/wiki"),
         )
         self.help_menu.add_command(
-            label="Discord #pokebot-gen3-support",
+            label="Report an Issue",
             command=lambda: webbrowser.open_new_tab(
-                "https://discord.com/channels/1057088810950860850/1139190426834833528"
+                "https://github.com/dst-evo/pokebot-gen2/blob/main/wiki/pages/Report%20an%20Issue.md"
             ),
         )
 

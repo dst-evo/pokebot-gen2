@@ -1,34 +1,37 @@
-🏠 [`pokebot-gen3` Wiki Home](../Readme.md)
+🏠 [Wiki Home](../Readme.md)
 
 # 🎮 Default Key Mappings
 
-The emulator can be controlled using the following keys. Key bindings
-can be customised by editing [`profiles/keys.yml`](../../modules/config/templates/keys.yml).
+The emulator is controlled with these keys. Change them in
+[`profiles/keys.yml`](../../modules/config/templates/keys.yml).
 
-## Controlling the emulated GBA
+## Controlling the Game Boy
 
-- **Arrow Keys** on the keyboard map to the arrow keys on the GBA
+The section in `keys.yml` is still called `gba`, because the bot comes from the Game Boy Advance version.
+
+- **Arrow keys** = D-pad
 - **X** = A button
 - **Z** = B button
-- **A** = L (shoulder) button
-- **R** = R (shoulder) button
 - **Enter/Return** = Start
 - **Backspace** = Select
 
+The Game Boy has no L and R buttons, so the `L` (**A**) and `R` (**S**) keys do nothing in these games.
 
 ## Controlling the emulator
 
-- The **plus key** and **minus key** can be used to increase/decrease the zoom level.
-- **V** toggles the emulator's video output on and off.
-- **B** toggles the emulator's audio on and off.
-- The **number key 0** sets the emulation speed to unthrottled (i.e. it will go as fast as your CPU allows.)
-- The **number keys 1-7** select different speed settings (1×, 2×, 3×, 4×, 8×, 16×, 32× respectively.)
-- **Ctrl+R** will reset the emulator, acting as if you switched the GBA off and on again.
-- **Ctrl+L** will open a window where you can select a previous save state to load.
-- **F12** will create a screenshot of the emulator video in your proifle's `screenshots/` directory.
-
+- **Plus** and **minus** zoom in and out.
+- **V** turns the video output on and off. Off is faster.
+- **B** turns the sound on and off.
+- **0** runs the emulator unthrottled, as fast as your CPU allows.
+- **1** to **7** set the speed to 1×, 2×, 3×, 4×, 8×, 16× or 32×.
+- **Ctrl+R** resets the game, like switching the Game Boy off and on.
+- **Ctrl+S** makes a save state in the profile's `states/` folder.
+- **Ctrl+L** opens a window to load an earlier save state.
+- **F12** saves a screenshot into the profile's `screenshots/` folder.
+- **Ctrl+Q** closes the bot.
 
 ## Controlling the bot
 
-- **Tab** toggles between manual mode and the last selected bot mode.
-- **Ctrl+C** will reload your configuration files.
+- **Tab** switches between Manual mode and the last mode you used.
+- **Ctrl+C** reloads the config files.
+- **Ctrl+P** turns on stepping mode, where you advance one frame at a time. It is meant for bot development.

@@ -1,4 +1,4 @@
-🏠 [`pokebot-gen3` Wiki Home](../Readme.md)
+🏠 [Wiki Home](../Readme.md)
 
 # 📊 Encounter Dashboard
 
@@ -123,53 +123,12 @@ Your firewall may ask whether to allow Python to accept connections the first ti
 
 ## Running on a Raspberry Pi
 
-**The standalone dashboard** runs on a Raspberry Pi (64-bit Raspberry Pi OS) without changes.
-It does not need libmgba, only Python 3.11+ and these packages:
+[`pi/update.sh`](../../pi/update.sh) installs the standalone dashboard as a systemd service
+(`pi/pokebot-dashboard.service`) on **port 251**, next to the bot's own service. See
+[Running on a Raspberry Pi](Running%20on%20a%20Raspberry%20Pi.md).
 
-```
-python3 -m venv .venv
-.venv/bin/pip install "aiohttp~=3.13" "confz~=2.1" "numpy>=2.4,<2.6" "ruamel.yaml~=0.19.1" "rich~=15.0" "PyYAML~=6.0" "Pillow~=12.0" "cffi~=2.0"
-.venv/bin/python dashboard.py <profile name> --host 0.0.0.0
-```
-
-It needs the profile's `stats.db` on the Pi, so this fits when the bot also runs on the Pi.
-Do not point it at a `stats.db` on a network share while the bot writes to it from another
-computer: SQLite's locking does not work reliably over network file systems. If the bot runs on
-your PC, run the dashboard on the PC with `--host 0.0.0.0` instead, and open it from the Pi (or
-any other device) in a browser.
-
-[`pi/update.sh`](../../pi/update.sh), run on the Pi, installs the
-packages and a systemd service (`pi/pokebot-dashboard.service`, port 251).
-
-**The bot itself** needs libmgba-py, and its prebuilt releases (0.2.0) only cover Windows,
-macOS and x86-64 Ubuntu, not ARM Linux. `requirements.py` downloads the Ubuntu build on any
-Linux, which will not load on a Pi. To run the bot on a Pi you would have to build
-[libmgba-py](https://github.com/hanzi/libmgba-py) from source on the Pi and put the result in
-the `mgba/` directory. Then run the bot without a GUI:
-
-```
-python pokebot.py <profile name> --headless
-```
-
-To start the dashboard when the Pi boots, a systemd service like this one works
-(change the user and paths):
-
-```ini
-# /etc/systemd/system/pokebot-dashboard.service
-[Unit]
-Description=Pokebot encounter dashboard
-After=network-online.target
-
-[Service]
-User=pi
-WorkingDirectory=/home/pi/pokebot-gen2
-ExecStart=/home/pi/pokebot-gen2/.venv/bin/python dashboard.py <profile name> --host 0.0.0.0 --no-browser
-Restart=on-failure
-
-[Install]
-WantedBy=multi-user.target
-```
-
-```
-sudo systemctl enable --now pokebot-dashboard
-```
+The standalone dashboard doesn't need libmgba, only Python 3.11+ and the bot's Python packages, so it also runs on
+a Pi (or any other computer) that doesn't run the bot. It needs the profile's `stats.db` on the same machine, though.
+Don't point it at a `stats.db` on a network share while the bot writes to it from another computer: SQLite's
+locking doesn't work reliably over network file systems. If the bot runs on your PC, run the dashboard on the PC with
+`--host 0.0.0.0` and open it from the other device in a browser.

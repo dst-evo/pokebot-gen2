@@ -1,25 +1,29 @@
-🏠 [`pokebot-gen3` Wiki Home](../Readme.md)
+🏠 [Wiki Home](../Readme.md)
 
 # ❌ Catch Block List Config
 
 [`profiles/catch_block.yml`](../../modules/config/templates/catch_block.yml)
 
-The catch block list is a list of shinies to skip, useful if you don't want to fill up your PC with very common shiny encounters.
+The catch block list names shinies you don't want. When one appears, the bot logs it, runs away and keeps
+hunting, instead of stopping for you to catch it.
 
 ### Notes
 
-- Phase stats will still be reset after encountering a shiny on the block list.
-- The block list is automatically reloaded by the bot during a shiny encounter, so you can modify this file while the bot is running!
-- To add Nidoran Male/Female, use `Nidoran♀` or `Nidoran♂` respectively
-- Unown forms can be added by inserting the character in parenthesis e.g. `Unown (F)` or `Unown (?)`, but you can also just use `Unown` to block all of them
+- The shiny phase still ends with a blocked shiny, and it is still counted as a shiny in the stats.
+- If `save_pk2.shiny` is on in [`logging.yml`](Console,%20Logging%20and%20Image%20Config.md), a `.pk2` file is
+  still written.
+- The `blocked_shiny_encounter` [Discord message](Configuration%20-%20Discord.md) can tell you about it.
+- The bot reads the list again at every shiny, so you can edit the file while the bot runs.
+- Use the English species names, for example `Pidgey`, `Nidoran♀` or `Nidoran♂`.
+- Block one Unown letter with `Unown (F)`, or all of them with `Unown`.
 
-`block_list` - list of Pokémon to skip catching (one per line), example:
+`block_list` - list of Pokémon to skip, one per line, for example:
 
 ```
 block_list:
-  - Poochyena
   - Pidgey
   - Rattata
+  - Sentret
   - Nidoran♀
   - Unown (F)
 ```

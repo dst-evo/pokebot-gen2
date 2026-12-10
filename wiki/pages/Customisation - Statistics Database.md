@@ -1,24 +1,32 @@
-🏠 [`pokebot-gen3` Wiki Home](../Readme.md)
+🏠 [Wiki Home](../Readme.md)
 
 # 📊 Statistics Database
 
-The bot stores its statistics in an sqlite3 database. This file can be found in the
-profile directory, at `profiles/<profile name>/stats.db`.
+The bot keeps its statistics in an SQLite database, `profiles/<profile name>/stats.db`. A profile that sets
+`shared_stats_database` in [`logging.yml`](Console,%20Logging%20and%20Image%20Config.md) writes into the named
+profile's `stats.db` instead.
 
-This contains 4 main tables:
+The main tables:
 
-- **encounters** contains information about encountered Pokémon. If `log_encounters` is
-  enabled (see [the Wiki page on logging](Console,%20Logging%20and%20Image%20Config.md)),
-  this will contain _all_ encountered Pokémon. Otherwise it just contains shinies,
-  roaming Pokémon as well as Pokémon that matched a custom catch filter.
-- **shiny_phases** contains information about Shiny Phases, etc. the time periods between
-  two shiny encounters.
-- **encounter_summaries** contains information for each species (and in case of Unown, for
-  each single letter) the bot has encountered in this profile and so can answer questions
-  like 'How many Seedot have we encountered in total?' By summing all those individual
-  species entries you get the total stats.
-- **pickup_items** contains a list of items that have been acquired using the Pickup ability,
-  and how many of them have been picked up so far.
+- **encounters** - one row per encounter. With `log_encounters` on, every encounter; otherwise only shinies and
+  custom filter matches. The `data` column holds the Pokémon's raw data (the Gen 2 party structure, also for Gen 1
+  Pokémon) and `game` says which game it is from (`Crystal`, `Yellow`, `Red`, ...).
+- **shiny_phases** - the stretches between two shinies, with their records. Each game has its own phases, so this
+  table also has a `game` column.
+- **encounter_summaries** - totals per species (and per Unown letter), for example how many Dratini the bot has
+  seen. These are kept for all games together.
+- **pickup_items** - Pickup items, from the Gen 3 bot. Stays empty in the Game Boy games.
+
+Some columns keep their Gen 3 names:
+
+| Column name | Holds in Gen 1/2 |
+|-------------|------------------|
+| `personality_value` | Species, level and both DV bytes packed into one number. Gen 1/2 have no personality value, so this stands in for it to recognise the same encounter again. |
+| `*_iv_sum` | DV sum (0 to 75) |
+| `*_sv` | [Shiny distance](Shinies%20in%20Gen%201%20and%20Gen%202.md#what-the-bot-logs) (0 is shiny, up to 31) |
+
+The [encounter dashboard](Encounter%20Dashboard.md) reads this database (read-only) and is the easiest way to look
+at it.
 
 
 ## Viewing and modifying the database
