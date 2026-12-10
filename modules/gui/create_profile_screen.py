@@ -78,9 +78,7 @@ class CreateProfileScreen:
         # Very important.
         icon.bind(
             "<Button-1>",
-            lambda *_: icon.config(
-                image=(flipped_oak_image if icon.cget("image")[0] == str(oak_image) else oak_image)
-            ),
+            lambda *_: icon.config(image=(flipped_oak_image if icon.cget("image")[0] == str(oak_image) else oak_image)),
         )
 
         text = ttk.Label(container, text=welcome_text, wraplength=360)

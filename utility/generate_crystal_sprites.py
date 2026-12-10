@@ -110,7 +110,9 @@ def read_anim(path: Path) -> list[tuple[int, int]]:
     return result
 
 
-def load_frames(front_png: Path, shiny_colors: list[tuple[int, int, int]]) -> tuple[list[Image.Image], list[Image.Image]]:
+def load_frames(
+    front_png: Path, shiny_colors: list[tuple[int, int, int]]
+) -> tuple[list[Image.Image], list[Image.Image]]:
     """Returns (normal frames, shiny frames), each as 128x128 RGBA images."""
     picture = Image.open(front_png)
     assert picture.mode == "P", f"{front_png} is not an indexed image"
@@ -130,9 +132,7 @@ def load_frames(front_png: Path, shiny_colors: list[tuple[int, int, int]]) -> tu
         transparent = _background(indices, size)
         for colors, target in ((normal_colors, normal_frames), (shiny_palette, shiny_frames)):
             image = Image.new("RGBA", (size, size))
-            image.putdata(
-                [(0, 0, 0, 0) if transparent[i] else (*colors[indices[i]], 255) for i in range(size * size)]
-            )
+            image.putdata([(0, 0, 0, 0) if transparent[i] else (*colors[indices[i]], 255) for i in range(size * size)])
             canvas = Image.new("RGBA", (CANVAS, CANVAS))
             margin = (CANVAS - 56) // 2
             canvas.paste(image, (margin + offset[0], margin + offset[1]))
@@ -241,7 +241,11 @@ def main(pokecrystal: Path) -> None:
     gfx = pokecrystal / "gfx" / "pokemon"
     species = json.loads((REPO / "modules" / "data" / "species.json").read_text(encoding="utf-8"))
     names = sorted(
-        {s["name"]: s["national_dex_number"] for s in species if 1 <= s["national_dex_number"] <= 251 and "?" not in s["name"]}.items(),
+        {
+            s["name"]: s["national_dex_number"]
+            for s in species
+            if 1 <= s["national_dex_number"] <= 251 and "?" not in s["name"]
+        }.items(),
         key=lambda item: item[1],
     )
     assert len(names) == 251, len(names)
@@ -290,7 +294,9 @@ def main(pokecrystal: Path) -> None:
     lengths["Egg"] = save_gif(ANIMATED_DIR / "Egg.gif", egg_frames, read_anim(gfx / "egg" / "anim.asm"))
 
     table = "const spriteAnimationLengths = {\n"
-    table += "".join(f"    {json.dumps(key) if not key.isidentifier() else key}: {value:.6f},\n" for key, value in lengths.items())
+    table += "".join(
+        f"    {json.dumps(key) if not key.isidentifier() else key}: {value:.6f},\n" for key, value in lengths.items()
+    )
     table += "};"
     source = OVERLAY_SPRITE_JS.read_text(encoding="utf-8")
     source, replaced = re.subn(r"const spriteAnimationLengths = \{.*?\n\};", lambda _: table, source, flags=re.S)
