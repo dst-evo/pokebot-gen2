@@ -29,7 +29,7 @@ FRAMES_GIFT_DATA_MUST_BE_UNCHANGED = 10
 class Gen2SoftResetsMode(BotMode):
     """
     Soft resets for a gift Pokémon (starters, the Odd Egg, ...) or a stationary Pokémon
-    (Sudowoodo, Lapras, Snorlax, Suicune, Ho-Oh, Lugia, ...) in Pokémon Crystal.
+    (Sudowoodo, Lapras, Snorlax, Suicune, Ho-Oh, Lugia, ...) in Pokémon Crystal, Gold and Silver.
 
     Save the game right in front of the Pokémon (or the person giving it away), facing it,
     so that pressing A repeatedly gets to the Pokémon. (In Gen 1, which turns the player

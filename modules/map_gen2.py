@@ -1,5 +1,5 @@
 """
-Minimal map information for Gen 2 (Crystal).
+Minimal map information for Gen 2 (Crystal, Gold and Silver).
 
 Gen 2 maps are identified by a map group and a map number. There is no map enum yet (see
 Phase 3 of `docs/gen2-crystal-port-plan.md`), but the map names can be recovered from the

@@ -1,5 +1,5 @@
 """
-Tests for Crystal game data that the bot loads without a ROM: ROM header detection, the
+Tests for Crystal, Gold and Silver game data that the bot loads without a ROM: ROM header detection, the
 pret symbol files and the Gen 2 text encoding.
 
 Run with: python -m unittest tests.test_gen2_game_data
@@ -11,11 +11,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tests.gen2_fixtures import crystal_rom
+from tests.gen2_fixtures import crystal_rom, gold_silver_rom
 
 MODULES_PATH = Path(__file__).parent.parent / "modules"
 
-# The Game Boy code; every symbol it looks up must exist in each Crystal symbol file, except
+# The Game Boy code; every symbol it looks up must exist in each Crystal, Gold and Silver symbol file, except
 # for symbols that only Gen 1 code paths use (shared modes branch on `rom.is_gen1`), which
 # must exist in each Gen 1 symbol file instead.
 GEN2_SOURCE_FILES = [
@@ -50,6 +50,11 @@ CRYSTAL_VARIANTS = {
     "Australia": crystal_rom(revision=1, australian=True),
 }
 
+GOLD_SILVER_VARIANTS = {
+    "Gold": gold_silver_rom(),
+    "Silver": gold_silver_rom(silver=True),
+}
+
 
 class TestCrystalSymbols(unittest.TestCase):
     def test_gen2_source_files_are_found(self):
@@ -80,6 +85,8 @@ class TestCrystalSymbols(unittest.TestCase):
 
         # Symbols missing from Crystal are allowed only if every Gen 1 game has them.
         not_in_crystal = missing_symbols(CRYSTAL_VARIANTS, used_symbols)
+        # Gold and Silver run the same code paths as Crystal.
+        self.assertEqual(set(), missing_symbols(GOLD_SILVER_VARIANTS, used_symbols - not_in_crystal))
         self.assertEqual(
             set(), missing_symbols(GEN1_VARIANTS, (not_in_crystal | gen1_symbols) - GEN1_PARTIAL_SYMBOLS.keys())
         )
@@ -99,6 +106,11 @@ class TestCrystalSymbols(unittest.TestCase):
                 self.assertEqual(get_symbol("wPartyMon1")[0], 0x01DCDF)
                 self.assertEqual(get_symbol("wenemymon"), get_symbol("wEnemyMon"))
                 self.assertEqual(get_symbol_name(0x01D206), "WENEMYMON")
+        for variant, rom in GOLD_SILVER_VARIANTS.items():
+            set_rom(rom)
+            with self.subTest(variant=variant):
+                self.assertEqual(get_symbol("wEnemyMon")[0], 0x01D0EF)
+                self.assertEqual(get_symbol("wPartyMon1")[0], 0x01DA2A)
 
     def test_unknown_symbol_raises(self):
         from modules.game import get_symbol, set_rom
@@ -204,6 +216,8 @@ class TestRomDetection(unittest.TestCase):
 
         crystal_entries = [entry for entry in GB_ROMS.values() if entry[0].startswith("Pokémon Crystal")]
         self.assertEqual(len(crystal_entries), 3)
+        gold_silver_entries = [entry[0] for entry in GB_ROMS.values() if entry[0] in ("Pokémon Gold", "Pokémon Silver")]
+        self.assertEqual(sorted(gold_silver_entries), ["Pokémon Gold", "Pokémon Silver"])
         for sha1 in GB_ROMS:
             self.assertRegex(sha1, r"^[0-9a-f]{40}$")
 

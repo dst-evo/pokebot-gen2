@@ -66,8 +66,8 @@ def load_profile(path: Path) -> Profile:
     rom_file = ROMS_DIRECTORY / metadata.rom.file_name
     if rom_file.is_file():
         rom = load_rom_data(rom_file)
-        if not (rom.is_crystal or rom.is_gen1):
-            raise RuntimeError("Only Pokémon Crystal, Yellow, Red and Blue are supported at the moment.")
+        if not (rom.is_gen2 or rom.is_gen1):
+            raise RuntimeError("Only Pokémon Crystal, Gold, Silver, Yellow, Red and Blue are supported at the moment.")
         return Profile(rom, path, last_played)
     else:
         for rom in list_available_roms():

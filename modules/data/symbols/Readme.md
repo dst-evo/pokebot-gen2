@@ -1,11 +1,18 @@
-These symbol tables come from the [Pokémon Crystal disassembly](https://github.com/pret/pokecrystal) by pret
-(`make crystal`, `make crystal11` and `make crystal_au` produce one `.sym` file each).
+These symbol tables come from pret's disassemblies of [Pokémon Crystal](https://github.com/pret/pokecrystal)
+(`make crystal`, `make crystal11` and `make crystal_au` produce one `.sym` file each),
+[Pokémon Gold and Silver](https://github.com/pret/pokegold) (`make gold silver`),
+[Pokémon Yellow](https://github.com/pret/pokeyellow) and [Pokémon Red and Blue](https://github.com/pret/pokered).
 
 | File                  | ROM                          |
 |-----------------------|------------------------------|
 | `pokecrystal.sym`     | Pokémon Crystal 1.0 (US/EU)  |
 | `pokecrystal11.sym`   | Pokémon Crystal 1.1 (US/EU)  |
 | `pokecrystal_au.sym`  | Pokémon Crystal (Australia)  |
+| `pokegold.sym`        | Pokémon Gold (US/EU)         |
+| `pokesilver.sym`      | Pokémon Silver (US/EU)       |
+| `pokeyellow.sym`      | Pokémon Yellow (US/EU)       |
+| `pokered.sym`         | Pokémon Red (US/EU)          |
+| `pokeblue.sym`        | Pokémon Blue (US/EU)         |
 
 Format of the symbol tables (`bank:address name`, with no sizes):
 ```

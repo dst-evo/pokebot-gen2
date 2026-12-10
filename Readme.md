@@ -1,7 +1,7 @@
 # PokéBot Gen2 (libmgba)
 [![Python 3.14](wiki/images/badge_python.svg)](https://www.python.org/downloads/release/python-3149/) [![Code Formatting](wiki/images/badge_black.svg)](https://github.com/psf/black)
 
-**PokéBot Gen2** is a shiny hunting bot for **Pokémon Crystal**, plus **Yellow, Red and Blue**. It is written in
+**PokéBot Gen2** is a shiny hunting bot for **Pokémon Crystal**, **Gold** and **Silver**, plus **Yellow, Red and Blue**. It is written in
 Python and runs the games in `libmgba`, the mGBA emulator library. It's built on
 [40Cakes' PokéBot](https://github.com/40Cakes/pokebot-gen3) and brings it to the Game Boy and Game Boy Color.
 
@@ -25,7 +25,7 @@ Python and runs the games in `libmgba`, the mGBA emulator library. It's built on
 
 ## ✨ Highlights
 
-- 🎮 **Crystal, Yellow, Red and Blue.** Use the Gen 1 games for the Kanto starters and legendaries that Crystal doesn't have.
+- 🎮 **Crystal, Gold, Silver, Yellow, Red and Blue.** Use the Gen 1 games for the Kanto starters and legendaries that Crystal doesn't have.
 - 🔎 **Six bot modes:** Spin, Soft Resets, Fishing, Headbutt, Rock Smash and Manual.
 - 🎲 **Varied soft resets.** Each reset gets a fresh RNG state, so DVs don't repeat.
 - 🕐 **Time-of-day lock.** Hunt morning-only or night-only Pokémon at any hour.
@@ -43,17 +43,19 @@ Python and runs the games in `libmgba`, the mGBA emulator library. It's built on
 | Pokémon Crystal (Australia) | 2          | ✅ Supported                              |
 | Pokémon Yellow (US/EU)      | 1          | ✅ Supported                              |
 | Pokémon Red / Blue (US/EU)  | 1          | ✅ Supported                              |
-| Pokémon Gold / Silver       | 2          | ❌ Recognised, but no symbol tables yet   |
+| Pokémon Gold (US/EU)        | 2          | ✅ Supported                              |
+| Pokémon Silver (US/EU)      | 2          | ✅ Supported                              |
 
 - Only known-good dumps are accepted (see `GB_ROMS` in [`modules/roms.py`](modules/roms.py)).
 - No dump? Build a byte-identical ROM from the pret disassemblies:
   - [Building a clean Pokémon Crystal ROM](docs/building-crystal-rom.md)
+  - [Building clean Gold and Silver ROMs](docs/building-gold-silver-roms.md)
   - [Building clean Yellow, Red and Blue ROMs](docs/building-gen1-roms.md)
 - Put the `.gbc` / `.gb` file in `roms/`.
 
 ## 🔎 Bot modes
 
-| Mode            | Crystal | Gen 1 | How to set it up | What the bot does |
+| Mode            | Gen 2   | Gen 1 | How to set it up | What the bot does |
 |-----------------|:-------:|:-----:|------------------|-------------------|
 | **Spin**        | ✅ | ✅ | Stand in grass or a cave. | Walks back and forth between two encounter tiles and runs from non-shinies. |
 | **Soft Resets** | ✅ | ✅ | Save facing a gift Pokémon, the person giving it, or a stationary Pokémon. | Loads the save, presses A until a battle starts or a Pokémon joins the party, checks it, then resets. |
@@ -71,6 +73,7 @@ Python and runs the games in `libmgba`, the mGBA emulator library. It's built on
 | Game       | Gifts                                    | Stationary Pokémon                                     |
 |------------|------------------------------------------|--------------------------------------------------------|
 | Crystal    | Starters, Odd Egg, Eevee, ...            | Sudowoodo, Lapras, Snorlax, Suicune, Ho-Oh, Lugia, ... |
+| Gold / Silver | Starters, Togepi Egg, Eevee, ...      | Sudowoodo, Lapras, Snorlax, Ho-Oh, Lugia, ...          |
 | Yellow     | Pikachu, Bulbasaur, Charmander, Squirtle | Articuno, Zapdos, Moltres, Mewtwo, Snorlax, ...        |
 | Red / Blue | Starters                                 | Articuno, Zapdos, Moltres, Mewtwo, Snorlax, ...        |
 
@@ -81,7 +84,7 @@ Python and runs the games in `libmgba`, the mGBA emulator library. It's built on
 - **Soft Resets** and **Rock Smash** wait a random 0 to 255 frames after each reset, then wait until the RNG is in a
   state no earlier reset has used. Crystal's RNG is only two bytes and falls back into step after the title screen,
   so without this the same few hundred DV spreads came up again and again.
-- **Fishing:** in Crystal the bot uses the rod registered to Select, or registers the best one. Gen 1 can't
+- **Fishing:** in Gen 2 the bot uses the rod registered to Select, or registers the best one. Gen 1 can't
   register items, so the bot moves the best rod to the top of the bag.
 - **Gen 1 Soft Resets:** Gen 1 turns the player to face down when loading, so the bot turns back to the saved
   direction.
@@ -218,7 +221,7 @@ Profile settings live in `profiles/*.yml`. These are the ones added or changed f
 
 | File          | Setting                             | Values                            | Purpose |
 |---------------|-------------------------------------|-----------------------------------|---------|
-| `clock.yml`   | `gen2_time_of_day`                  | `real`, `morning`, `day`, `night` | Crystal only. Moves the clock to 7:00, 14:00 or 22:00 and stops it there. `real` leaves it alone. |
+| `clock.yml`   | `gen2_time_of_day`                  | `real`, `morning`, `day`, `night` | Gen 2 only. Moves the clock to 7:00, 14:00 or 22:00 and stops it there. `real` leaves it alone. |
 | `logging.yml` | `save_pk2`                          | `shiny`, `custom`, ...            | Which Pokémon to export as `.pk2` files (`.pk1` in Gen 1) |
 | `logging.yml` | `log_encounters`                    | `true` / `false`                  | Log every encounter, not only shinies (needed for the full dashboard) |
 | `logging.yml` | `shared_stats_database`             | a profile name, or `""`           | Write into another profile's `stats.db`, for example a Yellow profile writing into the Crystal one. Each game keeps its own phase. |
@@ -238,7 +241,7 @@ the [wiki](wiki/Readme.md).
 | Test file                                        | Covers |
 |--------------------------------------------------|--------|
 | `test_gen2_pokemon.py`, `test_gen2_dvs.py`       | All 65,536 DV combinations, Unown letters, Hidden Power, gender, struct parsing |
-| `test_gen2_game_data.py`                         | Every symbol the Gen 2 code uses exists in all three Crystal symbol files |
+| `test_gen2_game_data.py`                         | Every symbol the Gen 2 code uses exists in every Crystal, Gold and Silver symbol file |
 | `test_gen1.py`                                   | Gen 1 Pokémon structs and the conversion to Gen 2 |
 | `test_stats_database.py`, `test_stats_shared.py` | Stats database with Gen 2 encounters, and shared databases |
 | `test_dashboard.py`, `test_http_dashboard.py`    | Dashboard data, history and both web servers |
@@ -265,6 +268,6 @@ but please don't take Gen 1 or Gen 2 questions there.
 | Used for                                    | Project |
 |---------------------------------------------|---------|
 | Emulation                                   | [mGBA](https://github.com/mgba-emu/mgba), [libmgba-py](https://github.com/hanzi/libmgba-py/) |
-| Symbols, sprites                            | [pret/pokecrystal](https://github.com/pret/pokecrystal), [pret/pokeyellow](https://github.com/pret/pokeyellow), [pret/pokered](https://github.com/pret/pokered) |
+| Symbols, sprites                            | [pret/pokecrystal](https://github.com/pret/pokecrystal), [pret/pokegold](https://github.com/pret/pokegold), [pret/pokeyellow](https://github.com/pret/pokeyellow), [pret/pokered](https://github.com/pret/pokered) |
 | Species, move and item data                 | [pret/pokeemerald](https://github.com/pret/pokeemerald), [pret/pokeruby](https://github.com/pret/pokeruby), [pret/pokefirered](https://github.com/pret/pokefirered) |
 | Other PokéBots                              | [PokéBot NDS](https://github.com/wyanido/pokebot-nds/) |

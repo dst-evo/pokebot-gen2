@@ -34,3 +34,12 @@ def crystal_rom(revision: int = 0, australian: bool = False):
 
     name = "Pokémon Crystal (Australia)" if australian else "Pokémon Crystal"
     return ROM(Path("crystal.gbc"), f"{name} (E)", "PM_CRYSTAL", "BYT", ROMLanguage.English, "BYTE", revision)
+
+
+def gold_silver_rom(silver: bool = False):
+    """A `ROM` record for Pokémon Gold (or Silver), without an actual ROM file behind it."""
+    from modules.roms import ROM, ROMLanguage
+
+    if silver:
+        return ROM(Path("silver.gbc"), "Pokémon Silver (E)", "POKEMON_SLV", "AAX", ROMLanguage.English, "AAXE", 0)
+    return ROM(Path("gold.gbc"), "Pokémon Gold (E)", "POKEMON_GLD", "AAU", ROMLanguage.English, "AAUE", 0)
