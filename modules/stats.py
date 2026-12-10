@@ -1,5 +1,6 @@
 import os
 import sqlite3
+from pathlib import Path
 import sys
 import threading
 import time
@@ -22,7 +23,7 @@ if TYPE_CHECKING:
     from modules.profiles import Profile
 
 
-current_schema_version = 3
+current_schema_version = 4
 
 
 def pokemon_from_stored_data(data: bytes) -> "Pokemon":
@@ -601,13 +602,72 @@ class GlobalStats:
         }
 
 
+# Game codes (see `modules/roms.py`) to the names stored in the `game` columns.
+GAME_NAMES_BY_CODE = {"BYT": "Crystal", "AAU": "Gold", "AAX": "Silver", "APS": "Yellow", "APA": "Red", "APE": "Blue"}
+
+
+def get_game_name_for_stats(game_code: str, fallback: str = "") -> str:
+    return GAME_NAMES_BY_CODE.get(game_code, fallback)
+
+
+def _get_profile_game(profile: "Profile") -> str:
+    rom = getattr(profile, "rom", None) or context.rom
+    if rom is None:
+        return ""
+    return get_game_name_for_stats(rom.game_code, rom.short_game_name)
+
+
+def get_stats_database_path(profile: "Profile") -> Path:
+    """
+    :return: The `stats.db` this profile writes to: its own, or the one of the profile named in
+             `logging.yml`'s `shared_stats_database` (e.g. a Yellow profile sharing Crystal's.)
+    """
+    shared_profile_name = (getattr(context.config.logging, "shared_stats_database", "") or "").strip()
+    if shared_profile_name == "" or shared_profile_name == profile.path.name:
+        return profile.path / "stats.db"
+
+    shared_profile_path = profile.path.parent / shared_profile_name
+    if not shared_profile_path.is_dir():
+        raise RuntimeError(
+            f"`shared_stats_database` in logging.yml names the profile `{shared_profile_name}`, "
+            f"but there is no profile directory at {shared_profile_path}."
+        )
+    return shared_profile_path / "stats.db"
+
+
+def _get_database_owner_game(database_path: Path, profile: "Profile") -> str:
+    """
+    :return: The game of the profile that a stats database belongs to. Encounters and shiny phases
+             that were recorded before the database knew about games are assigned to it.
+    """
+    own_game = _get_profile_game(profile)
+    owner_path = database_path.parent
+    if owner_path == profile.path:
+        return own_game
+    try:
+        from modules.config import load_config_file
+        from modules.config.schemas_v1 import ProfileMetadata
+
+        metadata = load_config_file(owner_path / ProfileMetadata.filename, ProfileMetadata, strict=True)
+        return get_game_name_for_stats(metadata.rom.game_code, own_game)
+    except Exception:
+        return own_game
+
+
 class StatsDatabase:
     def __init__(self, profile: "Profile"):
         self.encounter_rate: int = 0
         self.encounter_rate_at_1x: float = 0.0
         self.is_first_encounter: bool = True
 
-        self._connection = sqlite3.connect(profile.path / "stats.db", check_same_thread=False)
+        # The `game` column tells encounters and shiny phases of different games apart when
+        # several profiles (e.g. Crystal and Yellow) share one database.
+        self.game: str = _get_profile_game(profile)
+        self.database_path = get_stats_database_path(profile)
+        self.is_shared = self.database_path.parent != profile.path
+
+        # Another bot can be writing to the same database, so wait for it rather than failing.
+        self._connection = sqlite3.connect(self.database_path, check_same_thread=False, timeout=30)
         # This cursor is only for writes (see `_execute_write()`.) Read queries must use
         # `self._connection.execute()`, which creates a new cursor each time, because they
         # can come from other threads (such as the HTTP server.) Sharing a cursor between
@@ -618,7 +678,7 @@ class StatsDatabase:
 
         db_schema_version = self._get_schema_version()
         if db_schema_version < current_schema_version:
-            self._update_schema(db_schema_version)
+            self._update_schema(db_schema_version, _get_database_owner_game(self.database_path, profile))
             if db_schema_version == 0 and (profile.path / "stats").is_dir():
                 self._migrate_old_stats(profile)
         elif db_schema_version > current_schema_version:
@@ -637,6 +697,7 @@ class StatsDatabase:
         self._encounter_summaries: dict[int, EncounterSummary] = self._get_encounter_summaries()
         self._pickup_items: dict[int, PickupItem] = self._get_pickup_items()
         self._base_data: dict[str, str | None] = self._get_base_data()
+        self._data_version: int = self._get_data_version()
 
         # Normally, the encounter rate is calculated based on the previous 100 encounters. Which
         # is accurate enough to get a rough idea of how fast things are going, and it means that
@@ -664,7 +725,21 @@ class StatsDatabase:
         encounter_time_in_utc = encounter_info.encounter_time.replace(tzinfo=timezone.utc)
 
         self._update_encounter_rates()
+        self._begin_write()
+        try:
+            encounter = self._log_encounter_in_transaction(encounter_info, encounter_time_in_utc)
+        except Exception:
+            self._connection.rollback()
+            raise
 
+        if encounter_info.battle_outcome is not None:
+            self.log_end_of_battle(encounter_info.battle_outcome, encounter_info)
+
+        return encounter
+
+    def _log_encounter_in_transaction(
+        self, encounter_info: "EncounterInfo", encounter_time_in_utc: datetime
+    ) -> Encounter:
         if self.current_shiny_phase is None:
             shiny_phase_id = self._get_next_shiny_phase_id()
             self.current_shiny_phase = ShinyPhase.create(shiny_phase_id, encounter_time_in_utc)
@@ -685,6 +760,7 @@ class StatsDatabase:
 
         self.last_encounter = encounter
         if context.config.logging.log_encounters or encounter_info.is_of_interest:
+            self._ensure_unused_encounter_id(encounter)
             self._insert_encounter(encounter)
         self.current_shiny_phase.update(encounter)
         self._update_shiny_phase(self.current_shiny_phase)
@@ -702,10 +778,6 @@ class StatsDatabase:
         self._insert_or_update_encounter_summary(self._encounter_summaries[species_index])
         self._commit()
         self._next_encounter_id += 1
-
-        if encounter_info.battle_outcome is not None:
-            self.log_end_of_battle(encounter_info.battle_outcome, encounter_info)
-
         return encounter
 
     def clear_current_shiny_phase(self):
@@ -771,6 +843,7 @@ class StatsDatabase:
 
         :param encounter: Shiny encounter that ended the phase
         """
+        self._begin_write()
         self.current_shiny_phase.shiny_encounter = encounter
         self.current_shiny_phase.end_time = encounter.encounter_time
         self.current_shiny_phase.update_snapshot(self._encounter_summaries)
@@ -802,6 +875,7 @@ class StatsDatabase:
 
     def log_end_of_battle(self, battle_outcome: "BattleOutcome", encounter_info: "EncounterInfo"):
         if self.last_encounter is not None:
+            self._begin_write()
             self.last_encounter.outcome = battle_outcome
             self._update_encounter_outcome(self.last_encounter)
             if self.last_encounter.species_id in self._encounter_summaries and encounter_info.is_of_interest:
@@ -929,6 +1003,43 @@ class StatsDatabase:
             else:
                 self.encounter_rate_at_1x = 0
 
+    def _get_data_version(self) -> int:
+        return int(self._connection.execute("PRAGMA data_version").fetchone()[0])
+
+    def _begin_write(self) -> None:
+        """
+        Starts a write transaction and, if another bot has written to the database since this one
+        last looked (a shared database), reloads what this class keeps in memory.
+
+        `BEGIN IMMEDIATE` takes the database's write lock right away, so no other bot can change
+        anything between reloading and writing. `PRAGMA data_version` only changes when another
+        connection has committed something, so a database that only this bot uses never reloads.
+        """
+        with self._lock:
+            if not self._connection.in_transaction:
+                try:
+                    self._connection.execute("BEGIN IMMEDIATE")
+                except sqlite3.OperationalError as exception:
+                    self._handle_sqlite_error(exception)
+                    raise
+
+        data_version = self._get_data_version()
+        if data_version == self._data_version:
+            return
+        self._data_version = data_version
+        self._encounter_summaries = self._get_encounter_summaries()
+        self._next_encounter_id = max(self._next_encounter_id, self._get_next_encounter_id())
+        self._shortest_shiny_phase = self._get_shortest_shiny_phase()
+        self._longest_shiny_phase = self._get_longest_shiny_phase()
+
+    def _ensure_unused_encounter_id(self, encounter: Encounter) -> None:
+        # Not every encounter is stored, so the next ID in memory can be behind what another bot
+        # sharing this database has stored in the meantime.
+        next_free_id = self._get_next_encounter_id()
+        if encounter.encounter_id < next_free_id:
+            encounter.encounter_id = next_free_id
+            self._next_encounter_id = next_free_id
+
     def _get_next_encounter_id(self) -> int:
         result = self._connection.execute(
             "SELECT encounter_id FROM encounters ORDER BY encounter_id DESC LIMIT 1"
@@ -939,7 +1050,9 @@ class StatsDatabase:
             return int(result[0]) + 1
 
     def _get_current_shiny_phase(self) -> ShinyPhase | None:
-        return self._query_single_shiny_phase("end_time IS NULL ORDER BY shiny_phases.shiny_phase_id DESC")
+        return self._query_single_shiny_phase(
+            "end_time IS NULL AND shiny_phases.game = ? ORDER BY shiny_phases.shiny_phase_id DESC", (self.game,)
+        )
 
     def _get_shiny_phase_by_id(self, shiny_phase_id: int) -> ShinyPhase | None:
         return self._query_single_shiny_phase("shiny_phases.shiny_phase_id = ?", (shiny_phase_id,))
@@ -1103,9 +1216,9 @@ class StatsDatabase:
         self._execute_write(
             """
             INSERT INTO encounters
-                (encounter_id, species_id, personality_value, shiny_phase_id, is_shiny, matching_custom_catch_filters, encounter_time, map, coordinates, bot_mode, type, outcome, data)
+                (encounter_id, species_id, personality_value, shiny_phase_id, is_shiny, matching_custom_catch_filters, encounter_time, map, coordinates, bot_mode, type, outcome, data, game)
             VALUES
-                (?, ?, ?, ?, ? ,?, ?, ?, ?, ?, ?, ?, ?)
+                (?, ?, ?, ?, ? ,?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 encounter.encounter_id,
@@ -1121,6 +1234,7 @@ class StatsDatabase:
                 encounter.type.value if encounter.type else None,
                 None,
                 encounter.data,
+                self.game,
             ),
         )
 
@@ -1132,8 +1246,8 @@ class StatsDatabase:
 
     def _insert_shiny_phase(self, shiny_phase: ShinyPhase) -> None:
         self._execute_write(
-            "INSERT INTO shiny_phases (shiny_phase_id, start_time) VALUES (?, ?)",
-            (shiny_phase.shiny_phase_id, shiny_phase.start_time),
+            "INSERT INTO shiny_phases (shiny_phase_id, start_time, game) VALUES (?, ?, ?)",
+            (shiny_phase.shiny_phase_id, shiny_phase.start_time, self.game),
         )
 
     def _update_shiny_phase(self, shiny_phase: ShinyPhase) -> None:
@@ -1326,7 +1440,7 @@ class StatsDatabase:
 
         return int(result[0])
 
-    def _update_schema(self, from_schema_version: int) -> None:
+    def _update_schema(self, from_schema_version: int, owner_game: str = "") -> None:
         """
         Updates the database schema to the current version.
 
@@ -1346,6 +1460,8 @@ class StatsDatabase:
         :param from_schema_version: Version number of the database schema as it
                                     currently exists in the database (0 means there is
                                     no database.)
+        :param owner_game: Game of the profile the database belongs to, for rows recorded
+                           before the database had a `game` column.
         """
 
         if from_schema_version <= 0:
@@ -1457,6 +1573,14 @@ class StatsDatabase:
                 ALTER TABLE shiny_phases
                     ADD anti_shiny_encounters INT UNSIGNED DEFAULT 0
                 """))
+
+        if from_schema_version <= 3:
+            # Several profiles (e.g. Crystal and Yellow) can share a database, see
+            # `shared_stats_database` in logging.yml.
+            self._execute_write("ALTER TABLE encounters ADD game TEXT DEFAULT NULL")
+            self._execute_write("ALTER TABLE shiny_phases ADD game TEXT DEFAULT NULL")
+            self._execute_write("UPDATE encounters SET game = ? WHERE game IS NULL", (owner_game,))
+            self._execute_write("UPDATE shiny_phases SET game = ? WHERE game IS NULL", (owner_game,))
 
         self._execute_write("DELETE FROM schema_version")
         self._execute_write("INSERT INTO schema_version VALUES (?)", (current_schema_version,))

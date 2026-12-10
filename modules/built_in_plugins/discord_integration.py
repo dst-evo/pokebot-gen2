@@ -94,7 +94,7 @@ def phase_summary_fields(pokemon: "Pokemon", phase: "ShinyPhase | None", global_
 
     result = {"Phase Encounters": f"{phase.encounters:,} ({context.stats.encounter_rate:,}/h)"}
     if phase.highest_iv_sum is not None and phase.lowest_iv_sum is not None:
-        iv = "DV" if context.rom.is_gen2 else "IV"
+        iv = "DV" if context.rom.is_gb else "IV"
         result[f"Phase {iv} Sum Records"] = (
             f":arrow_up: `{phase.highest_iv_sum.value:,}` {iv} ({phase.highest_iv_sum.species_name})\n"
             f":arrow_down: `{phase.lowest_iv_sum.value:,}` {iv} ({phase.lowest_iv_sum.species_name})"

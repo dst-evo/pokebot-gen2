@@ -73,8 +73,8 @@ def get_pokedex() -> Pokedex:
     if context.state_cache.pokedex.age_in_frames == 0:
         return context.state_cache.pokedex.value
 
-    if context.rom.is_gen2:
-        # Not ported to Gen 2 yet.
+    if context.rom.is_gb:
+        # Not ported to Gen 1/2 yet.
         return None
 
     if context.rom.is_emerald:

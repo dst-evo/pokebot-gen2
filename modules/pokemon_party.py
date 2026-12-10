@@ -114,6 +114,13 @@ def get_party() -> Party:
     if context.state_cache.party.age_in_frames == 0:
         return context.state_cache.party.value
 
+    if context.rom.is_gen1:
+        from modules.pokemon_gen1 import get_party_gen1
+
+        party = Party(get_party_gen1())
+        context.state_cache.party = party
+        return party
+
     if context.rom.is_gen2:
         from modules.pokemon_gen2 import get_party_gen2
 
@@ -166,11 +173,12 @@ def get_opponent_party() -> Party | None:
     if context.state_cache.opponent.age_in_frames == 0:
         return context.state_cache.opponent.value
 
-    if context.rom.is_gen2:
-        # Only the active wild opponent is read for now. Trainer parties are not supported on Gen 2.
+    if context.rom.is_gb:
+        # Only the active wild opponent is read for now. Trainer parties are not supported on Gen 1/2.
+        from modules.memory import get_gb_battle_mode
         from modules.pokemon_gen2 import get_wild_opponent
 
-        if read_symbol("wBattleMode", size=1)[0] != 1:
+        if get_gb_battle_mode() != 1:
             return None
         party = Party([get_wild_opponent()])
         context.state_cache.opponent = party

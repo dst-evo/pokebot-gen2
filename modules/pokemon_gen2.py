@@ -541,6 +541,11 @@ def get_wild_opponent() -> PokemonGen2:
     """
     from modules.memory import read_symbol
 
+    if context.rom.is_gen1:
+        from modules.pokemon_gen1 import get_wild_opponent_gen1
+
+        return get_wild_opponent_gen1()
+
     player_id = int.from_bytes(read_symbol("wPlayerID", size=2), "big")
     return PokemonGen2.from_battle_struct(read_symbol("wEnemyMon", size=0x20), ot_id=player_id)
 

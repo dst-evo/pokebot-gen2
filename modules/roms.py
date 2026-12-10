@@ -88,12 +88,26 @@ class ROMLanguage(Enum):
 
 
 GB_GAME_NAME_MAP = {
+    "POKEMON YELLOW": "Pokémon Yellow",
+    "POKEMON RED": "Pokémon Red",
+    "POKEMON BLUE": "Pokémon Blue",
     "PM_CRYSTAL": "Pokémon Crystal",
     "POKEMON_GLD": "Pokémon Gold",
     "POKEMON_SLV": "Pokémon Silver",
 }
 
+# Gen 1 headers have no game code (their title fills the whole title area), so these are the
+# games' product codes (DMG-APxE), which the rest of the bot uses like the GBA game codes.
+GEN1_GAME_CODES = {
+    "POKEMON YELLOW": "APS",
+    "POKEMON RED": "APA",
+    "POKEMON BLUE": "APE",
+}
+
 GB_ROMS = {
+    "cc7d03262ebfaf2f06772c1a480c7d9d5f4a38e1": ("Pokémon Yellow", 0, ROMLanguage.English),
+    "ea9bcae617fdf159b045185467ae58b2e4a48b9a": ("Pokémon Red", 0, ROMLanguage.English),
+    "d7037c83e1ae5b39bde3c30787637ba1d4c48ce2": ("Pokémon Blue", 0, ROMLanguage.English),
     "f4cd194bdee0d04ca4eac29e09b8e4e9d818c133": ("Pokémon Crystal", 0, ROMLanguage.English),
     "f2f52230b536214ef7c9924f483392993e226cfb": ("Pokémon Crystal", 1, ROMLanguage.English),
     "a0fc810f1d4e124434f7be2c989ab5b5892ddf36": ("Pokémon Crystal (Australia)", 1, ROMLanguage.English),
@@ -165,6 +179,35 @@ class ROM:
         return self.is_gold or self.is_silver
 
     @property
+    def is_yellow(self) -> bool:
+        return self.game_title == "POKEMON YELLOW"
+
+    @property
+    def is_red(self) -> bool:
+        return self.game_title == "POKEMON RED"
+
+    @property
+    def is_blue(self) -> bool:
+        return self.game_title == "POKEMON BLUE"
+
+    @property
+    def is_gen1(self) -> bool:
+        return self.is_yellow or self.is_red or self.is_blue
+
+    @property
+    def is_gb(self) -> bool:
+        """Game Boy (Color) game, i.e. Gen 1 or Gen 2."""
+        return self.is_gen1 or self.is_gen2
+
+    @property
+    def generation(self) -> int:
+        if self.is_gen1:
+            return 1
+        if self.is_gen2:
+            return 2
+        return 3
+
+    @property
     def is_gen3(self) -> bool:
         return self.is_rse or self.is_frlg
 
@@ -215,7 +258,7 @@ def list_available_roms(force_recheck: bool = False) -> list[ROM]:
         if file.is_file():
             try:
                 rom = load_rom_data(file)
-                if rom.is_gen2:
+                if rom.is_crystal or rom.is_gen1:
                     result.append(rom)
             except InvalidROMError:
                 pass
@@ -278,6 +321,13 @@ def _load_gba_rom(file: Path, handle: BinaryIO) -> ROM:
 
 def _load_gb_rom(file: Path, handle: BinaryIO) -> ROM:
     handle.seek(0x134)
+    title_area = handle.read(15)
+    # Gen 1 titles use the whole 15-byte title area ('POKEMON YELLOW'), so they are checked first.
+    gen1_title = title_area.rstrip(b"\x00").decode("ascii", errors="replace")
+    if gen1_title in GEN1_GAME_CODES:
+        return _load_gen1_rom(file, handle, gen1_title)
+
+    handle.seek(0x134)
     game_title = handle.read(11).rstrip(b"\x00").decode("ascii")
     # On GBC games, the last 4 bytes of the 15-byte title area hold the manufacturer/game
     # code (`BYTE` for Crystal, `AAUE`/`AAXE` for Gold/Silver), with the last letter
@@ -311,6 +361,27 @@ def _load_gb_rom(file: Path, handle: BinaryIO) -> ROM:
         raise InvalidROMError("ROM not supported.")
 
     return ROM(file, f"{game_name} ({language.value})", game_title, game_code, language, maker_code, revision)
+
+
+def _load_gen1_rom(file: Path, handle: BinaryIO, game_title: str) -> ROM:
+    handle.seek(0x14C)
+    revision = handle.read(1)[0]
+
+    handle.seek(0x0)
+    rom_hash = hashlib.sha1(handle.read()).hexdigest()
+
+    language = ROMLanguage.English
+    if rom_hash in GB_ROMS:
+        game_name, revision, language = GB_ROMS[rom_hash]
+    elif _is_custom_allowed_rom(file, rom_hash):
+        game_name = f"Unsupported {GB_GAME_NAME_MAP[game_title].replace('Pokémon ', '')}"
+        if revision > 0:
+            game_name += f" (Rev {revision})"
+    else:
+        raise InvalidROMError("ROM not supported.")
+
+    game_code = GEN1_GAME_CODES[game_title]
+    return ROM(file, f"{game_name} ({language.value})", game_title, game_code, language, "01", revision)
 
 
 def load_rom_data(file: Path) -> ROM:

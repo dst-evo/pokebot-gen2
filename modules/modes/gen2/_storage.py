@@ -5,8 +5,11 @@ Crystal keeps the active PC box in SRAM (`sBox`, bank 1). A Pokémon that is cau
 while the party is full goes straight into that box. Once both are full, the game does not let
 the player throw Poké Balls ('The #MON BOX is full.') and gift Pokémon are refused, so a hunt
 should not start (or continue) without space.
+
+Gen 1 keeps the active box in WRAM instead (`wBoxCount`, `wBoxMons`), with the same capacity.
 """
 
+from modules.context import context
 from modules.memory import read_symbol
 from modules.modes._interface import BotModeError
 from modules.pokemon_gen2 import PokemonGen2
@@ -23,10 +26,14 @@ def get_party_count() -> int:
 
 def get_current_box_number() -> int:
     """:return: The active box, counting from 1 like the game does."""
+    if context.rom.is_gen1:
+        return (read_symbol("wCurrentBoxNum", size=1)[0] & 0x7F) + 1
     return (read_symbol("wCurBox", size=1)[0] & 0x0F) + 1
 
 
 def get_current_box_count() -> int:
+    if context.rom.is_gen1:
+        return read_symbol("wBoxCount", size=1)[0]
     return read_symbol("sBoxCount", size=1)[0]
 
 
@@ -50,6 +57,10 @@ def get_last_box_pokemon() -> PokemonGen2 | None:
     if count == 0 or count > MONS_PER_BOX:
         return None
     index = count - 1
+    if context.rom.is_gen1:
+        from modules.pokemon_gen1 import get_box_pokemon_gen1
+
+        return get_box_pokemon_gen1(index)
     data = read_symbol("sBoxMons", offset=index * BOX_STRUCT_LENGTH, size=BOX_STRUCT_LENGTH)
     from modules.game import decode_string
 

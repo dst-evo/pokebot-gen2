@@ -2219,8 +2219,8 @@ def get_effective_encounter_rates_for_current_map() -> EffectiveWildEncounterLis
     if context.state_cache.effective_wild_encounters.age_in_frames == 0:
         return context.state_cache.effective_wild_encounters.value
 
-    if context.rom.is_gen2:
-        # Not ported to Gen 2 yet.
+    if context.rom.is_gb:
+        # Not ported to Gen 1/2 yet.
         return None
 
     from modules.player import get_player_avatar
