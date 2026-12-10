@@ -17,7 +17,7 @@ from modules.console import console
 from modules.context import context
 from modules.discord import discord_send, DiscordMessage
 from modules.files import make_string_safe_for_file_name
-from modules.modes.util import wait_for_n_frames
+from modules.modes.gen2._util import wait_frames
 from modules.plugin_interface import BotPlugin
 
 if TYPE_CHECKING:
@@ -115,7 +115,7 @@ class OBSPlugin(BotPlugin):
 
         # Wait on shiny for shiny_delay to allow livestream chat reactions
         if context.config.obs.shiny_delay > 0:
-            yield from wait_for_n_frames(context.config.obs.shiny_delay * 60)
+            yield from wait_frames(context.config.obs.shiny_delay * 60)
 
     def on_logging_encounter(self, encounter: "EncounterInfo") -> Generator | None:
         if not encounter.is_of_interest:

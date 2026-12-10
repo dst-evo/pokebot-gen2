@@ -16,7 +16,6 @@ from modules.menu_parsers import (
     parse_party_menu,
     parse_start_menu,
 )
-from modules.modes._asserts import assert_has_pokemon_with_any_move
 from modules.modes._interface import BotModeError
 from modules.player import player_avatar_is_controllable
 from modules.pokemon import get_move_by_name
@@ -817,7 +816,6 @@ def should_check_for_pickup():
 
 @debug.track
 def use_field_move(move_name: str):
-    assert_has_pokemon_with_any_move([move_name], f"No Pokémon with move {move_name} in party.")
     move_name_upper = move_name.upper()
     # badge checks
     if context.rom.is_rse:
