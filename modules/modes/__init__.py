@@ -16,10 +16,10 @@ def get_bot_modes() -> list[Type[BotMode]]:
 
     from modules.context import context
 
-    if context.rom is not None and context.rom.is_gen2:
-        from .gen2 import get_gen2_bot_modes
+    if context.rom is not None and context.rom.is_gb:
+        from .gen2 import get_gb_bot_modes
 
-        return [*get_gen2_bot_modes(), *plugin_get_additional_bot_modes()]
+        return [*get_gb_bot_modes(context.rom), *plugin_get_additional_bot_modes()]
 
     if len(_bot_modes) == 0:
         from .berry_blend import BerryBlendMode
@@ -101,10 +101,10 @@ def get_bot_mode_by_name(name: str) -> Type[BotMode] | None:
 
 
 def get_bot_listeners(rom: "ROM") -> list[BotListener]:
-    if rom.is_gen2:
-        from .gen2 import get_gen2_bot_listeners
+    if rom.is_gb:
+        from .gen2 import get_gb_bot_listeners
 
-        return [*get_gen2_bot_listeners(), *plugin_get_additional_bot_listeners()]
+        return [*get_gb_bot_listeners(rom), *plugin_get_additional_bot_listeners()]
 
     from ._listeners import (
         BattleListener,

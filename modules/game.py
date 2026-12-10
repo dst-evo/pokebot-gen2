@@ -16,7 +16,8 @@ class GameData:
     event_vars: dict[str, int]
     reverse_event_vars: dict[int, str]
     character_table: list[str]
-    is_gen2: bool = False
+    # Game Boy games (Gen 1 and 2) use RGBDS symbol files and their own text encoding.
+    is_gb: bool = False
 
 
 _loaded_game_data: dict[str, GameData] = {}
@@ -50,6 +51,17 @@ def get_game_data(rom: ROM) -> GameData:
             else:
                 symbols_file = "pokecrystal.sym"
             game_data = GameData(*_load_gen2_symbols(symbols_file), {}, {}, {}, {}, _get_gen2_character_table(), True)
+
+        case "APS":
+            game_data = GameData(
+                *_load_gen2_symbols("pokeyellow.sym"), {}, {}, {}, {}, _get_gen1_character_table(), True
+            )
+
+        case "APA":
+            game_data = GameData(*_load_gen2_symbols("pokered.sym"), {}, {}, {}, {}, _get_gen1_character_table(), True)
+
+        case "APE":
+            game_data = GameData(*_load_gen2_symbols("pokeblue.sym"), {}, {}, {}, {}, _get_gen1_character_table(), True)
 
         case "AXV":
             if rom.language is ROMLanguage.Japanese or (rom.language is ROMLanguage.English and rom.revision == 0):
@@ -298,6 +310,30 @@ def _get_gen2_character_table() -> list[str]:
     return table
 
 
+def _get_gen1_character_table() -> list[str]:
+    """
+    Character table for English Gen 1 games, based on pret/pokeyellow's `charmap.asm`. It is the
+    same as Gen 2's except for the contractions ('d, 'l, ...) and é, which live at other codes.
+    """
+    table = _get_gen2_character_table()
+    for code in range(0xD0, 0xD7):
+        table[code] = ""
+    for code in (0xE9, 0xEA, 0xEB):
+        table[code] = ""
+    for code, character in {
+        0xBA: "é",
+        0xBB: "'d",
+        0xBC: "'l",
+        0xBD: "'s",
+        0xBE: "'t",
+        0xBF: "'v",
+        0xE4: "'r",
+        0xE5: "'m",
+    }.items():
+        table[code] = character
+    return table
+
+
 def _decode_gen2_string(encoded_string: bytes, replace_newline: bool, character_table: list[str]) -> str:
     string = ""
     for i in encoded_string:
@@ -522,7 +558,7 @@ def decode_string(
     else:
         raise RuntimeError(f"Invalid value for character set: '{character_set}'.")
 
-    if _current_game_data.is_gen2 and character_set == "rom_default":
+    if _current_game_data.is_gb and character_set == "rom_default":
         return _decode_gen2_string(encoded_string, replace_newline, character_table)
 
     string = ""
@@ -592,7 +628,7 @@ def encode_string(
     else:
         raise RuntimeError(f"Invalid value for character set: '{character_set}'.")
 
-    if _current_game_data.is_gen2 and character_set == "rom_default":
+    if _current_game_data.is_gb and character_set == "rom_default":
         result = b""
         for character in string:
             if character not in character_table or character == "":

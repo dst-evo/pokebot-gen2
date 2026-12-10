@@ -253,7 +253,7 @@ def get_game_state() -> GameState:
     if context.state_cache.game_state.age_in_frames == 0:
         return context.state_cache.game_state.value
 
-    if context.rom.is_gen2:
+    if context.rom.is_gb:
         result = _get_gen2_game_state()
         context.state_cache.game_state = result
         return result
@@ -337,11 +337,22 @@ def _get_gen2_game_state() -> GameState:
     if not game_has_started():
         return GameState.TITLE_SCREEN
 
-    # wBattleMode: 0 = no battle, 1 = wild battle, 2 = trainer battle
-    if read_symbol("wBattleMode", size=1)[0] != 0:
+    if get_gb_battle_mode() != 0:
         return GameState.BATTLE
 
     return GameState.OVERWORLD
+
+
+def get_gb_battle_mode() -> int:
+    """
+    :return: 0 = not in battle, 1 = wild battle, 2 = trainer battle, for Gen 1 and Gen 2.
+    """
+    if context.rom.is_gen1:
+        # wIsInBattle uses the same values, plus -1 while the player blacks out.
+        value = read_symbol("wIsInBattle", size=1)[0]
+        return value if value in (1, 2) else 0
+
+    return read_symbol("wBattleMode", size=1)[0]
 
 
 def game_has_started() -> bool:
@@ -349,6 +360,13 @@ def game_has_started() -> bool:
     Reports whether the game has progressed past the main menu (save loaded
     or new game started.)
     """
+    if context.rom.is_gen1:
+        # Gen 1 loads the save into WRAM (sprites included) as soon as the main menu opens, and
+        # Pallet Town is map 0, so nothing in WRAM tells whether the game is running. HRAM is
+        # cleared on boot/soft reset and not part of the save, and `hMapROMBank` (the ROM bank
+        # of the current map's header, never 0) is only set once a map has been loaded.
+        return read_symbol("hMapROMBank", size=1)[0] != 0
+
     if context.rom.is_gen2:
         # The game clears WRAM on boot/soft reset, and the map ID is only set once a
         # save has been loaded or a new game has been started. (Map group 0 is unused.)

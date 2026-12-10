@@ -81,8 +81,8 @@ def main_loop() -> None:
             context.frame += 1
 
             game_state = get_game_state()
-            if context.rom.is_gen2:
-                # Gen 2 has neither Gen 3's task system nor its script context structure.
+            if context.rom.is_gb:
+                # Gen 1/2 have neither Gen 3's task system nor its script context structure.
                 script_stack = []
                 active_tasks = []
             else:

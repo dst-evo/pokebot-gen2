@@ -79,10 +79,27 @@ hashes, and test the modes. Expected to be small once Yellow works.
 Generalising `is_gen2` checks: most of them really mean "Game Boy game" and become `is_gb`; the Crystal-only ones
 (RTC, Headbutt, Rock Smash) stay `is_gen2`.
 
-## Open questions / for Dominic
+## Decisions (Dominic, 2026-12-10)
 
-1. The plan assumes Yellow is a separate profile (its own save, stats DB and Discord settings), running as its own bot
-   instance. The Pi has about 900 MB RAM, so running Crystal and Yellow side by side there needs a test.
-2. Sprites: the sprites thread is switching to Crystal sprites. Gen 1 encounters would use the same Crystal sprites by
-   dex number (shiny sprite for Crystal-shiny ones), which fits "this is what it will look like in Crystal".
-3. PR 18 (Gen 3 removal) is open; this branch will be rebased onto it once it merges.
+* **Sprites:** Gen 1 encounters use the Gen 2 (Crystal) sprites by dex number, shiny sprite for Crystal-shiny ones.
+* **Profile and database:** Yellow always has its own profile (a profile is one ROM, one save and one save state).
+  A per-profile toggle decides whether its encounters go to its own `stats.db` (default) or to the Crystal profile's.
+
+## Phase 2b: shared stats database toggle
+
+Setting in the Gen 1 profile, e.g. `stats.shared_database_profile: <crystal profile>` (empty = own database).
+
+The stats code assumes one bot per database: it loads the next encounter ID, the per-species summaries and the current
+shiny phase at startup and keeps updating them in memory. Two bots writing to one file at the same time would reuse
+encounter IDs and overwrite each other's summaries. So the toggle needs:
+
+1. A `game` column on encounters, summaries and shiny phases (schema migration; existing rows are Crystal).
+2. Encounter IDs and summary counters read and updated inside one write transaction (SQLite WAL mode plus a busy
+   timeout) instead of from startup caches.
+3. Shiny phases per game, so a Crystal shiny does not end the Yellow phase (and vice versa).
+4. Dashboard: a game filter and a combined view (the dashboard thread owns the UI part).
+
+## Open questions
+
+1. Running Crystal and Yellow side by side on the Pi (about 900 MB RAM) needs a test.
+2. PR 18 (Gen 3 removal) is open; this branch will be rebased onto it once it merges.

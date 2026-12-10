@@ -513,7 +513,11 @@ class LibmgbaEmulator:
                 bank = memory.sramCurrentBank
             base, offset, region_end = memory.sram, bank * 0x2000 + (address - 0xA000), (bank + 1) * 0x2000
         elif 0xC000 <= address < 0xD000:
-            base, offset, region_end = memory.wram, address - 0xC000, 0x1000
+            # mGBA stores WRAM bank 0 followed by banks 1-7, so while bank 1 is mapped at $D000
+            # (always the case in Gen 1, which does not switch WRAM banks) a read may continue
+            # from $CFFF into $D000. Gen 1 has structs that do, such as `wEnemyMon`.
+            region_end = 0x2000 if max(1, memory.wramCurrentBank) == 1 else 0x1000
+            base, offset = memory.wram, address - 0xC000
         elif 0xD000 <= address < 0xE000:
             if bank == 0:
                 bank = max(1, memory.wramCurrentBank)

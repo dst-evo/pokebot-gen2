@@ -45,14 +45,18 @@ class EncounterInfo:
         if catch_filters_result is True:
             catch_filters_result = "Match"
 
-        if context.rom.is_gen2:
-            from modules.map_gen2 import get_current_map, get_player_coordinates
-            from modules.pokemon_gen2 import get_gen2_encounter_type
+        if context.rom.is_gb:
+            if context.rom.is_gen1:
+                from modules.map_gen1 import get_current_map, get_player_coordinates
+                from modules.pokemon_gen1 import get_gen1_encounter_type as get_gb_encounter_type
+            else:
+                from modules.map_gen2 import get_current_map, get_player_coordinates
+                from modules.pokemon_gen2 import get_gen2_encounter_type as get_gb_encounter_type
 
             return cls(
                 pokemon=pokemon,
                 encounter_time=datetime.now(timezone.utc),
-                type=type if type is not None else get_gen2_encounter_type(),
+                type=type if type is not None else get_gb_encounter_type(),
                 value=judge_encounter(pokemon),
                 map=get_current_map(),
                 coordinates=get_player_coordinates(),
@@ -118,7 +122,9 @@ def is_repeat_encounter(pokemon: "Pokemon") -> bool:
 
 
 def _save_pokemon_file(pokemon: "Pokemon") -> None:
-    if context.rom.is_gen2:
+    if context.rom.is_gb:
+        # Gen 1 Pokémon are exported as the Gen 2 Pokémon they become, which PKHeX can import
+        # straight into a Crystal save.
         save_pk2(pokemon)
     else:
         save_pk3(pokemon)
@@ -162,7 +168,7 @@ def judge_encounter(pokemon: "Pokemon") -> EncounterValue:
         return EncounterValue.CustomFilterMatch
 
     # Gen 2 roamers (Raikou, Entei) are not tracked yet.
-    roamer = get_roamer() if not context.rom.is_gen2 else None
+    roamer = get_roamer() if not context.rom.is_gb else None
     if (
         roamer is not None
         and roamer.personality_value == pokemon.personality_value
@@ -189,7 +195,7 @@ def log_encounter(encounter_info: EncounterInfo) -> None:
 
     log_entry = context.stats.log_encounter(encounter_info)
     if context.config.logging.log_encounters_to_console:
-        if context.rom.is_gen2:
+        if context.rom.is_gb:
             print_stats_gen2(context.stats.get_global_stats(), encounter_info)
         else:
             print_stats(context.stats.get_global_stats(), encounter_info)
@@ -198,8 +204,9 @@ def log_encounter(encounter_info: EncounterInfo) -> None:
         context.stats.reset_shiny_phase(log_entry)
 
     # Generate the bot message shown below the video
-    if context.rom.is_gen2:
+    if context.rom.is_gb:
         fun_facts = [
+            *(["Shiny\xa0in\xa0Crystal!"] if context.rom.is_gen1 and pokemon.is_shiny else []),
             f"DVs:\xa0{pokemon.dvs.attack}/{pokemon.dvs.defense}/{pokemon.dvs.speed}/{pokemon.dvs.special}",
             f"Item:\xa0{pokemon.held_item.name if pokemon.held_item is not None else '-'}",
             f"Hidden\xa0Power:\xa0{pokemon.dvs.hidden_power_type}",
@@ -224,7 +231,7 @@ def log_encounter(encounter_info: EncounterInfo) -> None:
             species_name += " ♀"
     if pokemon.species.name == "Unown":
         species_name += f" ({pokemon.unown_letter})"
-    if pokemon.species.name == "Wurmple" and not context.rom.is_gen2:
+    if pokemon.species.name == "Wurmple" and not context.rom.is_gb:
         fun_facts.append(f"Evo: {pokemon.wurmple_evolution.title()}")
 
     match encounter_info.battle_action:
