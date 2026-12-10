@@ -18,11 +18,27 @@
 <div id="label_container"></div>
 
 <style>
+    :root {
+        /* Same palette as the encounter dashboard (dashboard-common.css). */
+        --bg: #0b0e13;
+        --panel: rgba(18, 22, 30, .93);
+        --card: #1a202b;
+        --card-hover: #222a38;
+        --line: #2a3342;
+        --text: #e8ecf2;
+        --muted: #8693a6;
+        --accent: #5b8cff;
+        --accent2: #35d6c3;
+        --hot: #ffd166;
+        --danger: #ff6b6b;
+        color-scheme: dark;
+    }
     html, body {
         margin: 0;
         padding: 0;
-        background-color: #333;
-        color: #fff;
+        background-color: var(--bg);
+        color: var(--text);
+        font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     }
     p {
         padding: .25rem 1rem;
@@ -34,16 +50,16 @@
     }
     div.label {
         opacity: 0;
-        background-color: rgba(85, 85, 85, .2);
-        border: 3px #555 solid;
+        background-color: color-mix(in srgb, var(--accent) 15%, transparent);
+        border: 3px var(--accent) solid;
         box-sizing: border-box;
     }
     div.label span {
-        background-color: #555;
+        background-color: var(--panel);
         padding: 2px 5px;
 
         font-family: monospace;
-        color: #fff;
+        color: var(--text);
         font-size: 16px;
         font-weight: bold;
     }
@@ -159,7 +175,7 @@
         canvas.width  = TILE_SIZE * (largestX - lowestX);
         canvas.height = TILE_SIZE * (largestY - lowestY);
 
-        context.fillStyle = "#333";
+        context.fillStyle = "#0b0e13"; // --bg
         context.fillRect(0, 0, canvas.width, canvas.height);
 
         for (const map of Object.values(mapData)) {

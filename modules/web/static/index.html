@@ -17,7 +17,7 @@
 <div id="screen_connection_lost">Connection Lost.<br/>Retrying&hellip;</div>
 
 <div id="header">
-    <button type="button" id="themeSelector"></button>
+    <a href="/dashboard">Dashboard</a>
     <a href="/static/api-doc.html" target="_blank">API Documentation</a>
 </div>
 
@@ -338,9 +338,9 @@
         document.getElementById("player_name").innerText = data.name;
         document.getElementById("player_gender").innerText = data.gender;
         if (data.gender === "male") {
-            document.getElementById("player_gender").style.color = "#058";
+            document.getElementById("player_gender").style.color = "var(--accent)";
         } else {
-            document.getElementById("player_gender").style.color = "#909";
+            document.getElementById("player_gender").style.color = "var(--danger)";
         }
         document.getElementById("trainer_id").innerText = data.trainer_id.toString();
         document.getElementById("secret_id").innerText = data.secret_id.toString();
@@ -387,11 +387,11 @@
             const hpPercentage = (100 * data[index].current_hp / data[index].total_hp)
             hpBarColoured.style.width = `${hpPercentage}%`;
             if (hpPercentage < 20) {
-                hpBarColoured.style.backgroundColor = "#b00";
+                hpBarColoured.style.backgroundColor = "var(--danger)";
             } else if (hpPercentage < 50) {
-                hpBarColoured.style.backgroundColor = "#cc0";
+                hpBarColoured.style.backgroundColor = "var(--hot)";
             } else {
-                hpBarColoured.style.backgroundColor = "#080";
+                hpBarColoured.style.backgroundColor = "var(--accent2)";
             }
             hpBar.append(hpBarColoured);
 
@@ -720,42 +720,6 @@
         context.stroke();
     }
 
-    const themes = [
-        // Dark Theme
-        {
-            '--background-color': '#333',
-            '--text-color': '#fff',
-            '--background-image': 'none'
-        },
-
-        // Light Theme
-        {
-            '--background-color': '#fff',
-            '--text-color': '#333',
-            '--background-image': 'none'
-        }
-    ];
-
-    let themeSelector = document.getElementById("themeSelector");
-    if (localStorage.getItem("themeIndex") === "1" || !window.matchMedia("(prefers-color-scheme: dark)").matches) {
-        setTheme(1);
-    } else {
-        setTheme(0);
-    }
-
-    // Function to change the theme
-    function setTheme(themeIndex) {
-        // Save the selected theme index to localStorage
-        localStorage.setItem("themeIndex", themeIndex.toString());
-
-        for (const property in themes[themeIndex]) {
-            document.documentElement.style.setProperty(property, themes[themeIndex][property]);
-        }
-
-        themeSelector.innerText = themeIndex === 0 ? "Light Theme" : "Dark Theme";
-        themeSelector.onclick = () => setTheme(themeIndex === 0 ? 1 : 0);
-    }
-
     const held_buttons = new Set();
     const key_map = {
         "ArrowUp": "Up",
@@ -943,10 +907,23 @@
 
 <style id="theme-styles">
     :root {
-        --background-color: #333;
-        --text-color: #fff;
-        --background-image: None;
-        /* Add other theme-related variables here */
+        /* Same palette as the encounter dashboard (dashboard-common.css). */
+        --bg: #0b0e13;
+        --panel: rgba(18, 22, 30, .93);
+        --card: #1a202b;
+        --card-hover: #222a38;
+        --line: #2a3342;
+        --text: #e8ecf2;
+        --muted: #8693a6;
+        --accent: #5b8cff;
+        --accent2: #35d6c3;
+        --hot: #ffd166;
+        --danger: #ff6b6b;
+
+        --background-color: var(--bg);
+        --text-color: var(--text);
+        --background-image: none;
+        color-scheme: dark;
     }
 
     html,
@@ -956,17 +933,20 @@
         background-image: var(--background-image);
         background-color: var(--background-color);
         color: var(--text-color);
-        font-family: serif;
+        font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     }
 
+    a { color: var(--accent); }
+
     #header {
-        background-color: rgba(128, 128, 128, .5);
+        background-color: var(--panel);
+        border-bottom: 1px solid var(--line);
         padding: 0 .5rem;
     }
 
     #header a, #header button {
         cursor: pointer;
-        background-color: rgba(128, 128, 128, .5);
+        background-color: var(--card);
         text-decoration: none;
         color: var(--text-color);
         margin-left: .5rem;
@@ -974,11 +954,11 @@
         display: inline-block;
         font-size: 1rem;
         border: 0;
-        font-family: serif;
+        font: inherit;
     }
 
     #header a:hover, #header button:hover {
-        background-color: rgba(128, 128, 128, .75);
+        background-color: var(--card-hover);
     }
 
     #first_row > div,
@@ -992,14 +972,14 @@
     }
 
     .none {
-        color: #aaa;
+        color: var(--muted);
     }
 
     #video_container {
         margin: 1rem;
         display: inline-block;
         padding: 0 !important;
-        border: 1px #000 solid;
+        border: 1px var(--line) solid;
         margin-right: 1rem;
         box-sizing: border-box;
         aspect-ratio: 1.5;
@@ -1016,7 +996,7 @@
 
     #gba_video_placeholder {
         cursor: pointer;
-        background-color: rgba(255, 0, 0, .1);
+        background-color: var(--card);
         display: flex;
         justify-content: center;
         align-items: center;
@@ -1029,7 +1009,7 @@
     }
 
     #gba_video_placeholder:hover {
-        background-color: rgba(255, 0, 0, .2);
+        background-color: var(--card-hover);
     }
 
     @media screen and (max-width: 520px) {
@@ -1062,8 +1042,8 @@
     .party-entry .hp-bar,
     .party-entry .exp-bar {
         width: 200px;
-        background-color: #ddd;
-        border: 1px #888 solid;
+        background-color: var(--card-hover);
+        border: 1px var(--line) solid;
     }
 
     .party-entry .hp-bar {
@@ -1079,11 +1059,12 @@
     .party-entry .hp-bar div,
     .party-entry .exp-bar div {
         height: 100%;
-        background-color: #5ae;
+        background-color: var(--accent);
     }
 
     .encounter-container {
-        border: 1px #ccc solid;
+        border: 1px var(--line) solid;
+        background-color: var(--card);
         margin: 1rem 1rem 3rem;
     }
 
@@ -1118,7 +1099,7 @@
         text-align: center;
         width: 80px;
         padding: .25rem .5rem;
-        background-color: rgba(0, 0, 0, 0.2);
+        background-color: var(--card-hover);
     }
 
     @media screen and (max-width: 479px) {
@@ -1133,7 +1114,7 @@
     }
 
     #mini_map {
-        border: 1px #000 solid;
+        border: 1px var(--line) solid;
         box-sizing: border-box;
         margin: 1rem 0;
         max-width: 100%;
@@ -1164,7 +1145,7 @@
 
     #log small {
         font-size: 75%;
-        color: #888;
+        color: var(--muted);
         margin-right: 10px;
     }
 
@@ -1180,17 +1161,17 @@
         justify-content: center;
         align-items: center;
         text-align: center;
-        color: #000;
+        color: var(--bg);
         font-size: 3rem;
     }
 
     #screen_loading {
-        background-color: rgba(255, 240, 80, 0.75);
+        background-color: color-mix(in srgb, var(--hot) 85%, transparent);
     }
 
     #screen_connection_lost {
         display: none;
-        background-color: rgba(255, 120, 120, 0.75);
+        background-color: color-mix(in srgb, var(--danger) 85%, transparent);
     }
 </style>
 </body>

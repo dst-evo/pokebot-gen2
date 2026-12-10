@@ -1,35 +1,33 @@
 /* Shared by the dashboard pages (dashboard.html and dashboard-history.html.) */
 
 :root {
-    --bg: #f4f4f2;
-    --surface-1: #ffffff;
-    --surface-2: #f0f0ee;
-    --border: #e2e2df;
-    --text-primary: #191919;
-    --text-secondary: #666666;
-    --series-1: #257de0;
-    --good: #0a8a1f;
-    --warning: #b7790a;
-    --critical: #dc3c3d;
-    --shiny: #b7790a;
-    --shiny-bg: #fff4d6;
-}
+    /* Dashboard palette (dark only). */
+    --bg: #0b0e13;
+    --panel: rgba(18, 22, 30, .93);
+    --card: #1a202b;
+    --card-hover: #222a38;
+    --line: #2a3342;
+    --text: #e8ecf2;
+    --muted: #8693a6;
+    --accent: #5b8cff;
+    --accent2: #35d6c3;
+    --hot: #ffd166;
+    --danger: #ff6b6b;
 
-@media (prefers-color-scheme: dark) {
-    :root {
-        --bg: #111111;
-        --surface-1: #191919;
-        --surface-2: #222222;
-        --border: #2e2e2e;
-        --text-primary: #efefef;
-        --text-secondary: #9c9c9c;
-        --series-1: #338ced;
-        --good: #0aac23;
-        --warning: #fbb315;
-        --critical: #eb6263;
-        --shiny: #fbb315;
-        --shiny-bg: #3a2f12;
-    }
+    /* What the rest of this file uses, in terms of the palette. */
+    --surface-1: var(--card);
+    --surface-2: var(--card-hover);
+    --border: var(--line);
+    --text-primary: var(--text);
+    --text-secondary: var(--muted);
+    --series-1: var(--accent);
+    --good: var(--accent2);
+    --warning: var(--hot);
+    --critical: var(--danger);
+    --shiny: var(--hot);
+    --shiny-bg: color-mix(in srgb, var(--hot) 12%, var(--card));
+
+    color-scheme: dark;
 }
 
 * { box-sizing: border-box; }
@@ -94,13 +92,14 @@ h2 { font-size: 14px; margin: 0 0 12px; font-weight: 600; }
 .tooltip {
     position: absolute;
     pointer-events: none;
-    background: var(--surface-1);
+    background: var(--panel);
+    backdrop-filter: blur(4px);
     border: 1px solid var(--border);
     border-radius: 6px;
     padding: 6px 8px;
     font-size: 12px;
     white-space: nowrap;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, .15);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, .45);
     display: none;
     transform: translate(-50%, -100%);
 }
@@ -128,6 +127,7 @@ th { color: var(--text-secondary); font-weight: 500; font-size: 12px; }
 td.num, th.num { text-align: right; }
 tr:last-child td { border-bottom: 0; }
 td img { width: 32px; height: 32px; image-rendering: pixelated; vertical-align: middle; margin: -6px 4px -6px -4px; }
+tbody tr:hover td { background: color-mix(in srgb, var(--card-hover) 60%, transparent); }
 tr.shiny td { background: var(--shiny-bg); }
 tr.new td { animation: flash 1.5s ease-out; }
 @keyframes flash { from { background: color-mix(in srgb, var(--series-1) 22%, transparent); } }
