@@ -8,6 +8,14 @@
 # encounters, the database would have a size of about 190 MB.
 log_encounters: false
 
+# Write this profile's statistics into another profile's database instead of its own, by
+# naming that profile (its folder in `profiles/`). For example, set this to the name of
+# your Crystal profile in your Yellow profile to see the encounters of both games in one
+# place (dashboard, totals, Pokédex progress.) Each encounter records which game it is
+# from, and each game keeps its own shiny phase.
+# Leave it empty ("") to use this profile's own `stats.db`.
+shared_stats_database: ""
+
 # Show a desktop notification if a shiny, roamer, or Pokémon matching your
 # Custom Catch Filters is encountered, or the bot is switched to manual
 # mode.

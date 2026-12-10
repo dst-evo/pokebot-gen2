@@ -203,6 +203,7 @@ class Logging(BaseConfig):
     desktop_notifications: bool = True
     shiny_gifs: bool = True
     tcg_cards: bool = True
+    shared_stats_database: str = ""
 
     @model_validator(mode="before")
     @classmethod
