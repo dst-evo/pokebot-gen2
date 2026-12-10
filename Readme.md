@@ -200,7 +200,7 @@ Tested on a Raspberry Pi 3 (about 1 GB RAM) with 64-bit Raspberry Pi OS / Debian
 | Service                     | What it runs | Change it in |
 |-----------------------------|--------------|--------------|
 | `pokebot.service`           | The bot, headless, no audio or video. By default Soft Resets at 8× speed. | [`pi/pokebot.service`](pi/pokebot.service): profile, mode and speed |
-| `pokebot-dashboard.service` | The standalone dashboard on **port 251**: `http://<pi address>:251/` | [`pi/pokebot-dashboard.service`](pi/pokebot-dashboard.service) |
+| `pokebot-dashboard.service` | The standalone dashboard on **127.0.0.1:251**, opened through the login portal at `https://pk2db.dst-evo.ch` (sandboxed, read-only) | [`pi/pokebot-dashboard.service`](pi/pokebot-dashboard.service) |
 
 **Disk space**
 

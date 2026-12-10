@@ -57,7 +57,7 @@ Run `./pi/update.sh` again after every update, and after you edit a service file
 | Service                     | What it runs |
 |-----------------------------|--------------|
 | `pokebot.service`           | The bot, headless, without audio or video. It restarts if it crashes. |
-| `pokebot-dashboard.service` | The standalone dashboard on **port 251**: `http://<pi address>:251/` |
+| `pokebot-dashboard.service` | The standalone dashboard on **127.0.0.1:251**, opened through the login portal at `https://pk2db.dst-evo.ch` (sandboxed, read-only) |
 
 Useful commands:
 

@@ -5,7 +5,7 @@
 # Run it as your normal user:   ./pi/update.sh
 #
 #   pokebot.service            the bot itself, headless (profile and mode are set in that file)
-#   pokebot-dashboard.service  the encounter dashboard on port 251
+#   pokebot-dashboard.service  the encounter dashboard on 127.0.0.1:251 (behind the login portal)
 #
 # The bot needs libmgba-py in mgba/. There is no prebuilt one for ARM Linux:
 # build it once with pi/build-libmgba.sh.
