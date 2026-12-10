@@ -7,7 +7,7 @@
 Every encounter goes through the custom catch filters. Use them to stop for Pokémon that aren't shiny but that you
 still want, such as perfect DVs or a particular Hidden Power.
 
-When a filter matches, the bot treats the Pokémon like a shiny: it makes a save state, writes a `.pk2` file if
+When a filter matches, the bot treats the Pokémon like a shiny: it makes a save state, writes a `.pk2` or `.pk1` file if
 `save_pk2.custom` is on, sends the `custom_filter_pokemon_encounter` [Discord message](Configuration%20-%20Discord.md)
 and switches to Manual mode, so you can catch it. Matches don't end the shiny phase.
 

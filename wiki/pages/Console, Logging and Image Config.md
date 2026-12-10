@@ -31,21 +31,24 @@ Print each wild encounter (and gift Pokémon) with its DVs, and the current phas
 Make a save state in the profile's `states/` folder when a shiny or custom filter match appears. This setting isn't
 in the template; add it to `logging.yml` to turn it off.
 
-## Save Pokémon files (.pk2)
+## Save Pokémon files (.pk2 / .pk1)
 
-The bot can write single Pokémon as `.pk2` files, which the [PKHeX save editor](https://github.com/kwsch/PKHeX)
-opens and can import into a Crystal save.
+The bot can write single Pokémon as files for the [PKHeX save editor](https://github.com/kwsch/PKHeX): `.pk2` files
+in Crystal, `.pk1` files in Yellow, Red and Blue. The setting is called `save_pk2` for both.
 
 The files go into `profiles/<profile name>/pokemon/` and are named
-`<dex number> <★ if shiny> - <name> [<DV sum>] - <DV bytes>.pk2`, for example
-`155 ★ - Cyndaquil [54] - EAAA.pk2`.
+`<dex number> <★ if shiny> - <name> [<DV sum>] - <DV bytes>.pk2` (or `.pk1`), for example
+`155 ★ - Cyndaquil [54] - EAAA.pk2` or `25 ★ - Pikachu [40] - AAAA.pk1`. In Gen 1, the ★ means the Pokémon will be
+shiny once it is moved to Gen 2.
 
-A `.pk2` file holds the 48-byte party data plus the original trainer's name (the player) and the nickname, in the
-73-byte single-Pokémon format that PKHeX reads. Pokémon from Yellow, Red and Blue are written as the Gen 2 Pokémon
-they become when traded through the Time Capsule.
+- A `.pk2` file holds the 48-byte party data plus the original trainer's name (the player) and the nickname, in
+  the 73-byte single-Pokémon format that PKHeX reads.
+- A `.pk1` file holds the Pokémon as it is in the Gen 1 game: the 44-byte party data, the original trainer's name
+  and the nickname, in PKHeX's 69-byte format. It keeps the DVs, so PKHeX can import it into a Gen 1 save or move it
+  into a Crystal save, where a Pokémon with shiny DVs shows up shiny.
 
 `save_pk2` - each option is `true` or `false`. Older config files call this section `save_pk3`, which still works.
-- `shiny` - write shinies, including ones on the catch block list.
+- `shiny` - write shinies (in Gen 1: shiny once moved to Gen 2), including ones on the catch block list.
 - `custom` - write Pokémon that match your custom catch filters.
 - `roamer` - has no effect yet: the bot doesn't recognise Raikou and Entei as roamers.
 

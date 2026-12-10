@@ -19,7 +19,7 @@ picked once a save is loaded.
 - **Wild battles:** the bot reads the wild Pokémon's DVs when the battle starts and logs the encounter. A
   non-shiny is run from. RUN is chosen until the bot gets away, so lead with a Pokémon that is faster than the
   wild Pokémon.
-- **Shinies and custom filter matches:** the bot makes a save state, writes a `.pk2` file (see
+- **Shinies and custom filter matches:** the bot makes a save state, writes a `.pk2` file (`.pk1` in Gen 1, see
   [logging](Console,%20Logging%20and%20Image%20Config.md)) and switches to Manual mode. You catch it yourself.
 - **Trainer battles:** not handled. The bot switches to Manual mode.
 - **Space:** the bot checks that the party or the current PC box has room after every wild battle, after every

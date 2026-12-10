@@ -13,7 +13,7 @@ the profile:
 | `stats.db`              | The [statistics database](Customisation%20-%20Statistics%20Database.md) |
 | `saves/`                | Copies of the newest 25 in-game saves |
 | `states/`               | Save states, including the ones made for shinies (never deleted) |
-| `pokemon/`              | `.pk2` files of shinies and custom filter matches |
+| `pokemon/`              | `.pk2` files (`.pk1` in Gen 1) of shinies and custom filter matches |
 | `screenshots/`          | Screenshots (`F12`) and OBS screenshots |
 | `soft_reset_frames.json`| RNG states that Soft Resets and Rock Smash have already used |
 

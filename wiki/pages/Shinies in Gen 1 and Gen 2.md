@@ -45,13 +45,13 @@ Gen 1 and Gen 2 use the same RNG and the same DV layout, so the odds are the sam
 
 1. It writes a save state into the profile's `states/` folder (unless `create_save_state_for_shiny` is off in
    `logging.yml`).
-2. It writes a `.pk2` file into the profile's `pokemon/` folder (see
-   [logging](Console,%20Logging%20and%20Image%20Config.md)). A Gen 1 Pokémon is written as the Gen 2 Pokémon it
-   becomes, so PKHeX can import it straight into a Crystal save.
+2. It writes a PKHeX file into the profile's `pokemon/` folder (see
+   [logging](Console,%20Logging%20and%20Image%20Config.md)): a `.pk2` in Crystal, a `.pk1` in Gen 1. A `.pk1` keeps
+   the DVs, so PKHeX can import it into a Gen 1 save or move it into a Crystal save, where it shows up shiny.
 3. It shows a desktop notification and sends the Discord message, if those are turned on.
 4. It switches to Manual mode, and the shiny phase starts over. Catch it yourself.
 
-A shiny on the [catch block list](Configuration%20-%20Catch%20Block%20List.md) is logged and its `.pk2` is still
+A shiny on the [catch block list](Configuration%20-%20Catch%20Block%20List.md) is logged and its `.pk2` or `.pk1` is still
 written, but the bot runs from it and keeps hunting.
 
 ## Guaranteed shinies
