@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Black formatting
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: psf/black@stable
+        with:
+          options: "--line-length 120 --check --diff"
+
+  test:
+    name: Tests (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.11 is the oldest supported version, 3.13 is what the Raspberry Pi runs,
+        # 3.14 is the recommended one.
+        python-version: ["3.11", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      # libmgba-py's Linux build links against the system's libmgba, and sounddevice needs PortAudio.
+      - name: Install system libraries
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends libmgba0.10t64 libportaudio2
+
+      # This runs the bot's own installer (as on a first start), which also downloads libmgba-py.
+      - name: Install requirements
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install -q --upgrade pip
+          .venv/bin/python -c "from requirements import update_requirements; import sys; sys.exit(0 if update_requirements(ask_for_confirmation=False) else 1)"
+
+      - name: Check that libmgba-py loads
+        run: .venv/bin/python -c "import mgba.core, mgba.gb; print('libmgba-py OK')"
+
+      # No ROMs are available here, so only tests that do not need one run (the Gen 3
+      # end-to-end tests are skipped, see `tests/__init__.py`.)
+      - name: Run tests
+        run: .venv/bin/python -m unittest discover -s tests -t . -v
+
+      - name: Start the bot's command line
+        run: .venv/bin/python pokebot.py --help

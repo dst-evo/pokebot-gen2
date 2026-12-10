@@ -1,0 +1,201 @@
+"""
+Tests for the stats database with Gen 2 (DV-based) encounters, and that the dashboard reads
+what the bot writes. These do not need a ROM.
+
+Run with: python -m unittest tests.test_stats_database
+"""
+
+import sqlite3
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+from tests.gen2_fixtures import CYNDAQUIL, SENTRET, SHINY_DV_BYTES, UNOWN, make_pokemon
+
+
+def log_all_encounters():
+    """Turns on `logging.log_encounters`, so that every encounter is stored (not only shinies.)"""
+    from modules.context import context
+
+    logging_config = context.config.logging.model_copy(update={"log_encounters": True})
+    return mock.patch.object(context.config, "logging", logging_config)
+
+
+class TestStatsDatabase(unittest.TestCase):
+    def setUp(self):
+        self._directory = tempfile.TemporaryDirectory()
+        self.profile = SimpleNamespace(path=Path(self._directory.name))
+        self.time = datetime.now(timezone.utc) - timedelta(minutes=30)
+        self.databases = []
+
+    def tearDown(self):
+        for database in self.databases:
+            database._connection.close()
+        self._directory.cleanup()
+
+    def open_database(self):
+        from modules.stats import StatsDatabase
+
+        database = StatsDatabase(self.profile)
+        self.databases.append(database)
+        return database
+
+    def log(self, database, pokemon, bot_mode: str = "Spin"):
+        from modules.battle_state import EncounterType
+        from modules.encounter import EncounterInfo, EncounterValue
+
+        self.time += timedelta(seconds=10)
+        info = EncounterInfo(
+            pokemon=pokemon,
+            encounter_time=self.time,
+            type=EncounterType.Land,
+            value=EncounterValue.Shiny if pokemon.is_shiny else EncounterValue.Trash,
+            map=SimpleNamespace(name="ROUTE_29"),
+            coordinates=(12, 7),
+            bot_mode=bot_mode,
+            catch_filters_result=None,
+        )
+        return database.log_encounter(info)
+
+    def test_new_database_is_empty(self):
+        from modules.stats import current_schema_version
+
+        database = self.open_database()
+        self.assertEqual(database._get_schema_version(), current_schema_version)
+        self.assertEqual(database.get_global_stats().totals.total_encounters, 0)
+        self.assertIsNone(database.last_encounter)
+        self.assertTrue((self.profile.path / "stats.db").is_file())
+
+    def test_logs_dv_based_values(self):
+        database = self.open_database()
+        # Atk 1 / Def 2 / Spe 3 / Spc 4, so HP DV is 0b1010 = 10 and the sum is 20.
+        encounter = self.log(database, make_pokemon(SENTRET, b"\x12\x34"))
+        self.assertEqual(encounter.iv_sum, 20)
+        self.assertEqual(encounter.shiny_value, 8 + 7 + 6 + 1)
+        self.assertFalse(encounter.is_shiny)
+        self.assertEqual(encounter.map, "ROUTE_29")
+        self.assertEqual(encounter.coordinates, "12:7")
+
+        totals = database.get_global_stats().totals
+        self.assertEqual(totals.total_encounters, 1)
+        self.assertEqual(totals.shiny_encounters, 0)
+        self.assertEqual(totals.total_highest_iv_sum.value, 20)
+        self.assertEqual(totals.total_lowest_sv.value, 22)
+
+    def test_shiny_counts_and_phase_records(self):
+        database = self.open_database()
+        for dv_bytes in (b"\x00\x00", b"\xff\xff", b"\xfa\xa9"):
+            self.log(database, make_pokemon(SENTRET, dv_bytes))
+        self.log(database, make_pokemon(SENTRET, SHINY_DV_BYTES))
+
+        totals = database.get_global_stats().totals
+        self.assertEqual(totals.total_encounters, 4)
+        self.assertEqual(totals.shiny_encounters, 1)
+        self.assertEqual(totals.total_highest_iv_sum.value, 75)
+        self.assertEqual(totals.total_lowest_iv_sum.value, 0)
+
+        phase = database.current_shiny_phase
+        self.assertEqual(phase.encounters, 4)
+        # The shiny itself does not count towards 'closest to shiny' in its own phase.
+        self.assertEqual(phase.lowest_sv.value, 1)
+        self.assertEqual(phase.highest_sv.value, 31)
+        self.assertEqual(phase.longest_streak.value, 4)
+
+    def test_reset_shiny_phase_starts_a_new_phase(self):
+        database = self.open_database()
+        self.log(database, make_pokemon(SENTRET, b"\x00\x00"))
+        shiny = self.log(database, make_pokemon(SENTRET, SHINY_DV_BYTES))
+        database.reset_shiny_phase(shiny)
+        self.assertIsNone(database.current_shiny_phase)
+
+        self.log(database, make_pokemon(CYNDAQUIL, b"\x00\x00"))
+        self.assertEqual(database.current_shiny_phase.shiny_phase_id, 2)
+        self.assertEqual(database.current_shiny_phase.encounters, 1)
+
+        shiny_log = database.get_shiny_log()
+        self.assertEqual(len(shiny_log), 1)
+        self.assertEqual(shiny_log[0].encounters, 2)
+        self.assertEqual(shiny_log[0].shiny_encounter.species_name, "Sentret")
+
+    def test_unown_letters_are_counted_separately(self):
+        database = self.open_database()
+        self.log(database, make_pokemon(UNOWN, b"\x00\x00"))  # A
+        self.log(database, make_pokemon(UNOWN, b"\x00\x00"))  # A
+        self.log(database, make_pokemon(UNOWN, SHINY_DV_BYTES))  # V
+
+        summaries = database._encounter_summaries
+        names = sorted(summary.species_name for summary in summaries.values())
+        self.assertEqual(names, ["Unown (A)", "Unown (V)"])
+        self.assertEqual(summaries[20100].total_encounters, 2)
+
+        # Letters survive a restart of the bot.
+        reopened = self.open_database()
+        names = sorted(summary.species_name for summary in reopened._encounter_summaries.values())
+        self.assertEqual(names, ["Unown (A)", "Unown (V)"])
+
+    def test_only_encounters_of_interest_are_stored_by_default(self):
+        from modules.context import context
+
+        database = self.open_database()
+        self.assertFalse(context.config.logging.log_encounters)
+        self.log(database, make_pokemon(SENTRET, b"\x00\x00"))
+        self.log(database, make_pokemon(SENTRET, SHINY_DV_BYTES))
+        self.assertEqual(database.count_encounters(), 1)
+        self.assertTrue(
+            database.has_encounter_with_personality_value(make_pokemon(SENTRET, SHINY_DV_BYTES).personality_value)
+        )
+
+    def test_stored_encounters_come_back_as_gen2_pokemon(self):
+        from modules.pokemon_gen2 import PokemonGen2
+
+        with log_all_encounters():
+            database = self.open_database()
+            self.log(database, make_pokemon(CYNDAQUIL, b"\x6b\xfe", level=7))
+            self.log(database, make_pokemon(CYNDAQUIL, SHINY_DV_BYTES, level=8))
+
+        reopened = self.open_database()
+        self.assertEqual(reopened.last_encounter.encounter_id, 2)
+        log = reopened.get_encounter_log()
+        self.assertEqual(len(log), 2)
+        for encounter in log:
+            self.assertIsInstance(encounter.pokemon, PokemonGen2)
+        self.assertEqual({encounter.pokemon.level for encounter in log}, {7, 8})
+        self.assertEqual(reopened.get_global_stats().totals.total_encounters, 2)
+        self.assertEqual(reopened._next_encounter_id, 3)
+
+    def test_dashboard_reads_what_the_bot_writes(self):
+        from modules.web.dashboard import DashboardData
+
+        with log_all_encounters():
+            database = self.open_database()
+            for dv_bytes in (b"\x00\x00", b"\xff\xff", b"\xfa\xa9"):
+                self.log(database, make_pokemon(CYNDAQUIL, dv_bytes), bot_mode="Soft Resets")
+
+        snapshot = DashboardData(self.profile.path / "stats.db", "test").snapshot()
+        self.assertNotIn("stale", snapshot)
+        self.assertEqual(snapshot["totals"]["encounters"], 3)
+        self.assertEqual(snapshot["totals"]["logged_encounters"], 3)
+        self.assertEqual(snapshot["phase"]["encounters"], 3)
+        self.assertEqual(snapshot["phase"]["records"]["best_dv_sum"]["dv_sum"], 75)
+        self.assertEqual(snapshot["phase"]["records"]["closest_to_shiny"]["dvs_off"], 1)
+        self.assertEqual(snapshot["recent"][0]["encounter_id"], 3)
+        self.assertEqual(snapshot["species"][0]["species_name"], "Cyndaquil")
+
+    def test_refuses_newer_schema(self):
+        from modules.stats import StatsDatabaseSchemaTooNew, current_schema_version
+
+        self.open_database()._connection.close()
+        self.databases.clear()
+        connection = sqlite3.connect(self.profile.path / "stats.db")
+        connection.execute("UPDATE schema_version SET version = ?", (current_schema_version + 1,))
+        connection.commit()
+        connection.close()
+        with self.assertRaises(StatsDatabaseSchemaTooNew):
+            self.open_database()
+
+
+if __name__ == "__main__":
+    unittest.main()
