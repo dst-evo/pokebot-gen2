@@ -28,6 +28,23 @@ fi
 export CFLAGS="-Wno-error=incompatible-pointer-types -I$B/pyhdr/usr/include -I$B/pyhdr/usr/include/python$PYVER -I$B/pyhdr/usr/include/$ARCH/python$PYVER"
 # libmgba-py's own Linux build assumes mGBA's Docker image; use the local mgba-src like on macOS.
 sed -i 's/("Windows", "Darwin")/("Windows", "Darwin", "Linux")/' _config.py
+# The bindings declare mGBA's e-Reader card scanner, which mGBA only builds with ffmpeg.
+# The bot never uses it, so stub it out. Also link libm explicitly.
+cat > ereader-stubs.c <<'EOF'
+#include <stdbool.h>
+#include <stddef.h>
+struct EReaderScan;
+struct EReaderScan* EReaderScanLoadImage(const void* p, unsigned w, unsigned h, unsigned s) { return NULL; }
+struct EReaderScan* EReaderScanLoadImageA(const void* p, unsigned w, unsigned h, unsigned s) { return NULL; }
+struct EReaderScan* EReaderScanLoadImage8(const void* p, unsigned w, unsigned h, unsigned s) { return NULL; }
+void EReaderScanDestroy(struct EReaderScan* scan) {}
+bool EReaderScanCard(struct EReaderScan* scan) { return false; }
+void EReaderScanOutputBitmap(const struct EReaderScan* scan, void* output, size_t stride) {}
+bool EReaderScanSaveRaw(const struct EReaderScan* scan, const char* filename, bool strict) { return false; }
+EOF
+grep -q ereader-stubs.c _builder.py || \
+  sed -i 's|    path_to_libmgba_py / "sio.c",|    path_to_libmgba_py / "sio.c",\n    path_to_libmgba_py / "ereader-stubs.c",|' _builder.py
+sed -i 's/libraries=\["mgba"\]/libraries=["mgba", "m"]/' _builder.py
 mkdir -p mgba-src/build && cd mgba-src/build
 echo "Configuring mGBA ..."
 cmake .. -DCMAKE_BUILD_TYPE=Release -DBUILD_STATIC=ON -DBUILD_SHARED=OFF \
