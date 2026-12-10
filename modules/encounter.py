@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from modules.battle_state import get_encounter_type, EncounterType, BattleOutcome
 from modules.console import console, print_stats, print_stats_gen2
 from modules.context import context
-from modules.files import save_pk2, save_pk3, make_string_safe_for_file_name
+from modules.files import save_pk1, save_pk2, save_pk3, make_string_safe_for_file_name
 from modules.gui.desktop_notification import desktop_notification
 from modules.map_data import get_map_enum
 from modules.memory import get_game_state, GameState
@@ -122,9 +122,11 @@ def is_repeat_encounter(pokemon: "Pokemon") -> bool:
 
 
 def _save_pokemon_file(pokemon: "Pokemon") -> None:
-    if context.rom.is_gb:
-        # Gen 1 Pokémon are exported as the Gen 2 Pokémon they become, which PKHeX can import
-        # straight into a Crystal save.
+    if context.rom.is_gen1:
+        # Gen 1 Pokémon are exported as they are in the Gen 1 game. PKHeX can import a .pk1
+        # into a Gen 1 save, or convert it for a Crystal save.
+        save_pk1(pokemon)
+    elif context.rom.is_gb:
         save_pk2(pokemon)
     else:
         save_pk3(pokemon)

@@ -31,7 +31,7 @@ Python and runs the games in `libmgba`, the mGBA emulator library. It's built on
 - 🕐 **Time-of-day lock.** Hunt morning-only or night-only Pokémon at any hour.
 - 📊 **Live dashboard.** A web page with live stats, history charts and optional live video, viewable from any device on your network.
 - 🍓 **Runs 24/7 on a Raspberry Pi** as headless services.
-- 💾 **`.pk2` export** for PKHeX, Discord webhooks and an HTTP API.
+- 💾 **`.pk2` / `.pk1` export** for PKHeX, Discord webhooks and an HTTP API.
 - 🖼️ **Crystal sprites** everywhere: GUI, Discord, dashboard and notifications.
 
 ## 🎮 Supported games
@@ -103,8 +103,9 @@ Gen 2 has no personality value. Shininess comes from the four DVs alone:
 - **Logging:** the bot logs every encounter with its DVs, DV sum and "DVs away from shiny".
 - **Gen 1:** Gen 1 has no shinies, but DVs carry over when a Pokémon is moved to Gen 2. The bot treats a Gen 1
   Pokémon as shiny if its DVs would be shiny in Crystal.
-- **When it finds one:** the bot stops, makes a save state and writes a `.pk2` file of the Pokémon as it will be in
-  Gen 2. PKHeX can import it into a Crystal save, or you can use the Time Capsule.
+- **When it finds one:** the bot stops, makes a save state and writes a PKHeX file of the Pokémon: a `.pk2` in
+  Crystal, a `.pk1` in Gen 1. A `.pk1` keeps the DVs, so PKHeX can import it into a Gen 1 save or move it into a
+  Crystal save, where it shows up shiny. The Time Capsule works too.
 
 <!-- IMAGE PLACEHOLDER: Save as wiki/images/readme/shiny-found.png, then replace this block with:
 ![Shiny found](wiki/images/readme/shiny-found.png) -->
@@ -218,7 +219,7 @@ Profile settings live in `profiles/*.yml`. These are the ones added or changed f
 | File          | Setting                             | Values                            | Purpose |
 |---------------|-------------------------------------|-----------------------------------|---------|
 | `clock.yml`   | `gen2_time_of_day`                  | `real`, `morning`, `day`, `night` | Crystal only. Moves the clock to 7:00, 14:00 or 22:00 and stops it there. `real` leaves it alone. |
-| `logging.yml` | `save_pk2`                          | `shiny`, `custom`, ...            | Which Pokémon to export as `.pk2` files |
+| `logging.yml` | `save_pk2`                          | `shiny`, `custom`, ...            | Which Pokémon to export as `.pk2` files (`.pk1` in Gen 1) |
 | `logging.yml` | `log_encounters`                    | `true` / `false`                  | Log every encounter, not only shinies (needed for the full dashboard) |
 | `logging.yml` | `shared_stats_database`             | a profile name, or `""`           | Write into another profile's `stats.db`, for example a Yellow profile writing into the Crystal one. Each game keeps its own phase. |
 | `http.yml`    | `http_server.enable`                | `true` / `false`                  | The bot's HTTP server and `/dashboard` (port 8888) |

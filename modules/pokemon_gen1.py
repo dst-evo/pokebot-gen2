@@ -5,19 +5,22 @@ Gen 1 has no shinies, but a Pokémon keeps its DVs when it is moved to Gen 2 (Ti
 trade or PKHeX), and Gen 2 decides shininess from the DVs alone. So a Gen 1 Pokémon is
 treated as shiny if it *would be shiny in Gen 2*.
 
-To keep the rest of the bot (stats database, encounter handling, Discord, dashboard,
-`.pk2` export) generation-agnostic, a Gen 1 Pokémon is represented as the Gen 2 Pokémon it
+To keep the rest of the bot (stats database, encounter handling, Discord, dashboard)
+generation-agnostic, a Gen 1 Pokémon is represented as the Gen 2 Pokémon it
 becomes after the transfer: `PokemonGen1` is a `PokemonGen2` whose species is the National
 Dex number (Gen 1 uses its own internal species order), with no held item and Gen 2's
 gender rule applied to its DVs. The Gen 1-only parts (catch rate, internal species index,
-the single Special stat) are kept as extra attributes.
+the single Special stat) are kept as extra attributes, along with the original Gen 1 struct,
+so that the Pokémon can be exported as a Gen 1 `.pk1` file (see `to_pk1()`).
 
 Struct layouts are taken from pret/pokeyellow's `macros/ram.asm`. Multi-byte numbers are
 big-endian, as in Gen 2.
 """
 
+import math
 from typing import TYPE_CHECKING
 
+from modules.context import context
 from modules.game import decode_string
 from modules.pokemon_gen2 import DVs, PokemonGen2, Stats
 
@@ -58,6 +61,24 @@ BOX_STRUCT_LENGTH = 0x21  # 33
 BATTLE_STRUCT_LENGTH = 0x1D  # 29
 NAME_LENGTH = 11
 
+# Size of a `base_stats` entry in `data/pokemon/base_stats/*.asm`, and the offsets used here.
+BASE_STATS_LENGTH = 28
+BASE_STATS_OFFSET_STATS = 1  # HP, Attack, Defense, Speed, Special
+BASE_STATS_OFFSET_GROWTH_RATE = 19
+
+# `GrowthRateTable` in `data/growth_rates.asm`: (a, b, c, d, e) for a/b*n^3 + c*n^2 + d*n - e.
+GROWTH_RATES = (
+    (1, 1, 0, 0, 0),  # medium fast
+    (3, 4, 10, 0, 30),  # slightly fast (unused)
+    (3, 4, 20, 0, 70),  # slightly slow (unused)
+    (6, 5, -15, 100, 140),  # medium slow
+    (4, 5, 0, 0, 0),  # fast
+    (5, 4, 0, 0, 0),  # slow
+)
+
+# `MonsterNames` entries are 10 bytes long (without the terminator.)
+MONSTER_NAME_LENGTH = 10
+
 # wBattleType values (`constants/battle_constants.asm`)
 BATTLE_TYPE_NORMAL = 0
 BATTLE_TYPE_OLD_MAN = 1
@@ -89,10 +110,12 @@ class PokemonGen1(PokemonGen2):
     `species_id` is the National Dex number; the internal index is `internal_species_id`.
     """
 
-    def __init__(self, *args, internal_species_id: int = 0, catch_rate: int = 0, **kwargs):
+    def __init__(self, *args, internal_species_id: int = 0, catch_rate: int = 0, gen1_data: bytes = b"", **kwargs):
         super().__init__(*args, **kwargs)
         self.internal_species_id = internal_species_id
         self.catch_rate = catch_rate
+        # The struct this Pokémon was read from, as it is in Gen 1 memory (33, 44 or 29 bytes.)
+        self.gen1_data = bytes(gen1_data)
 
     @classmethod
     def _base_arguments(cls, data: bytes) -> dict:
@@ -135,6 +158,7 @@ class PokemonGen1(PokemonGen2):
             nickname=nickname,
             source="party" if len(data) == PARTY_STRUCT_LENGTH else "box",
             pp=tuple(data[0x1D:0x21]),
+            gen1_data=data,
         )
 
     @classmethod
@@ -155,11 +179,76 @@ class PokemonGen1(PokemonGen2):
             ot_id=ot_id,
             source="battle",
             pp=tuple(data[0x19:0x1D]),
+            gen1_data=data[:BATTLE_STRUCT_LENGTH],
         )
 
     @property
     def is_valid(self) -> bool:
         return 1 <= self.species_id <= NUM_SPECIES_GEN1
+
+    def to_gen1_party_struct(self) -> bytes:
+        """
+        :return: The Pokémon as a 44-byte Gen 1 `party_struct`, the format `.pk1` files use.
+
+        A party Pokémon is returned as it is in memory. A box Pokémon gets its level and
+        stats added, the way the game does when it is withdrawn. A wild Pokémon is turned
+        into the Pokémon the player would get by catching it: the player as Original
+        Trainer, the minimum experience for its level and no stat experience.
+        """
+        data = self.gen1_data
+        if len(data) == PARTY_STRUCT_LENGTH:
+            return data
+
+        if len(data) == BOX_STRUCT_LENGTH:
+            base_stats = get_gen1_base_stats(self.species_id)
+            stat_experience = tuple(int.from_bytes(data[0x11 + 2 * i : 0x13 + 2 * i], "big") for i in range(5))
+            stats = calculate_gen1_stats(base_stats, self.dvs, stat_experience, data[0x03])
+            return data + bytes([data[0x03]]) + b"".join(stat.to_bytes(2, "big") for stat in stats)
+
+        if len(data) == BATTLE_STRUCT_LENGTH:
+            growth_rate = get_gen1_growth_rate(self.species_id)
+            return (
+                data[0x00:0x03]  # species, HP
+                + bytes([self.level])  # box level
+                + data[0x04:0x0C]  # status, types, catch rate, moves
+                + (self.ot_id or 0).to_bytes(2, "big")
+                + experience_for_level(growth_rate, self.level).to_bytes(3, "big")
+                + bytes(10)  # stat experience
+                + data[0x0C:0x0E]  # DVs
+                + data[0x19:0x1D]  # PP
+                + bytes([self.level])
+                + data[0x0F:0x19]  # max HP, Attack, Defense, Speed, Special
+            )
+
+        raise ValueError("This Pokémon was not read from Gen 1 memory, so it cannot be exported as a Gen 1 Pokémon.")
+
+    @property
+    def gen1_nickname(self) -> str:
+        """:return: The nickname, or the species name as Gen 1 writes it (e.g. `MR.MIME`)."""
+        if self._nickname is not None:
+            return self._nickname
+        try:
+            return get_gen1_species_name(self.internal_species_id)
+        except (RuntimeError, KeyError):
+            return self.nickname
+
+    def to_pk1(self, original_trainer_name: str) -> bytes:
+        """
+        The Pokémon in PKHeX's `.pk1` format: a party list holding a single Pokémon (69 bytes for
+        non-Japanese games, see `PokeList1` and `PokeCrypto.SIZE_1ULIST` in PKHeX.Core):
+
+        - 1 byte: number of Pokémon in the list (1)
+        - 2 bytes: species list (the internal species index), terminated by $FF
+        - 44 bytes: party struct
+        - 11 bytes: Original Trainer name, terminated/padded with $50
+        - 11 bytes: nickname, terminated/padded with $50
+        """
+        return (
+            bytes([1, self.internal_species_id, 0xFF])
+            + self.to_gen1_party_struct()
+            + _encode_name(original_trainer_name)
+            + _encode_name(self.gen1_nickname)
+        )
 
     def to_dict(self) -> dict:
         result = super().to_dict()
@@ -167,6 +256,75 @@ class PokemonGen1(PokemonGen2):
         result["internal_species_id"] = self.internal_species_id
         result["catch_rate"] = self.catch_rate
         return result
+
+
+def _encode_name(name: str) -> bytes:
+    from modules.game import encode_string
+
+    encoded = encode_string(name, ignore_errors=True)[: NAME_LENGTH - 1].rstrip(b"\x50")
+    return (encoded + b"\x50" * NAME_LENGTH)[:NAME_LENGTH]
+
+
+def _read_base_stats_entry(dex_number: int) -> bytes:
+    """
+    :return: The `base_stats` entry of a species, from the ROM. Red and Blue keep Mew's entry
+             apart from the others (`MewBaseStats`), Yellow has all 151 in `BaseStats`.
+    """
+    from modules.game import get_symbol
+
+    if not 1 <= dex_number <= NUM_SPECIES_GEN1:
+        raise ValueError(f"Not a Gen 1 species: {dex_number}")
+    address, _ = get_symbol("BaseStats")
+    if dex_number == NUM_SPECIES_GEN1:
+        try:
+            address, _ = get_symbol("MewBaseStats")
+            dex_number = 1
+        except RuntimeError:
+            pass
+    return context.emulator.read_bytes(address + (dex_number - 1) * BASE_STATS_LENGTH, BASE_STATS_LENGTH)
+
+
+def get_gen1_base_stats(dex_number: int) -> tuple[int, int, int, int, int]:
+    """:return: Base HP, Attack, Defense, Speed and Special of a species."""
+    entry = _read_base_stats_entry(dex_number)
+    return tuple(entry[BASE_STATS_OFFSET_STATS : BASE_STATS_OFFSET_STATS + 5])
+
+
+def get_gen1_growth_rate(dex_number: int) -> int:
+    """:return: The growth rate of a species (an index into `GROWTH_RATES`.)"""
+    return _read_base_stats_entry(dex_number)[BASE_STATS_OFFSET_GROWTH_RATE]
+
+
+def get_gen1_species_name(internal_index: int) -> str:
+    """:return: The species name as the game writes it, from the ROM's `MonsterNames` table."""
+    from modules.game import get_symbol
+
+    address, _ = get_symbol("MonsterNames")
+    name = context.emulator.read_bytes(address + (internal_index - 1) * MONSTER_NAME_LENGTH, MONSTER_NAME_LENGTH)
+    return decode_string(name)
+
+
+def experience_for_level(growth_rate: int, level: int) -> int:
+    """`CalcExperience` in `engine/pokemon/experience.asm`: the experience needed to reach a level."""
+    a, b, c, d, e = GROWTH_RATES[growth_rate]
+    experience = (a * level**3) // b + c * level**2 + d * level - e
+    return max(0, experience)
+
+
+def calculate_gen1_stats(
+    base_stats: tuple[int, ...], dvs: DVs, stat_experience: tuple[int, ...], level: int
+) -> tuple[int, int, int, int, int]:
+    """
+    `CalcStat` in `engine/pokemon/stats.asm` (pokered's `home/move_mon.asm`):
+    `((base + DV) * 2 + ceil(sqrt(stat exp)) / 4) * level / 100 + 5`, and `+ level + 10` for HP.
+    """
+    stat_dvs = (dvs.hp, dvs.attack, dvs.defense, dvs.speed, dvs.special)
+    result = []
+    for index, (base, dv, experience) in enumerate(zip(base_stats, stat_dvs, stat_experience)):
+        root = min(255, math.isqrt(experience - 1) + 1 if experience > 0 else 0)
+        value = ((base + dv) * 2 + root // 4) * level // 100
+        result.append(value + (level + 10 if index == 0 else 5))
+    return tuple(result)
 
 
 def _stats_from_bytes(data: bytes) -> Stats:
