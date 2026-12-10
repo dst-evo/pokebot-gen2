@@ -37,6 +37,19 @@ Statistics over everything the bot has logged, refreshed every 30 seconds:
 
 The detailed hourly data covers the last 120 days; older encounters still count everywhere else.
 
+## Several games in one database
+
+A Gen 1 profile (e.g. Yellow) can write into a Crystal profile's `stats.db`
+(`shared_stats_database` in `logging.yml`). Each game then has its own shiny phase, so a game
+picker appears next to the page links as soon as the database holds more than one game:
+
+- Live page: shows one game at a time. Left alone, it follows the game with the newest
+  encounter; the bot's own `/dashboard` shows the bot's own game.
+- History page: all games together, or one of them.
+
+The choice is kept in the URL (`/dashboard?game=Yellow`) and remembered per browser. The
+per-species totals stay combined for all games, because the database keeps them that way.
+
 ## Live video
 
 The live page has a **Show video** button. It is off by default, and the choice is remembered

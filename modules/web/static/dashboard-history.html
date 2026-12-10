@@ -12,6 +12,7 @@
         <div class="title-row">
             <h1>Encounter dashboard <span class="profile" id="profile"></span></h1>
             <nav class="pages"><a href="/dashboard">Live</a><a href="/dashboard/history" class="active">History</a></nav>
+            <select class="game-picker" id="game-picker" style="display: none" title="This stats database has encounters from more than one game"></select>
         </div>
         <div class="status"><span class="dot" id="status-dot"></span><span id="status-text">Loading…</span></div>
     </header>
@@ -169,6 +170,10 @@
         if (odds.encounters === 0) {
             $("kpi-luck").textContent = "–";
             $("kpi-luck-sub").textContent = "";
+        } else if (odds.chance_at_least_this_many > 0.2 && odds.chance_at_most_this_many > 0.2) {
+            $("kpi-luck").textContent = "As expected";
+            $("kpi-luck-sub").textContent =
+                `${numberFormat.format(odds.shinies)} found, ${oneDecimal.format(odds.expected_shinies)} expected`;
         } else if (odds.shinies >= odds.expected_shinies) {
             $("kpi-luck").textContent = "Lucky";
             $("kpi-luck-sub").textContent =
@@ -339,10 +344,11 @@
             $("phases").innerHTML = `<tr><td colspan="7" class="empty">No shiny phases yet.</td></tr>`;
             return;
         }
+        const showGame = (data.games || []).length > 1 && !data.game;
         $("phases").innerHTML = list.map(phase => {
             const current = !phase.end_time;
             return `<tr>
-                <td>${phase.shiny_phase_id}${current ? ` <span class="badge">current</span>` : ""}</td>
+                <td>${phase.shiny_phase_id}${current ? ` <span class="badge">current</span>` : ""}${showGame && phase.game ? ` <span class="muted">${escapeHtml(phase.game)}</span>` : ""}</td>
                 <td class="muted">${phase.start_time ? dateTimeFormat.format(new Date(phase.start_time)) : "–"}</td>
                 <td class="muted">${phase.end_time ? dateTimeFormat.format(new Date(phase.end_time)) : "–"}</td>
                 <td class="num">${phase.duration_seconds !== null ? formatDuration(phase.duration_seconds) : "–"}</td>
@@ -374,6 +380,7 @@
     function render(data) {
         latest = data;
         $("profile").textContent = data.profile ? `· ${data.profile}` : "";
+        renderGamePicker(data, "All games", refresh);
         renderKpis(data);
         renderTimeline(data);
         renderPhaseChart(data);
@@ -385,7 +392,7 @@
 
     async function refresh() {
         try {
-            const response = await fetch("/dashboard_history", {cache: "no-store"});
+            const response = await fetch(withGame("/dashboard_history"), {cache: "no-store"});
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
             const data = await response.json();
             lastFetchError = null;

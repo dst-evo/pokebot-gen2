@@ -142,6 +142,11 @@ def _get_webrtc_error() -> str | None:
     return None
 
 
+def _query(request: web.Request) -> str:
+    """Keeps the query (such as `?game=Yellow`) when redirecting to a dashboard page."""
+    return f"?{request.query_string}" if request.query_string else ""
+
+
 def http_server(host: str, port: int) -> web.AppRunner:
     """
     Run Flask server to make bot data available via HTTP requests.
@@ -597,15 +602,19 @@ def http_server(host: str, port: int) -> web.AppRunner:
         if dashboard_data is None:
             from modules.web.dashboard import DashboardData
 
-            dashboard_data = DashboardData(context.profile.path / "stats.db", context.profile.path.name)
+            # A profile can write into another profile's (shared) stats database.
+            database_path = getattr(context.stats, "database_path", None) or context.profile.path / "stats.db"
+            dashboard_data = DashboardData(database_path, context.profile.path.name)
 
         bot_info = {
             "encounter_rate": context.stats.encounter_rate,
             "encounter_rate_at_1x": context.stats.encounter_rate_at_1x,
             "bot_mode": context.bot_mode,
         }
+        # With a stats database that several games share, show this bot's own game unless asked otherwise.
+        game = request.query.get("game") or getattr(context.stats, "game", None) or None
         # Reading the database blocks, so keep it off the event loop (it also serves the video stream.)
-        return web.json_response(await asyncio.to_thread(dashboard_data.snapshot, bot_info))
+        return web.json_response(await asyncio.to_thread(dashboard_data.snapshot, bot_info, game))
 
     @route.get("/dashboard_history")
     async def http_get_dashboard_history(request: web.Request):
@@ -625,9 +634,11 @@ def http_server(host: str, port: int) -> web.AppRunner:
         if dashboard_data is None:
             from modules.web.dashboard import DashboardData
 
-            dashboard_data = DashboardData(context.profile.path / "stats.db", context.profile.path.name)
+            # A profile can write into another profile's (shared) stats database.
+            database_path = getattr(context.stats, "database_path", None) or context.profile.path / "stats.db"
+            dashboard_data = DashboardData(database_path, context.profile.path.name)
 
-        return web.json_response(await asyncio.to_thread(dashboard_data.history))
+        return web.json_response(await asyncio.to_thread(dashboard_data.history, request.query.get("game") or None))
 
     live_view_reader = None
 
@@ -1105,11 +1116,11 @@ def http_server(host: str, port: int) -> web.AppRunner:
 
     @route.get("/dashboard")
     async def http_dashboard(request: web.Request):
-        raise web.HTTPFound(location="/static/dashboard.html")
+        raise web.HTTPFound(location=f"/static/dashboard.html{_query(request)}")
 
     @route.get("/dashboard/history")
     async def http_dashboard_history(request: web.Request):
-        raise web.HTTPFound(location="/static/dashboard-history.html")
+        raise web.HTTPFound(location=f"/static/dashboard-history.html{_query(request)}")
 
     @route.get("/")
     async def http_index(request: web.Request):

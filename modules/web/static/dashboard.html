@@ -12,6 +12,7 @@
         <div class="title-row">
             <h1>Encounter dashboard <span class="profile" id="profile"></span></h1>
             <nav class="pages"><a href="/dashboard" class="active">Live</a><a href="/dashboard/history">History</a></nav>
+            <select class="game-picker" id="game-picker" style="display: none" title="This stats database has encounters from more than one game"></select>
         </div>
         <div class="status">
             <button class="toggle" id="video-toggle" title="Show what the bot is doing right now. Needs live_view enabled in the bot's http.yml.">Show video</button>
@@ -392,6 +393,7 @@
         dot.className = secondsSince < IDLE_AFTER_SECONDS ? "dot live" : "dot idle";
         const parts = [`Last encounter ${ago(lastTime)}`];
         if (latest.bot && latest.bot.bot_mode) parts.push(`mode: ${latest.bot.bot_mode}`);
+        if (latest.game && latest.games && latest.games.length > 1) parts.push(latest.game);
         if (!latest.bot) parts.push("standalone viewer");
         if (latest.stale) parts.push("database busy, showing previous data");
         text.textContent = parts.join(" · ");
@@ -403,6 +405,7 @@
         document.title = data.phase
             ? `${numberFormat.format(data.phase.encounters)} · Encounter dashboard`
             : "Encounter dashboard";
+        renderGamePicker(data, "Newest", refresh);
         renderKpis(data);
         renderChart(data);
         renderRecords(data);
@@ -419,7 +422,7 @@
         }
         fetchInFlight = true;
         try {
-            const response = await fetch("/dashboard_data", {cache: "no-store"});
+            const response = await fetch(withGame("/dashboard_data"), {cache: "no-store"});
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
             const data = await response.json();
             lastFetchError = null;

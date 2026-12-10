@@ -165,6 +165,65 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class TestSharedDatabase(TestDashboardData):
+    """A Crystal database that a Yellow profile also writes to (stats schema v4, with `game` columns)."""
+
+    def setUp(self):
+        super().setUp()
+        connection = sqlite3.connect(self.database_path)
+        connection.execute("ALTER TABLE encounters ADD game TEXT DEFAULT NULL")
+        connection.execute("ALTER TABLE shiny_phases ADD game TEXT DEFAULT NULL")
+        connection.execute("UPDATE encounters SET game = 'Crystal'")
+        connection.execute("UPDATE shiny_phases SET game = 'Crystal'")
+        now = datetime.now(timezone.utc)
+        # Yellow's own open phase, with two encounters that come after Crystal's.
+        connection.execute("INSERT INTO shiny_phases VALUES (2, ?, NULL, NULL, 2, 2, 25, 2, 25, 'Yellow')", (str(now),))
+        for encounter_id in (10, 11):
+            connection.execute(
+                "INSERT INTO encounters VALUES (?, 2, ?, 'VIRIDIAN_FOREST', 'Spin', 'wild', NULL, ?, 'Yellow')",
+                (encounter_id, str(now + timedelta(seconds=encounter_id)), party_struct(25, bytes([0x12, 0x34]))),
+            )
+        connection.execute("INSERT INTO encounter_summaries VALUES (25, 'Pikachu', 2, 0, 0, 2, ?)", (str(now),))
+        connection.commit()
+        connection.close()
+
+    def test_snapshot(self):
+        dashboard = DashboardData(self.database_path, "test")
+
+        crystal = dashboard.snapshot(game="Crystal")
+        self.assertEqual(crystal["games"], ["Yellow", "Crystal"])
+        self.assertEqual(crystal["game"], "Crystal")
+        self.assertEqual(crystal["phase"]["shiny_phase_id"], 1)
+        self.assertEqual(crystal["phase"]["records"]["logged_encounters"], 3)
+        self.assertEqual([entry["encounter_id"] for entry in crystal["recent"]], [2, 1, 0])
+
+        # Without a game, the one with the newest encounter.
+        newest = dashboard.snapshot()
+        self.assertEqual(newest["game"], "Yellow")
+        self.assertEqual(newest["phase"]["shiny_phase_id"], 2)
+        self.assertEqual(newest["totals"]["logged_encounters"], 2)
+
+    def test_picks_up_new_encounters(self):
+        pass
+
+    def test_history(self):
+        dashboard = DashboardData(self.database_path, "test")
+        everything = dashboard.history()
+        self.assertIsNone(everything["game"])
+        self.assertEqual(everything["logged_encounters"], 5)
+        self.assertEqual([phase["game"] for phase in everything["phases"]["list"]], ["Crystal", "Yellow"])
+        self.assertEqual(everything["odds"]["encounters"], 5)
+
+        yellow = dashboard.history("Yellow")
+        self.assertEqual(yellow["logged_encounters"], 2)
+        self.assertEqual(yellow["dvs"]["count"], 2)
+        self.assertEqual(len(yellow["phases"]["list"]), 1)
+        self.assertEqual(yellow["odds"]["encounters"], 2)
+
+    def test_history_finished_phase(self):
+        pass
+
+
 class TestLiveView(unittest.TestCase):
     def test_frames_only_while_watched(self):
         from PIL import Image

@@ -71,7 +71,7 @@ function drawBarChart(svg, tooltip, bars, options = {}) {
     const plotHeight = height - top - bottom;
     const slot = plotWidth / Math.max(1, bars.length);
     const gap = slot > 6 ? 2 : (slot > 3 ? 1 : 0);
-    const barWidth = Math.max(1, slot - gap);
+    const barWidth = Math.min(48, Math.max(1, slot - gap));
     const y = value => top + plotHeight - (value / maxValue) * plotHeight;
 
     let html = "";
@@ -136,4 +136,52 @@ function drawBarChart(svg, tooltip, bars, options = {}) {
             svg.querySelectorAll(".bar").forEach(b => b.classList.remove("hover"));
         });
     });
+}
+
+/**
+ * A game picker for stats databases that several games write to (e.g. Yellow sharing Crystal's.)
+ * It only shows up when the data names more than one game. The choice is kept in the page's URL
+ * (`?game=Yellow`) and remembered per browser.
+ *
+ * @param emptyLabel  What "no game picked" means on this page ("Newest" or "All games").
+ */
+const GAME_STORAGE_KEY = "dashboard.game";
+
+function selectedGame() {
+    const fromUrl = new URLSearchParams(location.search).get("game");
+    if (fromUrl !== null) return fromUrl;
+    return localStorage.getItem(GAME_STORAGE_KEY) || "";
+}
+
+function withGame(url) {
+    const game = selectedGame();
+    return game ? `${url}?game=${encodeURIComponent(game)}` : url;
+}
+
+function renderGamePicker(data, emptyLabel, onChange) {
+    const picker = $("game-picker");
+    const games = data.games || [];
+    picker.style.display = games.length > 1 ? "" : "none";
+    if (games.length <= 1) return;
+    const current = selectedGame();
+    const options = [["", emptyLabel], ...games.map(game => [game, game])];
+    const signature = options.map(o => o[0]).join("|");
+    if (picker.dataset.signature !== signature) {
+        picker.innerHTML = options.map(([value, label]) =>
+            `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`).join("");
+        picker.dataset.signature = signature;
+        picker.onchange = () => {
+            localStorage.setItem(GAME_STORAGE_KEY, picker.value);
+            const url = new URL(location.href);
+            if (picker.value) url.searchParams.set("game", picker.value); else url.searchParams.delete("game");
+            history.replaceState(null, "", url);
+            document.querySelectorAll("nav.pages a").forEach(link => {
+                const target = new URL(link.href);
+                if (picker.value) target.searchParams.set("game", picker.value); else target.searchParams.delete("game");
+                link.href = target.pathname + target.search;
+            });
+            onChange();
+        };
+    }
+    picker.value = games.includes(current) ? current : "";
 }

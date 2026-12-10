@@ -32,6 +32,11 @@ from modules.web.dashboard import DashboardData
 from modules.web.live_view import LiveViewReader, live_view_response
 
 
+def _query(request: web.Request) -> str:
+    """Keeps the query (such as `?game=Yellow`) when redirecting to a dashboard page."""
+    return f"?{request.query_string}" if request.query_string else ""
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Live encounter dashboard for a profile's stats database.")
     parser.add_argument("profile", help="Name of the profile (a directory in `profiles/`).")
@@ -62,19 +67,21 @@ def main() -> None:
     @routes.get("/")
     @routes.get("/dashboard")
     async def index(request: web.Request):
-        raise web.HTTPFound(location="/static/dashboard.html")
+        raise web.HTTPFound(location=f"/static/dashboard.html{_query(request)}")
 
     @routes.get("/dashboard/history")
     async def history_page(request: web.Request):
-        raise web.HTTPFound(location="/static/dashboard-history.html")
+        raise web.HTTPFound(location=f"/static/dashboard-history.html{_query(request)}")
 
     @routes.get("/dashboard_data")
     async def data(request: web.Request):
-        return web.json_response(await asyncio.to_thread(dashboard_data.snapshot, None))
+        return web.json_response(
+            await asyncio.to_thread(dashboard_data.snapshot, None, request.query.get("game") or None)
+        )
 
     @routes.get("/dashboard_history")
     async def history(request: web.Request):
-        return web.json_response(await asyncio.to_thread(dashboard_data.history))
+        return web.json_response(await asyncio.to_thread(dashboard_data.history, request.query.get("game") or None))
 
     @routes.get("/dashboard_frame")
     async def frame(request: web.Request):
