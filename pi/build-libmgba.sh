@@ -24,7 +24,8 @@ export PATH="$B/venv/bin:$PATH"
 if [ ! -d "$B/pyhdr" ]; then
   (cd "$B" && apt-get download -q "libpython$PYVER-dev" && dpkg-deb -x libpython"$PYVER"-dev_*.deb pyhdr)
 fi
-export CFLAGS="-I$B/pyhdr/usr/include -I$B/pyhdr/usr/include/python$PYVER -I$B/pyhdr/usr/include/$ARCH/python$PYVER"
+# GCC 14 rejects a harmless va_list pointer mismatch in the generated bindings.
+export CFLAGS="-Wno-error=incompatible-pointer-types -I$B/pyhdr/usr/include -I$B/pyhdr/usr/include/python$PYVER -I$B/pyhdr/usr/include/$ARCH/python$PYVER"
 # libmgba-py's own Linux build assumes mGBA's Docker image; use the local mgba-src like on macOS.
 sed -i 's/("Windows", "Darwin")/("Windows", "Darwin", "Linux")/' _config.py
 mkdir -p mgba-src/build && cd mgba-src/build
