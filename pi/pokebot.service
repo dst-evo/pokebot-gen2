@@ -1,0 +1,19 @@
+[Unit]
+Description=Pokebot (headless)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# Installed by pi/update.sh, which fills in the real user and folder.
+# Change the profile, mode and speed (1-32, 0 = unthrottled) here, then run pi/update.sh again.
+User=pi
+WorkingDirectory=/home/pi/pokebot-gen2
+ExecStart=/home/pi/pokebot-gen2/.venv/bin/python pokebot.py testing --headless --bot-mode "Soft Resets" --emulation-speed 8 --no-audio --no-video
+Environment=PYTHONIOENCODING=utf-8
+# The bot writes a save state when it gets SIGTERM; give it time to finish.
+TimeoutStopSec=30
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

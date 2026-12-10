@@ -128,7 +128,7 @@ It does not need libmgba, only Python 3.11+ and these packages:
 
 ```
 python3 -m venv .venv
-.venv/bin/pip install "aiohttp~=3.13" "confz~=2.1" "numpy>=2.4,<2.6" "ruamel.yaml~=0.19.1"
+.venv/bin/pip install "aiohttp~=3.13" "confz~=2.1" "numpy>=2.4,<2.6" "ruamel.yaml~=0.19.1" "rich~=15.0" "PyYAML~=6.0" "Pillow~=12.0" "cffi~=2.0"
 .venv/bin/python dashboard.py <profile name> --host 0.0.0.0
 ```
 
@@ -137,6 +137,9 @@ Do not point it at a `stats.db` on a network share while the bot writes to it fr
 computer: SQLite's locking does not work reliably over network file systems. If the bot runs on
 your PC, run the dashboard on the PC with `--host 0.0.0.0` instead, and open it from the Pi (or
 any other device) in a browser.
+
+[`pi/update.sh`](../../pi/update.sh), run on the Pi, installs the
+packages and a systemd service (`pi/pokebot-dashboard.service`, port 251).
 
 **The bot itself** needs libmgba-py, and its prebuilt releases (0.2.0) only cover Windows,
 macOS and x86-64 Ubuntu, not ARM Linux. `requirements.py` downloads the Ubuntu build on any
