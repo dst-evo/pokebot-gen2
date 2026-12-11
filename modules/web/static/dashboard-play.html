@@ -76,9 +76,11 @@
             </section>
 
             <section class="card">
-                <h2>Keyboard</h2>
-                <table class="keys"><tbody id="keys"></tbody></table>
-                <div class="note">From <code>keys.yml</code> (<code>gba:</code>), like in the bot's own window.</div>
+                <h2>Play from savestate</h2>
+                <div class="savestates" id="savestates"><div class="muted">Looking for save states…</div></div>
+                <div class="note">Loading switches the bot to Manual at 1×. Where the game is now is saved
+                    first, so it becomes the last savestate and you can go back to it. No save state is deleted.</div>
+                <div class="message" id="savestate-message"></div>
             </section>
         </aside>
     </div>
@@ -398,12 +400,10 @@
         Shift_L: "ShiftLeft", Shift_R: "ShiftRight", Control_L: "ControlLeft", Control_R: "ControlRight",
         Alt_L: "AltLeft", Alt_R: "AltRight",
     };
-    const KEY_LABELS = {ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→", " ": "Space"};
     let keyMatchers = [];   // [{button, key, code}]
 
     function buildKeyMatchers() {
         keyMatchers = [];
-        const rows = [];
         for (const button of BUTTONS) {
             const tkName = (settings?.keys || {})[button];
             if (!tkName) continue;
@@ -411,11 +411,7 @@
             if (TK_CODES[tkName]) matcher.code = TK_CODES[tkName];
             else matcher.key = (TK_KEYS[tkName] || tkName).toLowerCase();
             keyMatchers.push(matcher);
-            const shown = matcher.code ? tkName.replace("_L", " (left)").replace("_R", " (right)")
-                : (KEY_LABELS[TK_KEYS[tkName]] || TK_KEYS[tkName] || tkName.toUpperCase());
-            rows.push(`<tr><td>${escapeHtml(button)}</td><td><kbd>${escapeHtml(shown)}</kbd></td></tr>`);
         }
-        $("keys").innerHTML = rows.join("");
     }
 
     function buttonForEvent(event) {
@@ -502,6 +498,81 @@
     $("bot-mode").addEventListener("change", () => { changeEmulator({bot_mode: $("bot-mode").value}); $("bot-mode").blur(); });
     $("bot-speed").addEventListener("change", () => { changeEmulator({emulation_speed: Number($("bot-speed").value)}); $("bot-speed").blur(); });
 
+    // --- Play from savestate ---------------------------------------------------------------
+    // The newest save state, and the newest one the bot made for a shiny. Loading one switches the bot
+    // to Manual at 1x; the mode it had is remembered like "Take control" does, for "Hand back".
+
+    let saveStates = null;
+
+    function formatCreated(iso) {
+        const date = new Date(iso);
+        return isNaN(date) ? iso : date.toLocaleString(undefined, {dateStyle: "medium", timeStyle: "short"});
+    }
+
+    function renderSaveStates() {
+        const box = $("savestates");
+        if (!settings.bot_api) {
+            box.innerHTML = `<div class="muted">Needs the bot's HTTP server (see the Control box).</div>`;
+            return;
+        }
+        if (!saveStates) {
+            box.innerHTML = `<div class="muted">Can't read the save states right now.</div>`;
+            return;
+        }
+        const options = [
+            {key: "latest", title: "Last savestate", empty: "There is no save state yet."},
+            {key: "latest_shiny", title: "Last shiny savestate", empty: "There is no shiny save state yet."},
+        ];
+        box.innerHTML = options.map(option => {
+            const state = saveStates[option.key];
+            if (!state) {
+                return `<div class="savestate empty"><div class="savestate-text"><strong>${option.title}</strong>
+                    <span class="muted">${option.empty}</span></div></div>`;
+            }
+            const preview = `/bot/save_states/preview?name=${encodeURIComponent(state.name)}`;
+            return `<div class="savestate">
+                <img class="savestate-preview" src="${preview}" alt="" width="80" height="72" onerror="this.style.visibility='hidden'">
+                <div class="savestate-text">
+                    <strong>${option.title}</strong>
+                    <span>${escapeHtml(state.label || "Save state")}</span>
+                    <span class="muted">${escapeHtml(formatCreated(state.created))}</span>
+                </div>
+                <button class="action primary" type="button" data-state="${escapeHtml(state.name)}">Play</button>
+            </div>`;
+        }).join("");
+        box.querySelectorAll("button[data-state]").forEach(button =>
+            button.addEventListener("click", () => loadSaveState(button.dataset.state, button)));
+    }
+
+    async function refreshSaveStates() {
+        if (!settings.bot_api) return renderSaveStates();
+        try {
+            saveStates = await botRequest("save_states");
+        } catch (error) {
+            saveStates = null;
+        }
+        renderSaveStates();
+    }
+
+    async function loadSaveState(name, button) {
+        $("savestates").querySelectorAll("button").forEach(b => b.disabled = true);
+        releaseAll();
+        if (emulator && emulator.bot_mode !== "Manual") {
+            localStorage.setItem(PREVIOUS_KEY, JSON.stringify({bot_mode: emulator.bot_mode, emulation_speed: emulator.emulation_speed}));
+        }
+        showMessage("savestate-message", "warn", "Loading…");
+        try {
+            const result = await botRequest("save_states/load", {name});
+            const loaded = result.loaded || {};
+            showMessage("savestate-message", "ok",
+                `Loaded ${loaded.label || "the save state"} from ${formatCreated(loaded.created)}. You're in control.`);
+        } catch (error) {
+            showMessage("savestate-message", "error", error.message);
+        }
+        await Promise.all([refreshEmulator(), refreshSaveStates()]);
+        canvas.focus();
+    }
+
     // --- Start-up -------------------------------------------------------------------------
 
     async function start() {
@@ -526,7 +597,9 @@
             $("bot-speed").innerHTML = SPEEDS.map(speed => `<option value="${speed}">${speed === 0 ? "Max" : `${speed}×`}</option>`).join("");
             await refreshEmulator();
             setInterval(() => { if (!document.hidden) refreshEmulator(); }, 5000);
+            setInterval(() => { if (!document.hidden) refreshSaveStates(); }, 60000);
         }
+        refreshSaveStates();
         runStream();
     }
 

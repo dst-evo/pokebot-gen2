@@ -333,11 +333,15 @@ dl.facts dd { margin: 0; }
 .ab { display: flex; gap: 12px; align-items: center; }
 .pad-button.round { width: 56px; height: 56px; border-radius: 50%; font-size: 16px; }
 .pad-button.round.a { transform: translateY(-14px); }
-table.keys td { padding: 4px 6px; }
-kbd {
-    font: 12px ui-monospace, Menlo, Consolas, monospace; background: var(--surface-2); border: 1px solid var(--border);
-    border-bottom-width: 2px; border-radius: 4px; padding: 1px 6px;
+.savestates { display: flex; flex-direction: column; gap: 10px; margin-bottom: 10px; }
+.savestate { display: flex; align-items: center; gap: 10px; }
+.savestate-preview {
+    width: 80px; height: 72px; flex: none; image-rendering: pixelated; border-radius: 4px;
+    background: #000; border: 1px solid var(--border);
 }
+.savestate-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; font-size: 13px; }
+.savestate-text span { overflow-wrap: anywhere; }
+.savestate .action { flex: none; }
 .play-screen-card a, .card .muted a { color: var(--accent); }
 @media (max-width: 520px) {
     .pad { grid-template-columns: auto auto; justify-content: space-between; gap: 14px 8px; }
