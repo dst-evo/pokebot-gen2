@@ -352,3 +352,6 @@ kbd {
     .dpad { grid-template-columns: repeat(3, 48px); grid-template-rows: repeat(3, 48px); }
     .pad-button.round { width: 60px; height: 60px; }
 }
+.message.missing-box { white-space: normal; margin: 0 0 8px; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.check input { width: 16px; height: 16px; accent-color: var(--accent); }

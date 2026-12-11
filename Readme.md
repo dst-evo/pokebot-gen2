@@ -181,7 +181,8 @@ Options for `dashboard.py`:
 
 **Play page**
 
-- **Video:** set `live_view.enable: true` in `profiles/http.yml` and restart the bot. The bot only takes screenshots
+- **Video:** turn it on in the Play page's **Video** box (it saves `live_view` to `http.yml`), or set
+  `live_view.enable: true` in `profiles/http.yml` yourself, and restart the bot. The bot only takes screenshots
   while the Play page is open, at up to `live_view.fps` frames per second (default 2, up to 30; 10-15 feels good for
   playing), and only sends a frame when the picture changed. This works headless and without the HTTP server.
 - **Buttons and keyboard:** need the bot's HTTP server (`http_server.enable: true`, on `127.0.0.1`). **Take control**

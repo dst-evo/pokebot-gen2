@@ -73,6 +73,7 @@
                         <span class="path" id="editor-path"></span>
                     </div>
                     <div class="note" id="editor-note" style="margin: 0 0 8px"></div>
+                    <div class="message warn missing-box" id="missing-box" style="display: none"><span id="missing-text"></span><button class="action" id="missing-add" type="button">Add with defaults</button></div>
                     <textarea class="code" id="editor" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="File contents" disabled></textarea>
                     <div class="actions" style="margin-top: 8px">
                         <button class="action primary" id="file-save" type="button" disabled>Save</button>
@@ -368,12 +369,37 @@
             note = `The bot does not use this file for profile ${status.profile}: the profile has its own ${name}.`;
         }
         $("editor-note").textContent = note;
+        renderMissing();
 
         const backups = currentFile.backups || [];
         $("file-backups").innerHTML = `<option value="">${backups.length ? "Load a backup…" : "No backups yet"}</option>` +
             backups.map(backup => `<option value="${escapeHtml(backup.name)}">${escapeHtml(dateTimeFormat.format(new Date(backup.time)))}</option>`).join("");
         $("file-backups").disabled = backups.length === 0;
         updateFileButtons();
+    }
+
+    // Settings the current template has and this file doesn't (it was copied from an older version
+    // of the bot). The bot uses their defaults; adding them shows what can be changed.
+    function renderMissing() {
+        const missing = currentFile?.missing || [];
+        const content = $("editor").value;
+        const stillMissing = missing.filter(section => !new RegExp(`^${section.key}\\s*:`, "m").test(content));
+        $("missing-box").style.display = stillMissing.length ? "flex" : "none";
+        $("missing-add").textContent = stillMissing.length === 1 ? "Add it with its defaults" : "Add them with their defaults";
+        $("missing-text").textContent = stillMissing.length === 1
+            ? `This file has no ${stillMissing[0].key} section, so the bot uses its defaults.`
+            : `This file has no ${stillMissing.map(section => section.key).join(", ")} sections, so the bot uses their defaults.`;
+    }
+
+    function addMissing() {
+        const content = $("editor").value;
+        const stillMissing = (currentFile?.missing || []).filter(section => !new RegExp(`^${section.key}\\s*:`, "m").test(content));
+        if (!stillMissing.length) return;
+        $("editor").value = content.replace(/\s*$/, "\n") + stillMissing.map(section => `\n${section.text}`).join("");
+        renderMissing();
+        updateFileButtons();
+        showMessage("file-message", "warn", "Added at the end with their defaults. Change what you need, then Save.");
+        $("editor").scrollTop = $("editor").scrollHeight;
     }
 
     function updateFileButtons() {
@@ -471,7 +497,8 @@
     confirmButton($("run-save-restart"), "Restart the bot now?", () => saveRunOptions(true));
     document.querySelectorAll("#scope-tabs button").forEach(button =>
         button.addEventListener("click", () => currentName && openFile(currentName, button.dataset.scope)));
-    $("editor").addEventListener("input", updateFileButtons);
+    $("editor").addEventListener("input", () => { updateFileButtons(); renderMissing(); });
+    $("missing-add").addEventListener("click", addMissing);
     $("editor").addEventListener("keydown", event => {
         if ((event.ctrlKey || event.metaKey) && event.key === "s") {
             event.preventDefault();

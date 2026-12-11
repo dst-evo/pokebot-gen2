@@ -349,7 +349,7 @@ def main() -> None:
     @routes.get("/play/settings")
     async def play_config(request: web.Request):
         settings = await asyncio.to_thread(play_settings, args.profile)
-        return web.json_response({**settings, "bot_api": bot is not None})
+        return web.json_response({**settings, "bot_api": bot is not None, "control": control is not None})
 
     control = (
         Forwarder(args.control, "control helper", unreachable_hint=" Is pokebot-control running?")

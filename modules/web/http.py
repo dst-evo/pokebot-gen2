@@ -1279,6 +1279,7 @@ def http_server(host: str, port: int) -> web.AppRunner:
                 "keys": context.config.keys.gba.model_dump(),
                 "live_view": {"enable": context.config.http.live_view.enable, "fps": context.config.http.live_view.fps},
                 "bot_api": True,
+                "control": False,
             }
         )
 
