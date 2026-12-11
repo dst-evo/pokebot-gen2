@@ -272,7 +272,7 @@ async function controlRequest(path, body, prefix = "control") {
         } catch (error) {
             if (response.ok) return text;
             throw new Error(response.status === 502
-                ? "The login portal answered with HTTP 502: the dashboard may be restarting, or not running."
+                ? "The web server in front of the dashboard answered with HTTP 502: the dashboard may be restarting, or not running."
                 : (text.length < 300 && !text.includes("<") ? text : `The dashboard answered with HTTP ${response.status}.`));
         }
     }

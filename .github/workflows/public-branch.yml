@@ -1,0 +1,94 @@
+name: Public branch
+
+# Keeps the `public` branch in step with `main`: on every push to main it builds main's files
+# without the private setup (see .github/public-branch/README.md), tests that build, and adds it
+# to the public branch as one new commit. The public branch is never merged into or force-pushed,
+# so it cannot get conflicts. On pull requests it only builds and tests, so a change that would
+# break the public branch shows up before it is merged.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # one update at a time, in the order of the pushes; pull requests each get their own group
+  group: public-branch-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  PUBLIC_BRANCH: public
+
+jobs:
+  build:
+    name: Build and test the public branch
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Build the public files
+        run: |
+          python .github/public-branch/build.py "$RUNNER_TEMP/public"
+          # Their git tree, taken now, before the tests add files there. This checkout stays as it is.
+          export GIT_INDEX_FILE="$RUNNER_TEMP/public.index"
+          git --work-tree="$RUNNER_TEMP/public" add --all --force .
+          echo "PUBLIC_TREE=$(git write-tree)" >> "$GITHUB_ENV"
+
+      - name: Black formatting of the public files
+        uses: psf/black@stable
+        with:
+          options: "--line-length 120 --check --diff"
+          src: ${{ runner.temp }}/public
+
+      - name: Install system libraries
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends libmgba0.10t64 libportaudio2
+
+      - name: Install requirements
+        working-directory: ${{ runner.temp }}/public
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install -q --upgrade pip
+          .venv/bin/python -c "from requirements import update_requirements; import sys; sys.exit(0 if update_requirements(ask_for_confirmation=False) else 1)"
+
+      - name: Run the tests on the public files
+        working-directory: ${{ runner.temp }}/public
+        run: |
+          .venv/bin/python -m unittest discover -s tests -t . -v
+          .venv/bin/python pokebot.py --help
+          .venv/bin/python dashboard.py --help
+
+      - name: Commit to the public branch
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          set -eu
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if git fetch --quiet origin "refs/heads/$PUBLIC_BRANCH"; then
+            parent=$(git rev-parse FETCH_HEAD)
+            if [ "$(git rev-parse "$parent^{tree}")" = "$PUBLIC_TREE" ]; then
+              echo "The public branch is already up to date."
+              exit 0
+            fi
+          else
+            # first run: the public branch starts from this commit of main
+            parent=$GITHUB_SHA
+          fi
+
+          subject=$(git log -1 --format=%s "$GITHUB_SHA")
+          commit=$(printf 'Update from main: %s\n\nBuilt from main %s by the public-branch workflow.\n' \
+            "$subject" "$GITHUB_SHA" | git commit-tree "$PUBLIC_TREE" -p "$parent")
+          git push origin "$commit:refs/heads/$PUBLIC_BRANCH"
+          echo "Pushed $commit to $PUBLIC_BRANCH (main $GITHUB_SHA)."

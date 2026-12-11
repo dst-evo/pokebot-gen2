@@ -367,7 +367,7 @@ class TestDashboardPassesRequestsOn(unittest.TestCase):
         self.assertEqual((self.profiles / "testing" / "cheats.yml").read_text(), "faster_pickup: true\n")
 
     def test_changes_from_other_sites_are_refused(self):
-        # A form on another web page can send a POST with the portal's cookie, but not with a custom header
+        # A form on another web page can send a POST with the site's login cookie, but not with a custom header
         # or a JSON content type (that needs a CORS preflight, which the dashboard never allows).
         for headers in ({"Content-Type": "application/json"}, {"Content-Type": "text/plain", "X-Dashboard": "1"}):
             with self.assertRaises(urllib.error.HTTPError) as error:

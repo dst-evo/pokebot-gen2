@@ -157,6 +157,7 @@ class TestBotForwarding(unittest.IsolatedAsyncioTestCase):
         response = await self.client.get("/bot/emulator")
         self.assertEqual(response.status, 502)
         self.assertIn("not reachable", (await response.json())["error"])
+        # public-branch: remove-start
 
 
 class TestPlayRoles(unittest.IsolatedAsyncioTestCase):
@@ -224,6 +225,7 @@ class TestPlayRoles(unittest.IsolatedAsyncioTestCase):
         client = await self.start(None)
         for path in self.PLAY:
             self.assertEqual((await client.get(path)).status, 200, path)
+        # public-branch: remove-end
 
 
 if __name__ == "__main__":
