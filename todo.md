@@ -5,6 +5,7 @@
 ### Bot Modes
 
 - [ ] Train Party: spread Training mode levels across the whole party, not just the first Pokémon
+- [ ] Mew Glitch in Gen 1: a bot mode that performs the Gen 1 Mew glitch
 
 ## Completed Tasks
 
