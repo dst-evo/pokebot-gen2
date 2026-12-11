@@ -12,6 +12,20 @@ The menu button (☰, top left) opens the pages:
 - **Settings**: edit the bot's config files, its run options, and restart it (see [Settings](#settings-page-dashboardsettings))
 - **About**: version, profile and credits
 
+## Status bar
+
+A bar at the top of every page (it stays there while you scroll) shows:
+
+- the bot's **mode** and **speed**, from the bot's HTTP API (`Not reachable` if the bot isn't running or
+  its `http_server` is off; hover it for the bot's current message)
+- the **last encounter**: Pokémon, level, how long ago and where (hover it for the encounter number,
+  DV sum and the length of the shiny phase). It turns yellow after 10 minutes without an encounter.
+- on the right, what the page itself has to say: the shiny phase and encounter rate on Live, when the
+  data was updated on History, how many shiny species you have on Shinies, whether you or the bot has
+  the buttons on Play, the helper's state on Settings, and the version on About
+
+It is updated every 5 seconds while the page is open.
+
 ## Live page (`/dashboard`)
 
 Updated as encounters happen:

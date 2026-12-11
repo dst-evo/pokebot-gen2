@@ -250,6 +250,129 @@ function initMenu(activePage) {
     document.addEventListener("keydown", event => {
         if (event.key === "Escape" && menu.classList.contains("open")) setOpen(false);
     });
+
+    initStatusBar();
+}
+
+function prettyMap(name) {
+    if (!name) return "";
+    return name.toLowerCase().split("_").map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
+}
+
+/**
+ * The status bar at the top of every page (built by initMenu()): what the bot is doing (its mode
+ * and speed, from the bot's HTTP API), the newest encounter (from the stats database), and on the
+ * right what this page has to say (the page's own `.status` line from its header is moved there.)
+ *
+ * Pages that change the bot's mode or speed call refreshStatusBar() afterwards.
+ */
+const STATUS_BAR_INTERVAL_MS = 5000;
+const STATUS_BAR_IDLE_AFTER_SECONDS = 10 * 60;
+const statusBar = {emulator: undefined, emulatorError: null, status: null, statusError: null, timer: null};
+
+function initStatusBar() {
+    const bar = document.createElement("div");
+    bar.className = "botbar";
+    bar.id = "botbar";
+    bar.innerHTML = `
+        <div class="botbar-item" id="botbar-bot" title="The bot's mode, from its HTTP API">
+            <span class="dot" id="botbar-bot-dot"></span><span class="label">Mode</span><span class="value" id="botbar-mode">…</span>
+        </div>
+        <div class="botbar-item" title="Emulation speed">
+            <span class="label">Speed</span><span class="value" id="botbar-speed">…</span>
+        </div>
+        <div class="botbar-item botbar-encounter" id="botbar-encounter">
+            <span class="label">Last encounter</span><span class="value" id="botbar-last">…</span>
+        </div>
+        <div class="botbar-page" id="botbar-page"></div>`;
+    const main = document.querySelector("main") || document.body;
+    main.prepend(bar);
+    // The page's own status line becomes the page's part of the bar.
+    const pageStatus = document.querySelector("header .status");
+    if (pageStatus) $("botbar-page").append(pageStatus);
+
+    refreshStatusBar();
+    setInterval(() => { if (!document.hidden) refreshStatusBar(); }, STATUS_BAR_INTERVAL_MS);
+    setInterval(renderStatusBar, 1000);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshStatusBar(); });
+}
+
+async function refreshStatusBar() {
+    const [emulator, status] = await Promise.allSettled([
+        botRequest("emulator"),
+        fetch(withGame("/dashboard_status"), {cache: "no-store"}).then(response => {
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            return response.json();
+        }),
+    ]);
+    // The bot answers `null` while its emulator is still starting.
+    statusBar.emulator = emulator.status === "fulfilled" ? emulator.value : null;
+    statusBar.emulatorError = emulator.status === "rejected" ? emulator.reason.message : null;
+    statusBar.status = status.status === "fulfilled" ? status.value : statusBar.status;
+    statusBar.statusError = status.status === "rejected" ? status.reason.message : null;
+    renderStatusBar();
+}
+
+function speedText(speed) {
+    return speed === 0 ? "Max" : `${speed}×`;
+}
+
+function renderStatusBar() {
+    if (!$("botbar")) return;
+    const emulator = statusBar.emulator;
+    if (emulator === undefined) return;
+    const botDot = $("botbar-bot-dot");
+    if (emulator) {
+        botDot.className = emulator.bot_mode === "Manual" ? "dot idle" : "dot live";
+        $("botbar-mode").textContent = emulator.bot_mode;
+        $("botbar-speed").textContent = speedText(emulator.emulation_speed);
+        $("botbar-bot").title = emulator.current_message
+            ? `The bot's mode. Now: ${emulator.current_message}`
+            : "The bot's mode";
+    } else {
+        botDot.className = "dot error";
+        $("botbar-mode").textContent = statusBar.emulatorError ? "Not reachable" : "Starting…";
+        $("botbar-speed").textContent = "–";
+        $("botbar-bot").title = statusBar.emulatorError
+            ? `Can't reach the bot: ${statusBar.emulatorError}`
+            : "The bot is starting.";
+    }
+
+    const last = statusBar.status?.last_encounter;
+    const lastElement = $("botbar-last");
+    const encounter = $("botbar-encounter");
+    if (!statusBar.status) {
+        lastElement.textContent = statusBar.statusError ? "Stats not readable" : "…";
+        encounter.title = statusBar.statusError ? `Can't read the stats database: ${statusBar.statusError}` : "";
+        return;
+    }
+    if (!last) {
+        lastElement.textContent = "None yet";
+        encounter.title = "";
+        return;
+    }
+    const secondsSince = (Date.now() - new Date(last.time).getTime()) / 1000;
+    const signature = `${last.encounter_id}`;
+    if (lastElement.dataset.signature !== signature) {
+        lastElement.dataset.signature = signature;
+        lastElement.innerHTML = `${sprite(last.species_name, last.is_shiny)}` +
+            `<span class="species${last.is_shiny ? " shiny" : ""}">${escapeHtml(last.species_name)}</span>` +
+            `${last.is_shiny ? ' <span class="badge shiny">Shiny</span>' : ""}` +
+            ` <span class="muted">Lv. ${last.level}</span>` +
+            ` <span class="muted" id="botbar-ago"></span>`;
+        const details = [
+            `Encounter #${last.encounter_id}`,
+            dateTimeFormat.format(new Date(last.time)),
+            last.map ? prettyMap(last.map) : null,
+            last.game,
+            `DV sum ${last.dv_sum}`,
+            statusBar.status.phase_encounters !== null ? `${numberFormat.format(statusBar.status.phase_encounters)} encounters this phase` : null,
+        ].filter(Boolean);
+        encounter.title = details.join(" · ");
+    }
+    const place = last.map ? ` · ${prettyMap(last.map)}` : "";
+    $("botbar-ago").textContent = `· ${ago(last.time)}${place}`;
+    encounter.classList.toggle("idle", secondsSince >= STATUS_BAR_IDLE_AFTER_SECONDS);
 }
 
 /**

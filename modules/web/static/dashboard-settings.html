@@ -282,6 +282,7 @@
             showMessage("run-message", "error", error.message);
         }
         await refreshLive();
+        refreshStatusBar();
     }
 
     async function saveRunOptions(restart) {

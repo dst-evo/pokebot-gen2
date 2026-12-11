@@ -463,7 +463,9 @@
     async function refreshEmulator() {
         try {
             emulator = await botRequest("emulator");
-            setStatus("live", `Bot: ${emulator.bot_mode} at ${emulator.emulation_speed === 0 ? "max speed" : `${emulator.emulation_speed}×`}`);
+            // Mode and speed are in the status bar; here: who has the buttons.
+            setStatus(emulator.bot_mode === "Manual" ? "live" : "idle",
+                emulator.bot_mode === "Manual" ? "You have control" : "Watching the bot");
         } catch (error) {
             emulator = null;
             setStatus("error", "Can't reach the bot");
@@ -480,6 +482,7 @@
             showMessage("control-message", "error", error.message);
         }
         await refreshEmulator();
+        refreshStatusBar();
     }
 
     $("take-control").addEventListener("click", async () => {
