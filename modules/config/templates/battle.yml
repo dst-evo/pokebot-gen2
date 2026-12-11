@@ -29,6 +29,7 @@ banned_moves:
   - Razor Wind
   - Doom Desire
   - Solar Beam
+  - Skull Bash
   # Inconsistent
   - Fake Out
   - False Swipe
@@ -53,6 +54,7 @@ banned_moves:
   - Focus Punch
   - Eruption
   - Flail
+  - Dream Eater
   # Ends battle
   - Roar
   - Whirlwind

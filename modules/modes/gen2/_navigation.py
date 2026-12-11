@@ -1,0 +1,236 @@
+"""
+Walking the player to a place on the map for Gen 1 and Gen 2, e.g. to a Pokémon Center and back.
+
+The route is planned with `modules.map_gb.find_path()` (from the ROM's map data) and then walked
+step by step. Whenever something unexpected happens (a wild battle, an NPC in the way, a text
+box, a warp that leads elsewhere than planned) the route is planned again from wherever the
+player is at that point, so the walking code does not need to know about any of these.
+"""
+
+from typing import Callable, Generator
+
+from modules.context import context
+from modules.map_gb import (
+    Coordinates,
+    Direction,
+    MapKey,
+    NoPathFound,
+    PathNode,
+    PathStep,
+    describe_location,
+    find_path,
+    get_current_position,
+    get_gb_map,
+    get_last_map_key,
+    get_nurse_counter_tile,
+    get_pc_tile,
+)
+from modules.memory import GameState, get_game_state, read_symbol
+from modules.modes._interface import BotModeError
+from ._menus import is_text_prompt_visible
+from ._util import (
+    get_battle_mode,
+    get_gen1_facing_direction,
+    is_gen1_text_box_visible,
+    is_script_running,
+    player_is_standing_still,
+    wait_frames,
+)
+
+# How often the player may fail to take a step before giving up.
+MAX_FAILED_STEPS = 12
+# How long to wait for a text box or script to end before giving up.
+MAX_WAITING_FRAMES = 3600
+
+
+def player_can_move() -> bool:
+    return (
+        get_game_state() == GameState.OVERWORLD
+        and get_battle_mode() == 0
+        and not is_script_running()
+        and player_is_standing_still()
+        # A text box can still be open (waiting for a button press) after a script has ended.
+        and not is_gen1_text_box_visible()
+    )
+
+
+def wait_until_player_can_move(frames_in_a_row: int = 3) -> Generator:
+    """
+    Waits until the player is in control in the overworld. Text boxes that come up in the
+    meantime (e.g. a Pokémon fainting from poison, or a phone call in Crystal) are confirmed.
+    """
+    context.emulator.reset_held_buttons()
+    ready_frames = 0
+    waited = 0
+    while ready_frames < frames_in_a_row:
+        if player_can_move():
+            ready_frames += 1
+        else:
+            ready_frames = 0
+            if get_battle_mode() == 0 and waited % 10 == 9 and (is_text_prompt_visible() or is_gen1_text_box_visible()):
+                context.emulator.press_button("B")
+        waited += 1
+        if waited > MAX_WAITING_FRAMES and get_battle_mode() == 0:
+            raise BotModeError("The bot has been waiting for the player to be able to move for a minute.")
+        yield
+
+
+def get_facing_direction() -> Direction:
+    if context.rom.is_gen1:
+        return Direction[get_gen1_facing_direction()]
+    return {0x00: Direction.Down, 0x04: Direction.Up, 0x08: Direction.Left, 0x0C: Direction.Right}[
+        read_symbol("wPlayerDirection", size=1)[0] & 0x0C
+    ]
+
+
+def face_direction(direction: Direction) -> Generator:
+    """
+    Turns the player without walking. This is meant for facing a counter, PC or NPC, i.e.
+    something that blocks the way, so holding the direction cannot make the player move.
+    """
+    for _ in range(3):
+        if get_facing_direction() is direction:
+            break
+        context.emulator.hold_button(direction.button)
+        yield from wait_frames(4)
+        context.emulator.reset_held_buttons()
+        yield from wait_frames(4)
+    context.emulator.reset_held_buttons()
+    yield from wait_until_player_can_move()
+
+
+def _current_node() -> PathNode:
+    map_key, (x, y) = get_current_position()
+    return PathNode(map_key, x, y, get_last_map_key())
+
+
+def _take_step(step: PathStep) -> Generator[None, None, bool]:
+    """
+    Holds the step's direction until the player has arrived at the step's destination (or
+    something else happened.)
+
+    :return: Whether the player arrived where the step was supposed to lead.
+    """
+    start = get_current_position()
+    target = (step.to.map, step.to.coordinates)
+    context.emulator.hold_button(step.direction.button)
+    # Turning takes a few frames, a step 16 (Gen 1/2 walk at 1 pixel per frame), a ledge jump
+    # twice that and a warp needs the screen to fade out and back in.
+    timeout = 150 if step.changes_map else 60
+    for frame in range(timeout):
+        yield
+        if get_battle_mode() != 0 or (is_script_running() and not step.changes_map):
+            break
+        position = get_current_position()
+        if position == target:
+            break
+        if position != start and not step.changes_map:
+            # Walked somewhere else (e.g. slid on ice.)
+            break
+    context.emulator.reset_held_buttons()
+    if step.changes_map:
+        # Wait for the new map to finish loading.
+        yield from wait_until_player_can_move(frames_in_a_row=5)
+    return get_current_position() == target
+
+
+def navigate_to(
+    is_destination: Callable[[PathNode], bool],
+    description: str,
+    avoid_encounters: bool = False,
+    stop_condition: Callable[[], bool] | None = None,
+) -> Generator:
+    """
+    Walks the player to a tile for which `is_destination` returns True.
+
+    :param description: Name of the destination for error messages.
+    :param avoid_encounters: Prefer paths that do not go through grass (e.g. when the party is
+                             weak and on its way to a Pokémon Center.)
+    :param stop_condition: Stop walking when this returns True (checked after every step.)
+    """
+    blocked: set[tuple[MapKey, int, int]] = set()
+    failed_steps = 0
+    yield from wait_until_player_can_move()
+    while True:
+        if stop_condition is not None and stop_condition():
+            return
+        start = _current_node()
+        try:
+            path = find_path(start, is_destination, blocked=blocked, avoid_encounters=avoid_encounters)
+        except NoPathFound:
+            if len(blocked) > 0:
+                # Maybe an NPC was only in the way for a moment.
+                blocked.clear()
+                failed_steps += 1
+                if failed_steps <= MAX_FAILED_STEPS:
+                    yield from wait_frames(30)
+                    continue
+            raise BotModeError(
+                f"Could not find a way from {describe_location(start.map, start.coordinates)} to {description}."
+            )
+        if len(path) == 0:
+            return
+
+        for step in path:
+            arrived = yield from _take_step(step)
+            if get_battle_mode() != 0 or is_script_running():
+                # A wild battle (handled by the battle listener) or a text box/script
+                # interrupted the walk. Wait for it to end and plan the route again.
+                yield from wait_until_player_can_move()
+                break
+            if not arrived:
+                if get_current_position() == (start.map, start.coordinates) or not step.changes_map:
+                    # Could not move in that direction: most likely an NPC is in the way.
+                    failed_steps += 1
+                    if failed_steps > MAX_FAILED_STEPS:
+                        raise BotModeError(f"The player seems to be stuck on the way to {description}.")
+                    if not step.changes_map:
+                        blocked.add((step.to.map, step.to.x, step.to.y))
+                    yield from wait_frames(10)
+                break
+            if stop_condition is not None and stop_condition():
+                return
+            # The map (and its objects) changed, so plan again from here.
+            if step.changes_map:
+                blocked.clear()
+                break
+            start = step.to
+
+
+def navigate_to_location(map_key: MapKey, coordinates: Coordinates, **kwargs) -> Generator:
+    yield from navigate_to(
+        lambda node: node.map == map_key and node.coordinates == coordinates,
+        describe_location(map_key, coordinates),
+        **kwargs,
+    )
+
+
+def find_pokemon_center_destination(node: PathNode) -> bool:
+    try:
+        gb_map = get_gb_map(node.map)
+    except Exception:
+        return False
+    return gb_map.is_pokemon_center and get_nurse_counter_tile(gb_map) == node.coordinates
+
+
+def find_pc_destination(node: PathNode) -> bool:
+    try:
+        gb_map = get_gb_map(node.map)
+    except Exception:
+        return False
+    if not gb_map.is_pokemon_center:
+        return False
+    pc = get_pc_tile(gb_map)
+    return pc is not None and pc[0] == node.coordinates
+
+
+def assert_pokemon_center_is_reachable() -> None:
+    """Raises a `BotModeError` if there is no Pokémon Center that the player can walk to."""
+    start = _current_node()
+    try:
+        find_path(start, find_pokemon_center_destination)
+    except NoPathFound:
+        raise BotModeError(
+            f"Could not find a Pokémon Center that can be reached on foot from "
+            f"{describe_location(start.map, start.coordinates)}."
+        )
