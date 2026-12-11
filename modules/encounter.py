@@ -323,15 +323,33 @@ def handle_encounter(
 
     battle_is_active = get_game_state() in (GameState.BATTLE, GameState.BATTLE_STARTING, GameState.BATTLE_ENDING)
 
+    # `shiny_action: continue` in battle.yml: keep the shiny in a save state and keep hunting.
+    # The file is read again first, so a change from the dashboard's Settings page counts
+    # without a restart.
+    keep_hunting = False
+    if encounter_info.value is EncounterValue.Shiny:
+        try:
+            context.config.reload_file("battle")
+        except Exception:
+            console.print("[yellow]battle.yml could not be read again, using the settings the bot started with.[/]")
+        keep_hunting = context.config.battle.shiny_action == "continue"
+
     if is_of_interest:
         if not repeat_encounter and not context.testing:
             filename_suffix = (
                 f"{encounter_info.value.name}_{make_string_safe_for_file_name(pokemon.species_name_for_stats)}"
             )
-            if context.config.logging.create_save_state_for_shiny:
+            # Without a save state the shiny would be lost, so `continue` always makes one.
+            if context.config.logging.create_save_state_for_shiny or keep_hunting:
                 context.emulator.create_save_state(suffix=filename_suffix)
 
-        if context.config.battle.auto_catch and not disable_auto_catch and battle_is_active:
+        if keep_hunting:
+            console.print(
+                f"[bold yellow]Shiny {pokemon.species.name} kept in a save state, hunting on "
+                "(`shiny_action: continue` in battle.yml).[/]"
+            )
+            encounter_info.battle_action = BattleAction.RunAway
+        elif context.config.battle.auto_catch and not disable_auto_catch and battle_is_active:
             encounter_info.battle_action = BattleAction.Catch
         else:
             if not do_not_switch_to_manual:

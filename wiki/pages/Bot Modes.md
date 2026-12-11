@@ -81,7 +81,8 @@ on any route next to a Pokémon Center without a list of maps. NPCs that are in 
 pressing A leads to the Pokémon. Then start the mode.
 
 Each round, the bot resets the game, loads the save, and presses A until a battle starts or a Pokémon joins the
-party (or the PC box, if the party is full). It checks the Pokémon and resets again if it isn't shiny.
+party (or the PC box, if the party is full). It checks the Pokémon and resets again if it isn't shiny. A shiny stops the bot, unless `shiny_action` in
+`battle.yml` is `continue`: then the bot makes a save state of it and resets again.
 
 | Game       | Gifts                                    | Stationary Pokémon                                     |
 |------------|------------------------------------------|--------------------------------------------------------|

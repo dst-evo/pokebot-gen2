@@ -6,6 +6,14 @@ auto_catch: true
 # Whether to create an in-game save after catching a Pokémon
 save_after_catching: false
 
+# What the bot does when it finds a shiny:
+#   stop      switch to Manual mode, so you can catch it yourself (the default)
+#   continue  create a save state of the shiny (in the profile's states/ folder), then run
+#             from it or reset, and keep hunting. The shiny is only kept in that save state.
+# Catching is not implemented for Gen 1/2 yet, so `auto_catch` has no effect: with `stop`
+# the bot switches to Manual mode either way.
+shiny_action: stop
+
 # Pickup
 pickup: true
 pickup_threshold: 1

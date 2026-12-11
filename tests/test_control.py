@@ -86,6 +86,34 @@ class TestConfigFiles(unittest.TestCase):
         self.assertEqual(result["id"], "shared/http.yml")
         self.assertIn("http_server:", (self.profiles / "http.yml").read_text())
 
+    def test_update_top_level_adds_a_missing_setting_with_its_comments(self):
+        path = self.profiles / "battle.yml"
+        path.write_text("# mine\nauto_catch: true  # keep\n")
+        self.assertEqual(self.files.setting_values("battle.yml", ["shiny_action"])["values"], {"shiny_action": "stop"})
+        result = self.files.update_top_level("battle.yml", {"shiny_action": "continue"})
+        self.assertEqual(result["id"], "shared/battle.yml")
+        self.assertIsNotNone(result["backup"])
+        content = path.read_text()
+        self.assertTrue(content.startswith("# mine\nauto_catch: true  # keep\n"))
+        self.assertIn("# What the bot does when it finds a shiny:", content)
+        self.assertIn("shiny_action: continue\n", content)
+        self.assertEqual(
+            self.files.setting_values("battle.yml", ["shiny_action"])["values"], {"shiny_action": "continue"}
+        )
+        # An existing setting is changed in place.
+        self.files.update_top_level("battle.yml", {"shiny_action": "stop"})
+        self.assertEqual(path.read_text().count("shiny_action:"), 1)
+        self.assertIn("shiny_action: stop\n", path.read_text())
+        with self.assertRaises(ConfigError):
+            self.files.update_top_level("battle.yml", {"shiny_action": "maybe"})
+
+    def test_update_top_level_uses_the_profile_file_if_there_is_one(self):
+        (self.profiles / "testing" / "battle.yml").write_text("pickup: false\n")
+        result = self.files.update_top_level("battle.yml", {"shiny_action": "continue"})
+        self.assertEqual(result["id"], "profile/battle.yml")
+        self.assertIn("shiny_action: continue", (self.profiles / "testing" / "battle.yml").read_text())
+        self.assertNotIn("shiny_action", (self.profiles / "battle.yml").read_text())
+
     def test_unknown_or_sneaky_ids_are_refused(self):
         for file_id in ("shared/../../etc/passwd", "profile/customcatchfilters.py", "shared/metadata.yml", ""):
             with self.assertRaises(ConfigError):
@@ -250,6 +278,18 @@ class TestControlApp(unittest.IsolatedAsyncioTestCase):
         response = await self.client.post("/live_view", json={"enable": True, "fps": 10})
         self.assertEqual(response.status, 200)
         self.assertIn("fps: 10", (self.profiles / "testing" / "http.yml").read_text())
+
+    async def test_shiny_action(self):
+        response = await self.client.get("/shiny_action")
+        data = await response.json()
+        self.assertEqual(data["values"], {"shiny_action": "stop"})
+        response = await self.client.post("/shiny_action", json={"shiny_action": "run"})
+        self.assertEqual(response.status, 400)
+        response = await self.client.post("/shiny_action", json={"shiny_action": "continue"})
+        self.assertEqual(response.status, 200)
+        self.assertIn("shiny_action: continue", (self.profiles / "battle.yml").read_text())
+        data = await (await self.client.get("/shiny_action")).json()
+        self.assertEqual(data["values"], {"shiny_action": "continue"})
 
     async def test_validate_reports_problems_without_failing(self):
         response = await self.client.post("/file/validate", json={"id": "shared/battle.yml", "content": "pickup: 5x"})

@@ -59,4 +59,4 @@ while the bot runs. `customcatchfilters.py` needs a restart.
 | `cheats.yml`            | [Cheats](Configuration%20-%20Cheats.md) |
 | `http.yml`              | [HTTP Server](Configuration%20-%20HTTP%20Server.md) |
 | `obs.yml`               | [OBS](Configuration%20-%20OBS.md) |
-| `battle.yml`            | Used by the [Training mode](Bot%20Modes.md#%EF%B8%8F-training) (`hp_threshold`, `new_move`, `stop_evolution`, `faint_action`, `lead_cannot_battle_action`, `banned_moves`). The catching and Pickup settings are left over from the Gen 3 bot and have no effect. |
+| `battle.yml`            | Used by the [Training mode](Bot%20Modes.md#%EF%B8%8F-training) (`hp_threshold`, `new_move`, `stop_evolution`, `faint_action`, `lead_cannot_battle_action`, `banned_moves`). `shiny_action` says what every mode does with a shiny: `stop` (switch to Manual mode, the default) or `continue` (create a save state of the shiny, then run from it or reset, and keep hunting; the shiny is only kept in that save state). The bot reads it again at each shiny, so a change needs no restart. The catching and Pickup settings are left over from the Gen 3 bot and have no effect. |

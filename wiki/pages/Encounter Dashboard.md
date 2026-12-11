@@ -73,6 +73,10 @@ encounters, even with `log_encounters` off.
   restart them (and to stop and start the bot), and their last 200 log lines.
 - **Run options**: the profile, bot mode and emulation speed the bot starts with. With the bot's HTTP
   server on, **Apply now, without restart** also changes the running bot's mode and speed.
+- **When the bot finds a shiny**: stop and switch to Manual mode (the default), or keep hunting after
+  making a save state of the shiny. Saved as `shiny_action` in `battle.yml` (the profile's own file if
+  it has one), with a backup like any other save. The bot uses it from the next shiny on, without a
+  restart.
 - **Config files**: the bot's YAML files (`battle.yml`, `discord.yml`, `http.yml`, ...), shared in
   `profiles/` or the profile's own copy in `profiles/<profile>/` (which replaces the shared one).
   Before saving, the file is checked against the same rules the bot uses, so a typo can't stop the
