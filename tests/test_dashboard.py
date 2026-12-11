@@ -105,7 +105,9 @@ class TestDashboardData(unittest.TestCase):
         self.assertEqual(data["totals"]["logged_encounters"], 4)
         self.assertTrue(data["recent"][0]["is_shiny"])
         # Shinies do not count as 'closest to shiny'.
-        self.assertEqual(data["records"]["closest_to_shiny"]["shiny_value"], 1)
+        self.assertNotIn("records", data)
+        # All-time records are on the history page. Shinies do not count as 'closest to shiny' there either.
+        self.assertEqual(dashboard.history()["records"]["closest_to_shiny"]["shiny_value"], 1)
 
     def test_history(self):
         data = DashboardData(self.database_path, "test").history()
