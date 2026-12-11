@@ -48,6 +48,7 @@ class StartupSettings:
     no_theme: bool
     use_opengl: bool
     emulation_speed: int
+    resume: bool
     always_on_top: bool
     config_path: str
 
@@ -80,6 +81,13 @@ def parse_arguments(bot_mode_names: list[str]) -> StartupSettings:
         choices=["0", "1", "2", "3", "4", "8", "16", "32"],
         help="Initial emulation speed (0 for unthrottled; default: 1)",
     )
+    parser.add_argument(
+        "-r",
+        "--resume",
+        action="store_true",
+        help="Start with the bot mode and emulation speed the profile last ran with, if known "
+        "(--bot-mode and --emulation-speed are then only used the first time).",
+    )
     parser.add_argument("-hl", "--headless", action="store_true", help="Run without a GUI, only using the console.")
     parser.add_argument("-nv", "--no-video", action="store_true", help="Turn off video output by default.")
     parser.add_argument("-na", "--no-audio", action="store_true", help="Turn off audio output by default.")
@@ -108,6 +116,7 @@ def parse_arguments(bot_mode_names: list[str]) -> StartupSettings:
         no_theme=bool(args.no_theme),
         use_opengl=bool(args.use_opengl),
         emulation_speed=int(args.emulation_speed or "1"),
+        resume=bool(args.resume),
         always_on_top=bool(args.always_on_top),
         config_path=args.config_path,
     )
@@ -200,9 +209,22 @@ if __name__ == "__main__":
     context.emulator = LibmgbaEmulator(profile, gui.on_frame)
     context.audio = not startup_settings.no_audio
     context.video = not startup_settings.no_video
-    context.emulation_speed = startup_settings.emulation_speed
+    bot_mode, emulation_speed = startup_settings.bot_mode, startup_settings.emulation_speed
+    if startup_settings.resume:
+        from modules.last_run import load_last_run
+
+        last_run = load_last_run(profile.path)
+        if last_run is not None and last_run.bot_mode in get_bot_mode_names():
+            bot_mode, emulation_speed = last_run.bot_mode, last_run.emulation_speed
+            speed_text = "unthrottled" if emulation_speed == 0 else f"{emulation_speed}x"
+            console.print(f"Resuming [cyan]{bot_mode}[/] mode at [cyan]{speed_text}[/] (last used with this profile).")
+        elif last_run is not None:
+            console.print(f"[yellow]Can't resume mode '{last_run.bot_mode}' (no longer available), using {bot_mode}.[/]")
+    context.emulation_speed = emulation_speed
     context.debug = startup_settings.debug and not startup_settings.headless
-    context.bot_mode = startup_settings.bot_mode
+    context.bot_mode = bot_mode
+    context.remember_last_run = True
+    context.save_last_run()
     context.gui = gui
 
     if context.debug:

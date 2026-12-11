@@ -17,6 +17,7 @@ import urllib.request
 from pathlib import Path
 
 from aiohttp.test_utils import TestClient, TestServer
+from modules.last_run import save_last_run
 
 from modules.web.control import (
     BACKUPS_TO_KEEP,
@@ -176,6 +177,15 @@ class TestRunOptions(unittest.TestCase):
         data = self.options.read()
         self.assertEqual((data["profile"], data["mode"], data["speed"]), ("other", "Spin", "16"))
         self.assertIn('POKEBOT_MODE="Spin"', (self.profiles / "_service.env").read_text())
+        # What is saved on purpose also becomes what the bot resumes with (`--resume`).
+        self.assertEqual((data["last_run"]["mode"], data["last_run"]["speed"]), ("Spin", "16"))
+
+    def test_last_run_is_shown(self):
+        self.assertIsNone(self.options.read()["last_run"])
+        save_last_run(self.profiles / "testing", "Spin", 4.0)
+        self.assertEqual(
+            {k: v for k, v in self.options.read()["last_run"].items() if k != "saved_at"}, {"mode": "Spin", "speed": "4"}
+        )
 
     def test_bad_values_are_refused(self):
         for profile, mode, speed in (
