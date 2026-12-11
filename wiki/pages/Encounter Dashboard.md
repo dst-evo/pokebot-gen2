@@ -60,8 +60,7 @@ The bot reads its config when it starts, so restart it after saving.
 
 The dashboard itself never changes anything: it only reads. The Settings page's changes go through
 a separate small program, the **control helper** (`control.py`), which listens on a Unix socket that
-only the bot's user can open, and does only the things above. On the Raspberry Pi it is the
-`pokebot-control` service (see [Running on a Raspberry Pi](Running%20on%20a%20Raspberry%20Pi.md)).
+only the bot's user can open, and does only the things above.
 Without it, the Settings page says that it can't change anything. To try it on a PC:
 
 ```
@@ -158,13 +157,7 @@ the dashboard. To open it from other devices on your local network:
 
 Your firewall may ask whether to allow Python to accept connections the first time.
 
-## Running on a Raspberry Pi
-
-[`pi/update.sh`](../../pi/update.sh) installs the standalone dashboard as a systemd service
-(`pi/pokebot-dashboard.service`) on **127.0.0.1:251**, next to the bot's own service. It only listens on the Pi
-itself; from outside it is opened through the login portal (`https://pk2db.dst-evo.ch`), so nobody on the home
-network gets past the login. See
-[Running on a Raspberry Pi](Running%20on%20a%20Raspberry%20Pi.md).
+## Running it on another computer
 
 The standalone dashboard doesn't need libmgba, only Python 3.11+ and the bot's Python packages, so it also runs on
 a Pi (or any other computer) that doesn't run the bot. It needs the profile's `stats.db` on the same machine, though.

@@ -32,7 +32,7 @@ Python and runs the games in `libmgba`, the mGBA emulator library. It's built on
 - 📊 **Live dashboard.** A dark-themed web page with live stats, history charts and optional live video.
 - 🛠️ **Settings in the browser.** Edit the config files, pick the profile, mode and speed, and restart the bot from
   the dashboard's Settings page. Every config is checked before it's saved, and the old version is backed up.
-- 🍓 **Runs 24/7 on a Raspberry Pi** as headless services, with the dashboard behind a login portal.
+- 🍓 **Runs 24/7 on a Raspberry Pi** as a headless service.
 - 💾 **`.pk2` / `.pk1` export** for PKHeX, Discord webhooks and an HTTP API.
 - 🖼️ **Crystal sprites** everywhere: GUI, Discord, dashboard and notifications.
 
@@ -169,7 +169,7 @@ Options for `dashboard.py`:
   checked against the bot's own rules before saving, so a typo can't stop the bot from starting. The old version
   goes to `profiles/_config-backups/` (newest 20 per file), and any backup can be loaded back.
   `customcatchfilters.py` can't be edited there, on purpose.
-- **Run options** are saved to `profiles/_service.env`, which the Pi services read on start.
+- **Run options** are saved to `profiles/_service.env`, which the Raspberry Pi service reads on start.
 - The bot reads its config when it starts, so restart it after saving.
 
 **Extras**
@@ -218,7 +218,7 @@ Tested on a Raspberry Pi 3 (about 1 GB RAM) with 64-bit Raspberry Pi OS / Debian
 |:----:|---------|--------------|
 | 1 | `git clone` the repo and copy your profile into `profiles/` | Gets the bot and your save onto the Pi |
 | 2 | `./pi/build-libmgba.sh` | Builds mGBA 0.10.2 and libmgba-py from source into `mgba/`. ARM Linux has no prebuilt libmgba-py. No root needed, and it takes about 15 to 20 minutes on a Pi 3. |
-| 3 | `./pi/update.sh` | Pulls the newest version, sets up `.venv` and the packages (including Tk and polkit), installs the polkit rule for the Settings page, and installs and restarts the three services |
+| 3 | `./pi/update.sh` | Pulls the newest version, sets up `.venv` and the packages (including Tk), and installs and restarts the services |
 | 4 | Open the dashboard's **Settings** page | Pick the profile, bot mode and speed. Until then the bot starts with `testing`, Soft Resets, 8×. |
 
 **Services**
@@ -226,8 +226,6 @@ Tested on a Raspberry Pi 3 (about 1 GB RAM) with 64-bit Raspberry Pi OS / Debian
 | Service                     | What it runs | Change it in |
 |-----------------------------|--------------|--------------|
 | `pokebot.service`           | The bot, headless, no audio or video. By default Soft Resets at 8× speed. | Dashboard **Settings** page (profile, mode and speed, saved to `profiles/_service.env`) |
-| `pokebot-dashboard.service` | The standalone dashboard on **127.0.0.1:251**, opened through the login portal at `https://pk2db.dst-evo.ch` (sandboxed, read-only) | [`pi/pokebot-dashboard.service`](pi/pokebot-dashboard.service) |
-| `pokebot-control.service`   | The control helper behind the Settings page. No network, only a Unix socket that only the bot's user can open. | [`pi/pokebot-control.service`](pi/pokebot-control.service) |
 
 **Updating**
 
@@ -236,17 +234,8 @@ git pull
 ./pi/update.sh
 ```
 
-- Pull first, so the newest `update.sh` runs. It then reinstalls the services and the polkit rule and restarts them.
+- Pull first, so the newest `update.sh` runs. It then reinstalls the services and restarts them.
 - Run `./pi/update.sh` again after you edit a service file.
-
-**Security**
-
-- The dashboard only listens on the Pi itself. From outside it's opened through the login portal, so nobody on the
-  home network gets past the login.
-- It runs in a systemd sandbox: it sees the bot folder read-only and can't write files or run commands.
-- The Settings page goes through the control helper, which may start, stop and restart the bot and restart the
-  dashboard and itself, nothing else (polkit rule `/etc/polkit-1/rules.d/50-pokebot-control.rules`).
-- Anyone who can log in at the portal can change settings and restart the bot.
 
 **Disk space**
 
@@ -275,7 +264,7 @@ Profile settings live in `profiles/*.yml`. These are the ones added or changed f
 | `http.yml`    | `live_view.enable`, `live_view.fps` | `false`, `2`                      | Live video on the dashboard |
 | `battle.yml`  | `hp_threshold`, `new_move`, `faint_action`, ... | `20`, `stop`, `flee`, ...         | Training mode: when to heal, what to do with new moves, fainting and evolution |
 | `discord.yml` | (webhooks)                          |                                   | Shiny notifications show a DV table instead of nature and IVs |
-| `_service.env` | `POKEBOT_PROFILE`, `POKEBOT_MODE`, `POKEBOT_SPEED` | profile, mode, speed  | Raspberry Pi only. Written by the dashboard's Settings page; the services start the bot with these. |
+| `_service.env` | `POKEBOT_PROFILE`, `POKEBOT_MODE`, `POKEBOT_SPEED` | profile, mode, speed  | Raspberry Pi only. Written by the dashboard's Settings page; the bot service starts with these. |
 
 The rest of the configuration (key mappings, Discord, OBS, cheats, catch filters, plugins) is described in
 the [wiki](wiki/Readme.md).
