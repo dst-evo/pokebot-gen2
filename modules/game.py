@@ -50,29 +50,67 @@ def get_game_data(rom: ROM) -> GameData:
                 symbols_file = "pokecrystal11.sym"
             else:
                 symbols_file = "pokecrystal.sym"
-            game_data = GameData(*_load_gen2_symbols(symbols_file), {}, {}, {}, {}, _get_gen2_character_table(), True)
+            game_data = GameData(
+                *_load_gen2_symbols(symbols_file),
+                *_load_gb_event_flags("crystal.txt"),
+                {},
+                {},
+                _get_gen2_character_table(),
+                True,
+            )
 
         case "AAU":
             # Gold and Silver share their RAM layout with each other. Every symbol the bot uses
             # exists in them under the same name as in Crystal (mostly at other addresses), so
             # Gold and Silver run the Crystal code paths.
-            game_data = GameData(*_load_gen2_symbols("pokegold.sym"), {}, {}, {}, {}, _get_gen2_character_table(), True)
+            game_data = GameData(
+                *_load_gen2_symbols("pokegold.sym"),
+                *_load_gb_event_flags("gold_silver.txt"),
+                {},
+                {},
+                _get_gen2_character_table(),
+                True,
+            )
 
         case "AAX":
             game_data = GameData(
-                *_load_gen2_symbols("pokesilver.sym"), {}, {}, {}, {}, _get_gen2_character_table(), True
+                *_load_gen2_symbols("pokesilver.sym"),
+                *_load_gb_event_flags("gold_silver.txt"),
+                {},
+                {},
+                _get_gen2_character_table(),
+                True,
             )
 
         case "APS":
             game_data = GameData(
-                *_load_gen2_symbols("pokeyellow.sym"), {}, {}, {}, {}, _get_gen1_character_table(), True
+                *_load_gen2_symbols("pokeyellow.sym"),
+                *_load_gb_event_flags("yellow.txt"),
+                {},
+                {},
+                _get_gen1_character_table(),
+                True,
             )
 
         case "APA":
-            game_data = GameData(*_load_gen2_symbols("pokered.sym"), {}, {}, {}, {}, _get_gen1_character_table(), True)
+            game_data = GameData(
+                *_load_gen2_symbols("pokered.sym"),
+                *_load_gb_event_flags("red_blue.txt"),
+                {},
+                {},
+                _get_gen1_character_table(),
+                True,
+            )
 
         case "APE":
-            game_data = GameData(*_load_gen2_symbols("pokeblue.sym"), {}, {}, {}, {}, _get_gen1_character_table(), True)
+            game_data = GameData(
+                *_load_gen2_symbols("pokeblue.sym"),
+                *_load_gb_event_flags("red_blue.txt"),
+                {},
+                {},
+                _get_gen1_character_table(),
+                True,
+            )
 
         case "AXV":
             if rom.language is ROMLanguage.Japanese or (rom.language is ROMLanguage.English and rom.revision == 0):
@@ -368,6 +406,23 @@ def _decode_gen2_string(encoded_string: bytes, replace_newline: bool, character_
         else:
             string += character_table[i]
     return string
+
+
+def _load_gb_event_flags(file_name: str) -> tuple[dict[str, tuple[int, int]], dict[int, str]]:
+    """
+    Loads the event flags of a Game Boy game (generated from pret's disassemblies by
+    `utility/generate_gb_event_flags.py`.)
+
+    Unlike for Gen 3, the offsets are relative to `wEventFlags` (byte, bit), not to save block 1.
+    """
+    event_flags: dict[str, tuple[int, int]] = {}
+    reverse_event_flags: dict[int, str] = {}
+    with open(get_data_path() / "event_flags" / file_name) as file_handle:
+        for line in file_handle:
+            number, name = line.strip().split(" ")
+            event_flags[name] = (int(number) // 8, int(number) % 8)
+            reverse_event_flags[int(number)] = name
+    return event_flags, reverse_event_flags
 
 
 def _load_event_flags_and_vars(
