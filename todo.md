@@ -2,6 +2,9 @@
 
 ## Pending Tasks
 
+### Bot Modes
+
+- [ ] Train Party: spread Training mode levels across the whole party, not just the first Pokémon
 
 ## Completed Tasks
 
