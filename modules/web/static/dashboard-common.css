@@ -345,4 +345,3 @@ kbd {
     .dpad { grid-template-columns: repeat(3, 48px); grid-template-rows: repeat(3, 48px); }
     .pad-button.round { width: 60px; height: 60px; }
 }
-
