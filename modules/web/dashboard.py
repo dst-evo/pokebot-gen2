@@ -231,6 +231,25 @@ class ShiniesMixin:
     def _profiles_path(self) -> Path:
         return self._database_path.parent.parent
 
+    def _other_profiles(self) -> list[Path]:
+        """The other profiles next to the database's own one (folders with a `metadata.yml`)."""
+        own = self._database_path.parent
+        result = []
+        try:
+            entries = sorted(self._profiles_path.iterdir())
+        except OSError:
+            return []
+        for entry in entries:
+            if entry == own or entry.name.startswith(("_", ".")):
+                continue
+            try:
+                if (entry / "metadata.yml").is_file():
+                    result.append(entry)
+            except OSError:
+                # e.g. a folder of another user in the same parent directory.
+                continue
+        return result
+
     def _owner_game(self) -> str | None:
         """The game of the profile the database belongs to (for rows without a `game` value.)"""
         return _profile_game(self._database_path.parent)
@@ -380,18 +399,14 @@ class ShiniesMixin:
         write into Crystal's database, so every profile's folder is looked at, the database's own first.
         """
         own = self._database_path.parent
-        folders = [own / "pokemon"]
-        if self._profiles_path.is_dir():
-            folders += sorted(
-                entry / "pokemon"
-                for entry in self._profiles_path.iterdir()
-                if entry != own and entry.is_dir() and not entry.name.startswith(("_", "."))
-            )
+        folders = [own / "pokemon"] + [profile / "pokemon" for profile in self._other_profiles()]
         found: dict[tuple[int, str, str], Path] = {}
         for folder in folders:
-            if not folder.is_dir():
+            try:
+                files = list(folder.iterdir())
+            except OSError:
                 continue
-            for file in folder.iterdir():
+            for file in files:
                 match = _EXPORTED_FILE.match(file.name)
                 if not match:
                     continue
@@ -448,12 +463,8 @@ class ShiniesMixin:
 
     def _player_name_bytes(self, game: str | None, generation: int) -> bytes:
         """The Original Trainer's name, read from the save of a profile that plays `game`."""
-        own = self._database_path.parent
-        candidates = [own]
-        if self._profiles_path.is_dir():
-            candidates += sorted(p for p in self._profiles_path.iterdir() if p != own and p.is_dir())
-        for profile_path in candidates:
-            if profile_path.name.startswith(("_", ".")) or _profile_game(profile_path) != game:
+        for profile_path in [self._database_path.parent] + self._other_profiles():
+            if _profile_game(profile_path) != game:
                 continue
             save = profile_path / "current_save.sav"
             try:
