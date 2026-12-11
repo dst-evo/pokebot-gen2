@@ -5,11 +5,15 @@ Wants=network-online.target
 
 [Service]
 # Installed by pi/update.sh, which fills in the real user and folder.
-# Change the profile, mode and speed (1-32, 0 = unthrottled) here, then run pi/update.sh again.
 User=pi
 WorkingDirectory=/home/pi/pokebot-gen2
-ExecStart=/home/pi/pokebot-gen2/.venv/bin/python pokebot.py testing --headless --bot-mode "Soft Resets" --emulation-speed 8 --no-audio --no-video
+# The profile, mode and speed (1-32, 0 = unthrottled) are set on the dashboard's Settings page,
+# which writes them to profiles/_service.env. Until that file exists, these defaults are used.
 Environment=PYTHONIOENCODING=utf-8
+Environment=POKEBOT_PROFILE=testing "POKEBOT_MODE=Soft Resets" POKEBOT_SPEED=8
+EnvironmentFile=-/home/pi/pokebot-gen2/profiles/_service.env
+# ${VAR} (with braces) is passed as one argument, even with a space in it.
+ExecStart=/home/pi/pokebot-gen2/.venv/bin/python pokebot.py ${POKEBOT_PROFILE} --headless --bot-mode ${POKEBOT_MODE} --emulation-speed ${POKEBOT_SPEED} --no-audio --no-video
 # The bot writes a save state when it gets SIGTERM; give it time to finish.
 TimeoutStopSec=30
 Restart=on-failure

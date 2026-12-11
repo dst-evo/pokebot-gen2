@@ -640,6 +640,24 @@ def http_server(host: str, port: int) -> web.AppRunner:
 
         return web.json_response(await asyncio.to_thread(dashboard_data.history, request.query.get("game") or None))
 
+    @route.get("/dashboard_about")
+    async def http_get_dashboard_about(request: web.Request):
+        """
+        ---
+        get:
+          description: Version and environment shown on the dashboard's About page (`/dashboard/about`).
+          responses:
+            200:
+              content:
+                application/json: {}
+          tags:
+            - stats
+        """
+
+        from modules.web.dashboard import about_info
+
+        return web.json_response(about_info(context.profile.path.name, "the bot's web server", False))
+
     live_view_reader = None
 
     @route.get("/dashboard_frame")
@@ -1121,6 +1139,26 @@ def http_server(host: str, port: int) -> web.AppRunner:
     @route.get("/dashboard/history")
     async def http_dashboard_history(request: web.Request):
         raise web.HTTPFound(location=f"/static/dashboard-history.html{_query(request)}")
+
+    @route.get("/dashboard/settings")
+    async def http_dashboard_settings(request: web.Request):
+        raise web.HTTPFound(location=f"/static/dashboard-settings.html{_query(request)}")
+
+    @route.get("/dashboard/about")
+    async def http_dashboard_about(request: web.Request):
+        raise web.HTTPFound(location=f"/static/dashboard-about.html{_query(request)}")
+
+    @route.get("/control/{tail:.*}")
+    async def http_dashboard_control(request: web.Request):
+        # Editing settings goes through dashboard.py and its control helper (control.py), not the bot.
+        return web.json_response(
+            {
+                "ok": False,
+                "error": "Settings can only be changed through dashboard.py with its control helper, "
+                "not through the bot's own web server.",
+            },
+            status=503,
+        )
 
     @route.get("/")
     async def http_index(request: web.Request):

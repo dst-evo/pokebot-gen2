@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Settings · Encounter dashboard</title>
+    <link rel="stylesheet" href="dashboard-common.css">
+</head>
+<body>
+<main class="page-narrow">
+    <header>
+        <div class="title-row">
+            <h1>Settings <span class="profile" id="profile"></span></h1>
+        </div>
+        <div class="status"><span class="dot" id="status-dot"></span><span id="status-text">Loading…</span></div>
+    </header>
+
+    <div class="banner" id="error-banner"></div>
+
+    <section class="card" id="unavailable-card" style="display: none; margin-bottom: 12px">
+        <h2>Settings can't be changed from here</h2>
+        <p id="unavailable-reason" class="muted"></p>
+        <p class="muted">The dashboard itself only reads. Changes go through its control helper
+            (<code>control.py</code>), which runs as a separate service on the Raspberry Pi
+            (<code>pokebot-control</code>, installed by <code>pi/update.sh</code>). On a PC, start it with
+            <code>python control.py &lt;profile&gt; --port 8890</code> and the dashboard with
+            <code>--control http://127.0.0.1:8890</code>.</p>
+    </section>
+
+    <div class="stack" id="settings" style="display: none">
+        <section class="card">
+            <div class="card-head">
+                <h2>Services</h2>
+                <button class="action" id="refresh-services" type="button">Refresh</button>
+            </div>
+            <div id="services"></div>
+            <div class="message" id="services-message"></div>
+            <pre class="log" id="log" style="display: none"></pre>
+        </section>
+
+        <section class="card">
+            <h2>Run options</h2>
+            <p class="muted" style="margin-top: 0">What the bot starts with. They take effect when the bot restarts.
+                A different profile also needs the dashboard and its helper to restart.</p>
+            <div class="fields">
+                <div class="field"><label for="run-profile">Profile</label><select class="input" id="run-profile"></select></div>
+                <div class="field"><label for="run-mode">Bot mode</label><select class="input" id="run-mode"></select></div>
+                <div class="field"><label for="run-speed">Emulation speed</label><select class="input" id="run-speed"></select></div>
+            </div>
+            <div class="actions">
+                <button class="action primary" id="run-save" type="button" disabled>Save</button>
+                <button class="action" id="run-save-restart" type="button" disabled>Save and restart the bot</button>
+                <span class="muted" id="run-note"></span>
+            </div>
+            <div class="message" id="run-message"></div>
+        </section>
+
+        <section class="card">
+            <h2>Config files</h2>
+            <p class="muted" style="margin-top: 0">The bot reads these when it starts. A file in the profile's own folder
+                replaces the shared one in <code>profiles/</code>. Every save is checked the same way the bot checks it, and
+                the old version is kept as a backup.</p>
+            <div class="editor-layout">
+                <div class="file-list" id="file-list"></div>
+                <div>
+                    <div class="editor-head">
+                        <div class="tabs" id="scope-tabs">
+                            <button data-scope="shared" type="button">Shared</button>
+                            <button data-scope="profile" type="button">This profile only</button>
+                        </div>
+                        <span class="path" id="editor-path"></span>
+                    </div>
+                    <div class="note" id="editor-note" style="margin: 0 0 8px"></div>
+                    <textarea class="code" id="editor" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="File contents" disabled></textarea>
+                    <div class="actions" style="margin-top: 8px">
+                        <button class="action primary" id="file-save" type="button" disabled>Save</button>
+                        <button class="action" id="file-validate" type="button" disabled>Check</button>
+                        <button class="action" id="file-revert" type="button" disabled>Undo changes</button>
+                        <select class="input" id="file-backups" aria-label="Load a backup" disabled></select>
+                        <button class="action danger" id="file-delete" type="button" style="display: none">Remove this profile's file</button>
+                    </div>
+                    <div class="message" id="file-message"></div>
+                </div>
+            </div>
+        </section>
+    </div>
+</main>
+
+<script src="dashboard-common.js"></script>
+<script>
+    initMenu("settings");
+
+    const SERVICE_LABELS = {
+        "pokebot": "Bot",
+        "pokebot-dashboard": "Dashboard",
+        "pokebot-control": "Control helper",
+    };
+
+    let status = null;
+    let currentName = null;
+    let currentScope = "shared";
+    let currentFile = null;     // the answer of /control/file for the open file
+    let savedContent = "";      // what is on disk (or the starting point), to know whether there are unsaved changes
+    let logService = null;
+
+    function showMessage(id, kind, text) {
+        const element = $(id);
+        element.className = `message ${kind}`;
+        element.textContent = text;
+    }
+
+    function clearMessage(id) {
+        $(id).className = "message";
+        $(id).textContent = "";
+    }
+
+    function setStatus(kind, text) {
+        $("status-dot").className = `dot ${kind}`;
+        $("status-text").textContent = text;
+    }
+
+    /** A button that asks "Sure?" on the first click, and only does `action` on the second one (within 4 s). */
+    function confirmButton(button, question, action) {
+        const label = button.textContent;
+        let timer = null;
+        button.addEventListener("click", async () => {
+            if (!button.classList.contains("confirm")) {
+                button.classList.add("confirm");
+                button.textContent = question;
+                timer = setTimeout(() => { button.classList.remove("confirm"); button.textContent = label; }, 4000);
+                return;
+            }
+            clearTimeout(timer);
+            button.classList.remove("confirm");
+            button.textContent = label;
+            button.disabled = true;
+            try { await action(); } finally { button.disabled = false; }
+        });
+    }
+
+    // --- Services -------------------------------------------------------------------------
+
+    function serviceState(service) {
+        if (!service.available) return ["", "not installed"];
+        const since = service.since ? ` since ${service.since}` : "";
+        if (service.active === "active") return ["live", `running${since}`];
+        if (service.active === "activating" || service.active === "reloading") return ["idle", "starting…"];
+        if (service.active === "deactivating") return ["idle", "stopping…"];
+        if (service.active === "failed") return ["error", `failed${since}`];
+        return ["", service.active || "stopped"];
+    }
+
+    function renderServices() {
+        const services = status.services || [];
+        if (!status.systemd) {
+            $("services").innerHTML = '<div class="empty">There is no systemd here, so the services cannot be started or stopped from this page.</div>';
+            return;
+        }
+        $("services").innerHTML = services.map(service => {
+            const [dot, text] = serviceState(service);
+            const label = SERVICE_LABELS[service.name] || service.name;
+            const disabled = service.available ? "" : " disabled";
+            const actions = service.actions || [];
+            const running = service.active === "active";
+            let buttons = "";
+            if (actions.includes("restart")) buttons += `<button class="action" data-action="restart" type="button"${disabled}>Restart</button>`;
+            if (running && actions.includes("stop")) buttons += `<button class="action" data-action="stop" type="button"${disabled}>Stop</button>`;
+            if (!running && actions.includes("start")) buttons += `<button class="action" data-action="start" type="button"${disabled}>Start</button>`;
+            buttons += `<button class="action" data-action="logs" type="button"${disabled}>${logService === service.name ? "Hide log" : "Log"}</button>`;
+            return `<div class="service-row" data-service="${escapeHtml(service.name)}">
+                <div class="name">${escapeHtml(label)} <span class="muted" style="font-weight: 400">${escapeHtml(service.name)}</span></div>
+                <div class="state"><span class="dot ${dot}"></span>${escapeHtml(text)}</div>
+                <div class="actions">${buttons}</div>
+            </div>`;
+        }).join("");
+
+        $("services").querySelectorAll(".service-row").forEach(row => {
+            const name = row.dataset.service;
+            const label = SERVICE_LABELS[name] || name;
+            row.querySelectorAll("button[data-action]").forEach(button => {
+                const action = button.dataset.action;
+                if (action === "logs") {
+                    button.addEventListener("click", () => toggleLog(name));
+                    return;
+                }
+                const question = {restart: "Restart now?", stop: "Stop now?", start: "Start now?"}[action];
+                confirmButton(button, question, () => serviceAction(name, label, action));
+            });
+        });
+    }
+
+    async function serviceAction(name, label, action) {
+        clearMessage("services-message");
+        try {
+            await controlRequest(`service/${encodeURIComponent(name)}/${action}`, {});
+            const done = {restart: "is restarting", stop: "is stopping", start: "is starting"}[action];
+            const extra = name === "pokebot" ? "" : " This page reconnects in a few seconds.";
+            showMessage("services-message", "ok", `${label} ${done}.${extra}`);
+            setTimeout(refreshStatus, 2500);
+            setTimeout(refreshStatus, 8000);
+        } catch (error) {
+            showMessage("services-message", "error", error.message);
+        }
+    }
+
+    async function toggleLog(name) {
+        if (logService === name) {
+            logService = null;
+            $("log").style.display = "none";
+            renderServices();
+            return;
+        }
+        logService = name;
+        renderServices();
+        $("log").style.display = "";
+        $("log").textContent = "Loading…";
+        try {
+            const data = await controlRequest(`service/${encodeURIComponent(name)}/logs?lines=200`);
+            $("log").textContent = data.log || "(empty)";
+            $("log").scrollTop = $("log").scrollHeight;
+        } catch (error) {
+            $("log").textContent = error.message;
+        }
+    }
+
+    // --- Run options ----------------------------------------------------------------------
+
+    function fillSelect(select, values, current) {
+        const all = values.includes(current) || !current ? values : [current, ...values];
+        select.innerHTML = all.map(value => `<option value="${escapeHtml(value)}">${escapeHtml(value === "0" ? "0 (unthrottled)" : value)}${select.id === "run-speed" && value !== "0" ? "×" : ""}</option>`).join("");
+        select.value = current;
+    }
+
+    function renderRunOptions() {
+        const options = status.run_options;
+        fillSelect($("run-profile"), options.profiles, options.profile);
+        fillSelect($("run-mode"), options.modes, options.mode);
+        fillSelect($("run-speed"), options.speeds, options.speed);
+        $("run-note").textContent = options.file_exists ? "" : `Not saved yet: these are the defaults from the service file.`;
+        updateRunButtons();
+    }
+
+    function runOptionsChanged() {
+        const options = status.run_options;
+        return $("run-profile").value !== options.profile || $("run-mode").value !== options.mode
+            || $("run-speed").value !== options.speed || !options.file_exists;
+    }
+
+    function updateRunButtons() {
+        const changed = runOptionsChanged();
+        $("run-save").disabled = !changed;
+        $("run-save-restart").disabled = !changed || !status.systemd;
+    }
+
+    async function saveRunOptions(restart) {
+        clearMessage("run-message");
+        const profileChanged = $("run-profile").value !== status.run_options.profile;
+        try {
+            const data = await controlRequest("run_options", {
+                profile: $("run-profile").value,
+                mode: $("run-mode").value,
+                speed: $("run-speed").value,
+            });
+            status.run_options = data.run_options;
+            renderRunOptions();
+            if (restart) {
+                await controlRequest("service/pokebot/restart", {});
+                showMessage("run-message", "ok", "Saved. The bot is restarting with these options.");
+                setTimeout(refreshStatus, 2500);
+            } else {
+                showMessage("run-message", "ok", "Saved. They take effect when the bot restarts.");
+            }
+            if (profileChanged) {
+                showMessage("run-message", "warn", `${$("run-message").textContent}\nThe profile changed: also restart the dashboard and the control helper above, so they show the new profile.`);
+            }
+        } catch (error) {
+            showMessage("run-message", "error", error.message);
+        }
+    }
+
+    // --- Config files ---------------------------------------------------------------------
+
+    function fileEntry(name) {
+        return status.files.find(file => file.name === name);
+    }
+
+    function renderFileList() {
+        $("file-list").innerHTML = status.files.map(file => {
+            const tag = file.in_use === null ? "default" : (file.in_use.startsWith("profile/") ? "profile" : "");
+            return `<button type="button" data-name="${escapeHtml(file.name)}" class="${file.name === currentName ? "active" : ""}">` +
+                `<span>${escapeHtml(file.name)}</span><span class="tag">${tag}</span></button>`;
+        }).join("");
+        $("file-list").querySelectorAll("button").forEach(button => {
+            button.addEventListener("click", () => {
+                const entry = fileEntry(button.dataset.name);
+                const scope = entry.in_use && entry.in_use.startsWith("profile/") ? "profile" : "shared";
+                openFile(button.dataset.name, scope);
+            });
+        });
+    }
+
+    function hasUnsavedChanges() {
+        return currentFile !== null && $("editor").value !== savedContent;
+    }
+
+    async function openFile(name, scope) {
+        if (hasUnsavedChanges() && !confirm("Discard your unsaved changes?")) return;
+        currentName = name;
+        currentScope = scope;
+        renderFileList();
+        clearMessage("file-message");
+        document.querySelectorAll("#scope-tabs button").forEach(button =>
+            button.classList.toggle("active", button.dataset.scope === scope));
+        $("editor").disabled = true;
+        try {
+            currentFile = await controlRequest(`file?id=${encodeURIComponent(`${scope}/${name}`)}`);
+        } catch (error) {
+            showMessage("file-message", "error", error.message);
+            return;
+        }
+        savedContent = currentFile.content;
+        $("editor").value = currentFile.content;
+        $("editor").disabled = false;
+        $("editor-path").textContent = currentFile.path;
+        $("file-delete").style.display = scope === "profile" && currentFile.exists ? "" : "none";
+
+        const entry = fileEntry(name);
+        const inUse = entry.in_use === currentFile.id;
+        let note;
+        if (!currentFile.exists) {
+            note = scope === "profile"
+                ? `This profile has no ${name} of its own and uses the shared one. Saving here creates one for this profile only, starting from the shared file.`
+                : `There is no shared ${name} yet. Saving creates it, starting from the template.`;
+        } else if (inUse) {
+            note = "The bot uses this file.";
+        } else {
+            note = `The bot does not use this file for profile ${status.profile}: the profile has its own ${name}.`;
+        }
+        $("editor-note").textContent = note;
+
+        const backups = currentFile.backups || [];
+        $("file-backups").innerHTML = `<option value="">${backups.length ? "Load a backup…" : "No backups yet"}</option>` +
+            backups.map(backup => `<option value="${escapeHtml(backup.name)}">${escapeHtml(dateTimeFormat.format(new Date(backup.time)))}</option>`).join("");
+        $("file-backups").disabled = backups.length === 0;
+        updateFileButtons();
+    }
+
+    function updateFileButtons() {
+        const changed = hasUnsavedChanges();
+        const isNew = currentFile && !currentFile.exists;
+        $("file-save").disabled = !currentFile || (!changed && !isNew);
+        $("file-revert").disabled = !changed;
+        $("file-validate").disabled = !currentFile;
+    }
+
+    async function validateFile() {
+        try {
+            const data = await controlRequest("file/validate", {id: currentFile.id, content: $("editor").value});
+            if (!data.ok) showMessage("file-message", "error", data.error);
+            else if (data.warnings.length) showMessage("file-message", "warn", `The bot would accept this, but:\n${data.warnings.join("\n")}`);
+            else showMessage("file-message", "ok", "Looks good: the bot would accept this file.");
+        } catch (error) {
+            showMessage("file-message", "error", error.message);
+        }
+    }
+
+    async function saveFile() {
+        clearMessage("file-message");
+        $("file-save").disabled = true;
+        try {
+            const data = await controlRequest("file/save", {id: currentFile.id, content: $("editor").value, sha: currentFile.sha});
+            const warnings = data.warnings.length ? `\n${data.warnings.join("\n")}` : "";
+            const name = currentName, scope = currentScope;
+            currentFile = null;
+            await refreshStatus();
+            await openFile(name, scope);
+            showMessage("file-message", warnings ? "warn" : "ok",
+                `Saved${data.backup ? " (the old version is kept as a backup)" : ""}. Restart the bot to use it.${warnings}`);
+        } catch (error) {
+            showMessage("file-message", "error", error.message);
+            updateFileButtons();
+        }
+    }
+
+    async function deleteFile() {
+        try {
+            await controlRequest("file/delete", {id: currentFile.id, sha: currentFile.sha});
+            const name = currentName;
+            currentFile = null;
+            await refreshStatus();
+            await openFile(name, "shared");
+            showMessage("file-message", "ok", "Removed (kept as a backup). The profile uses the shared file again from the next restart.");
+        } catch (error) {
+            showMessage("file-message", "error", error.message);
+        }
+    }
+
+    async function loadBackup() {
+        const name = $("file-backups").value;
+        if (!name) return;
+        try {
+            const data = await controlRequest(`backup?id=${encodeURIComponent(currentFile.id)}&name=${encodeURIComponent(name)}`);
+            $("editor").value = data.content;
+            showMessage("file-message", "warn", "Backup loaded into the editor. Save to use it, or Undo changes.");
+            updateFileButtons();
+        } catch (error) {
+            showMessage("file-message", "error", error.message);
+        }
+        $("file-backups").value = "";
+    }
+
+    // --- Start-up -------------------------------------------------------------------------
+
+    async function refreshStatus() {
+        try {
+            status = await controlRequest("status");
+        } catch (error) {
+            if (status === null) {
+                $("unavailable-card").style.display = "";
+                $("unavailable-reason").textContent = error.message;
+                setStatus("error", "Read-only");
+            } else {
+                setStatus("error", `Lost the helper: ${error.message}`);
+            }
+            return;
+        }
+        $("settings").style.display = "";
+        $("unavailable-card").style.display = "none";
+        $("profile").textContent = `· ${status.profile}`;
+        setStatus("live", `Updated ${timeFormat.format(new Date())}`);
+        renderServices();
+        if (!document.activeElement || !document.activeElement.closest(".fields")) renderRunOptions();
+        renderFileList();
+    }
+
+    $("refresh-services").addEventListener("click", refreshStatus);
+    ["run-profile", "run-mode", "run-speed"].forEach(id => $(id).addEventListener("change", updateRunButtons));
+    $("run-save").addEventListener("click", () => saveRunOptions(false));
+    confirmButton($("run-save-restart"), "Restart the bot now?", () => saveRunOptions(true));
+    document.querySelectorAll("#scope-tabs button").forEach(button =>
+        button.addEventListener("click", () => currentName && openFile(currentName, button.dataset.scope)));
+    $("editor").addEventListener("input", updateFileButtons);
+    $("editor").addEventListener("keydown", event => {
+        if ((event.ctrlKey || event.metaKey) && event.key === "s") {
+            event.preventDefault();
+            if (!$("file-save").disabled) saveFile();
+        }
+    });
+    $("file-save").addEventListener("click", saveFile);
+    $("file-validate").addEventListener("click", validateFile);
+    $("file-revert").addEventListener("click", () => { $("editor").value = savedContent; clearMessage("file-message"); updateFileButtons(); });
+    $("file-backups").addEventListener("change", loadBackup);
+    confirmButton($("file-delete"), "Remove it?", deleteFile);
+    window.addEventListener("beforeunload", event => { if (hasUnsavedChanges()) event.preventDefault(); });
+
+    refreshStatus().then(() => {
+        if (status && status.files.length) {
+            const first = status.files[0];
+            openFile(first.name, first.in_use && first.in_use.startsWith("profile/") ? "profile" : "shared");
+        }
+    });
+    setInterval(() => { if (status && document.visibilityState === "visible") refreshStatus(); }, 15000);
+</script>
+</body>
+</html>

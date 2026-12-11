@@ -4,8 +4,10 @@
 #   systemd services from this folder and restart them.
 # Run it as your normal user:   ./pi/update.sh
 #
-#   pokebot.service            the bot itself, headless (profile and mode are set in that file)
+#   pokebot.service            the bot itself, headless (profile, mode and speed: dashboard Settings page)
 #   pokebot-dashboard.service  the encounter dashboard on 127.0.0.1:251 (behind the login portal)
+#   pokebot-control.service    the helper the dashboard's Settings page uses to edit configs and
+#                              restart services (Unix socket only), plus its polkit rule
 #
 # The bot needs libmgba-py in mgba/. There is no prebuilt one for ARM Linux:
 # build it once with pi/build-libmgba.sh.
@@ -45,19 +47,28 @@ with open(".last-requirements-check", "w") as file:
     file.write(requirements.get_requirements_hash())
 EOF
 
-    for service in pokebot pokebot-dashboard; do
+    # The Settings page restarts services through systemd without sudo; polkit decides who may.
+    if [ ! -d /etc/polkit-1/rules.d ] || ! command -v pkaction >/dev/null 2>&1; then
+        echo "Installing polkit ..."
+        sudo apt-get install -y polkitd
+    fi
+    echo "Installing the polkit rule for the Settings page (user $owner) ..."
+    sed -e "s|subject.user !== \"pi\"|subject.user !== \"$owner\"|" "$dir/pi/pokebot-control.rules" \
+        | sudo tee /etc/polkit-1/rules.d/50-pokebot-control.rules >/dev/null
+
+    for service in pokebot pokebot-dashboard pokebot-control; do
         echo "Installing $service.service (user $owner) ..."
         sed -e "s|/home/pi/pokebot-gen2|$dir|g" -e "s|^User=.*|User=$owner|" "$dir/pi/$service.service" \
             | sudo tee "/etc/systemd/system/$service.service" >/dev/null
     done
 
     sudo systemctl daemon-reload
-    for service in pokebot pokebot-dashboard; do
+    for service in pokebot pokebot-control pokebot-dashboard; do
         sudo systemctl enable "$service" >/dev/null 2>&1
         sudo systemctl restart "$service"
     done
     sleep 5
-    systemctl --no-pager --lines=5 status pokebot pokebot-dashboard || true
+    systemctl --no-pager --lines=5 status pokebot pokebot-dashboard pokebot-control || true
 }
 
 # wrapped in a function so the script is read completely before git replaces it

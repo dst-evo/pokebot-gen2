@@ -1,0 +1,20 @@
+// Installed by pi/update.sh as /etc/polkit-1/rules.d/50-pokebot-control.rules
+// (with the real user filled in).
+//
+// Lets the bot's user, without a password, do exactly what the dashboard's Settings page offers:
+// start, stop and restart the bot, and restart the dashboard and its control helper.
+// Nothing else: no other service, and no enabling, disabling or editing of services.
+polkit.addRule(function(action, subject) {
+    if (action.id !== "org.freedesktop.systemd1.manage-units" || subject.user !== "pi") {
+        return polkit.Result.NOT_HANDLED;
+    }
+    var unit = action.lookup("unit");
+    var verb = action.lookup("verb");
+    if (unit === "pokebot.service" && (verb === "start" || verb === "stop" || verb === "restart")) {
+        return polkit.Result.YES;
+    }
+    if ((unit === "pokebot-dashboard.service" || unit === "pokebot-control.service") && verb === "restart") {
+        return polkit.Result.YES;
+    }
+    return polkit.Result.NOT_HANDLED;
+});

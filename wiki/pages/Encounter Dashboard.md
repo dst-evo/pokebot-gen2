@@ -2,8 +2,12 @@
 
 # 📊 Encounter Dashboard
 
-A web page that shows what the bot has encountered. It has two pages, with links between them
-at the top, and an optional live video of the game screen.
+A web page that shows what the bot has encountered, with an optional live video of the game
+screen. The menu button (☰, top left) opens the pages:
+
+- **Data**: the [Live](#live-page-dashboard) and [History](#history-page-dashboardhistory) pages
+- **Settings**: edit the bot's config files, its run options, and restart it (see [Settings](#settings-page-dashboardsettings))
+- **About**: version, profile and credits
 
 ## Live page (`/dashboard`)
 
@@ -37,11 +41,39 @@ Statistics over everything the bot has logged, refreshed every 30 seconds:
 
 The detailed hourly data covers the last 120 days; older encounters still count everywhere else.
 
+## Settings page (`/dashboard/settings`)
+
+- **Services**: the state of the bot, the dashboard and the control helper, with buttons to
+  restart them (and to stop and start the bot), and their last 200 log lines.
+- **Run options**: the profile, bot mode and emulation speed the bot starts with.
+- **Config files**: the bot's YAML files (`battle.yml`, `discord.yml`, `http.yml`, ...), shared in
+  `profiles/` or the profile's own copy in `profiles/<profile>/` (which replaces the shared one).
+  Before saving, the file is checked against the same rules the bot uses, so a typo can't stop the
+  bot from starting. The old version goes to `profiles/_config-backups/` (the newest 20 per file),
+  and any backup can be loaded back into the editor. Python files (`customcatchfilters.py`) can't
+  be edited here, on purpose.
+
+The bot reads its config when it starts, so restart it after saving.
+
+The dashboard itself never changes anything: it only reads. The Settings page's changes go through
+a separate small program, the **control helper** (`control.py`), which listens on a Unix socket that
+only the bot's user can open, and does only the things above. On the Raspberry Pi it is the
+`pokebot-control` service (see [Running on a Raspberry Pi](Running%20on%20a%20Raspberry%20Pi.md)).
+Without it, the Settings page says that it can't change anything. To try it on a PC:
+
+```
+python control.py <profile> --port 8890
+python dashboard.py <profile> --control http://127.0.0.1:8890
+```
+
+(Anything on that PC can reach a port, so use the Unix socket, `--socket`, for anything that runs
+for longer.) The bot's own `/dashboard` has the menu too, but its Settings page is read-only.
+
 ## Several games in one database
 
 A Gen 1 profile (e.g. Yellow) can write into a Crystal profile's `stats.db`
 (`shared_stats_database` in `logging.yml`). Each game then has its own shiny phase, so a game
-picker appears next to the page links as soon as the database holds more than one game:
+picker appears next to the page title as soon as the database holds more than one game:
 
 - Live page: shows one game at a time. Left alone, it follows the game with the newest
   encounter; the bot's own `/dashboard` shows the bot's own game.

@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>About · Encounter dashboard</title>
+    <link rel="stylesheet" href="dashboard-common.css">
+</head>
+<body>
+<main class="page-narrow">
+    <header>
+        <div class="title-row">
+            <h1>About <span class="profile" id="profile"></span></h1>
+        </div>
+    </header>
+
+    <div class="banner" id="error-banner"></div>
+
+    <div class="stack">
+        <section class="card">
+            <h2 id="about-name">PokéBot Gen2</h2>
+            <dl class="facts">
+                <dt>Version</dt><dd id="about-version">–</dd>
+                <dt>Profile</dt><dd id="about-profile">–</dd>
+                <dt>This page comes from</dt><dd id="about-served-by">–</dd>
+                <dt>Settings</dt><dd id="about-control">–</dd>
+                <dt>Python</dt><dd id="about-python">–</dd>
+                <dt>System</dt><dd id="about-platform">–</dd>
+            </dl>
+        </section>
+
+        <section class="card about-links">
+            <h2>Credits</h2>
+            <p style="margin-top: 0">PokéBot Gen2 brings <a href="https://github.com/40Cakes/pokebot-gen3" target="_blank" rel="noopener">40Cakes' PokéBot</a>
+                to the Game Boy and Game Boy Color (Gold, Silver, Crystal, Red, Blue and Yellow). Nearly everything that isn't
+                game-specific is the work of its contributors. Please support the original project, but don't take Gen 1 or
+                Gen 2 questions there.</p>
+            <table>
+                <thead><tr><th>Used for</th><th>Project</th></tr></thead>
+                <tbody>
+                <tr><td>Emulation</td><td><a href="https://github.com/mgba-emu/mgba" target="_blank" rel="noopener">mGBA</a>,
+                    <a href="https://github.com/hanzi/libmgba-py/" target="_blank" rel="noopener">libmgba-py</a></td></tr>
+                <tr><td>Symbols, sprites</td><td><a href="https://github.com/pret/pokecrystal" target="_blank" rel="noopener">pret/pokecrystal</a>,
+                    <a href="https://github.com/pret/pokegold" target="_blank" rel="noopener">pret/pokegold</a>,
+                    <a href="https://github.com/pret/pokeyellow" target="_blank" rel="noopener">pret/pokeyellow</a>,
+                    <a href="https://github.com/pret/pokered" target="_blank" rel="noopener">pret/pokered</a></td></tr>
+                <tr><td>Species, move and item data</td><td><a href="https://github.com/pret/pokeemerald" target="_blank" rel="noopener">pret/pokeemerald</a>,
+                    <a href="https://github.com/pret/pokeruby" target="_blank" rel="noopener">pret/pokeruby</a>,
+                    <a href="https://github.com/pret/pokefirered" target="_blank" rel="noopener">pret/pokefirered</a></td></tr>
+                <tr><td>Other PokéBots</td><td><a href="https://github.com/wyanido/pokebot-nds/" target="_blank" rel="noopener">PokéBot NDS</a></td></tr>
+                </tbody>
+            </table>
+            <p class="note">Source code: <a href="https://github.com/dst-evo/pokebot-gen2" target="_blank" rel="noopener">github.com/dst-evo/pokebot-gen2</a>
+                · Licensed under the GNU GPL v3. Pokémon is © Nintendo, Creatures and Game Freak; this project is not affiliated with them.</p>
+        </section>
+    </div>
+</main>
+
+<script src="dashboard-common.js"></script>
+<script>
+    initMenu("about");
+
+    fetch("/dashboard_about")
+        .then(response => {
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            return response.json();
+        })
+        .then(info => {
+            $("about-name").textContent = info.name;
+            $("about-version").textContent = info.version;
+            $("about-profile").textContent = info.profile;
+            $("profile").textContent = info.profile ? `· ${info.profile}` : "";
+            $("about-served-by").textContent = info.served_by;
+            $("about-control").textContent = info.control_available
+                ? "Can be changed here (through the control helper)"
+                : "Read-only here";
+            $("about-python").textContent = info.python;
+            $("about-platform").textContent = info.platform;
+        })
+        .catch(error => {
+            $("error-banner").style.display = "block";
+            $("error-banner").textContent = `Could not load the details: ${error.message}`;
+        });
+</script>
+</body>
+</html>
