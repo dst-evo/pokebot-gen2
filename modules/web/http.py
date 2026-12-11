@@ -670,6 +670,73 @@ def http_server(host: str, port: int) -> web.AppRunner:
 
         return web.json_response(await asyncio.to_thread(dashboard_data.history, request.query.get("game") or None))
 
+    def get_dashboard_data():
+        nonlocal dashboard_data
+        if dashboard_data is None:
+            from modules.web.dashboard import DashboardData
+
+            # A profile can write into another profile's (shared) stats database.
+            database_path = getattr(context.stats, "database_path", None) or context.profile.path / "stats.db"
+            dashboard_data = DashboardData(database_path, context.profile.path.name)
+        return dashboard_data
+
+    @route.get("/dashboard_shinies")
+    async def http_get_dashboard_shinies(request: web.Request):
+        """
+        ---
+        get:
+          description: Every shiny in the profile's stats database, by Pokédex number (1-251), as the dashboard's Shinies page (`/dashboard/shinies`) shows them (read-only.)
+          parameters:
+            - in: query
+              name: game
+              schema:
+                type: string
+              required: false
+              description: Only this game's shinies, in a stats database that several games share.
+          responses:
+            200:
+              content:
+                application/json: {}
+          tags:
+            - stats
+        """
+
+        data = get_dashboard_data()
+        return web.json_response(await asyncio.to_thread(data.shinies, request.query.get("game") or None))
+
+    @route.get("/dashboard_shiny_export")
+    async def http_get_dashboard_shiny_export(request: web.Request):
+        """
+        ---
+        get:
+          description: One shiny as a PKHeX file. Gives the .pk1 (Gen 1 games) or .pk2 file the bot saved when it found the shiny, or else a .pk2 made from the stats database.
+          parameters:
+            - in: query
+              name: encounter
+              schema:
+                type: integer
+              required: true
+              description: The shiny's encounter ID (from /dashboard_shinies).
+            - in: query
+              name: built
+              schema:
+                type: string
+              required: false
+              description: 1 to always make a .pk2 from the stats database.
+          responses:
+            200:
+              content:
+                application/octet-stream: {}
+            404:
+              description: There is no shiny encounter with this ID.
+          tags:
+            - stats
+        """
+
+        from modules.web.dashboard import shiny_export_response
+
+        return await asyncio.to_thread(shiny_export_response, get_dashboard_data(), request.query)
+
     @route.get("/dashboard_about")
     async def http_get_dashboard_about(request: web.Request):
         """
@@ -1169,6 +1236,10 @@ def http_server(host: str, port: int) -> web.AppRunner:
     @route.get("/dashboard/history")
     async def http_dashboard_history(request: web.Request):
         raise web.HTTPFound(location=f"/static/dashboard-history.html{_query(request)}")
+
+    @route.get("/dashboard/shinies")
+    async def http_dashboard_shinies(request: web.Request):
+        raise web.HTTPFound(location=f"/static/dashboard-shinies.html{_query(request)}")
 
     @route.get("/dashboard/settings")
     async def http_dashboard_settings(request: web.Request):

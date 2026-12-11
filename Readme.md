@@ -29,7 +29,7 @@ Python and runs the games in `libmgba`, the mGBA emulator library. It's built on
 - 🔎 **Seven bot modes:** Spin, Training, Soft Resets, Fishing, Headbutt, Rock Smash and Manual.
 - 🎲 **Varied soft resets.** Each reset gets a fresh RNG state, so DVs don't repeat.
 - 🕐 **Time-of-day lock.** Hunt morning-only or night-only Pokémon at any hour.
-- 📊 **Live dashboard.** A dark-themed web page with live stats and history charts.
+- 📊 **Live dashboard.** A dark-themed web page with live stats, history charts and a shiny Pokédex with `.pk1`/`.pk2` export.
 - 🎮 **Play in the browser.** Watch the game live and take over with on-screen buttons or your keyboard, then hand
   control back to the bot.
 - 🛠️ **Settings in the browser.** Edit the config files, pick the profile, mode and speed, and restart the bot from
@@ -135,6 +135,7 @@ palette.
 |--------------|--------------|-----------------------|---------------|
 | **Data**     | **Live**     | `/dashboard`          | Encounters per hour (with a 24 h chart), the current phase and the odds a shiny would have shown up by now, totals per species, DV records and near misses **for the current phase**, the last 25 encounters, and the shiny log |
 | **Data**     | **History**  | `/dashboard/history`  | Shinies found vs. expected (luck), phase lengths, activity heatmap (weekday × hour), DV distributions vs. random, Hidden Power types, **all-time DV records**, and a table of all shiny phases |
+| **Data**     | **Shinies**  | `/dashboard/shinies`  | A shiny Pokédex of all 251 Pokémon (greyed out until caught shiny): first caught, where, DVs, and every shiny with a `.pk1`/`.pk2` export |
 | **Bot**      | **Play**     | `/dashboard/play`     | Live video of the game, on-screen Game Boy buttons and keyboard controls (your `keys.yml` mapping), take control / hand back, and the bot mode and speed, changed live |
 | **Bot**      | **Settings** | `/dashboard/settings` | The services (state, restart / stop / start, last log lines), the run options (profile, bot mode, speed; saved for the next start or applied live) and an editor for the YAML config files |
 | **Bot**      | **About**    | `/dashboard/about`    | Version, profile, Python and system, and credits |

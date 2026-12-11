@@ -28,6 +28,7 @@ records may still hold DV sums from before the DV sum fix (which counted Special
 """
 
 import math
+import re
 import sqlite3
 import threading
 import time
@@ -176,7 +177,305 @@ def _records_for(rows: list[_EncounterRow]) -> dict:
     }
 
 
-class DashboardData:
+# --- Shinies page ----------------------------------------------------------------------------
+
+# Games whose Pokédex ends at Mew. Their "shinies" are Pokémon that will be shiny once moved to Gen 2.
+GEN1_GAMES = ("Yellow", "Red", "Blue")
+GEN1_SPECIES = 151
+ALL_SPECIES = 251
+
+# Where the player's name is in a save file (`.sav`): SRAM bank 1 starts at 0x2000. Crystal, Gold
+# and Silver keep `wPlayerName` right after the options, the check byte and the 2-byte player ID
+# (sGameData = $A009); Gen 1 keeps `sPlayerName` at $A598 (pret's `ram/sram.asm`).
+SAVE_PLAYER_NAME_OFFSET = {1: 0x2598, 2: 0x200B}
+SAVE_NAME_LENGTH = 11
+
+
+def _generation_of(game: str | None) -> int:
+    return 1 if game in GEN1_GAMES else 2
+
+
+def _profile_game(profile_path: Path) -> str | None:
+    """The game a profile plays (`Crystal`, `Yellow`, ...), from its `metadata.yml`."""
+    from ruamel.yaml import YAML
+
+    from modules.stats import get_game_name_for_stats
+
+    try:
+        metadata = YAML(typ="safe").load((profile_path / "metadata.yml").read_text(encoding="utf-8"))
+        return get_game_name_for_stats(metadata["rom"]["game_code"]) or None
+    except Exception:
+        return None
+
+
+def _encode_gb_name(name: str) -> bytes:
+    """A name in the Game Boy character set, padded with $50 to 11 bytes (as in `.pk1`/`.pk2` files)."""
+    from modules.game import _get_gen2_character_table
+
+    table = _get_gen2_character_table()
+    encoded = bytes(table.index(c) for c in name if c and c in table)[:10]
+    return (encoded + b"\x50" * SAVE_NAME_LENGTH)[:SAVE_NAME_LENGTH]
+
+
+class ShinyExportError(Exception):
+    pass
+
+
+class ShiniesMixin:
+    """The dashboard's Shinies page: every shiny in the stats database, by Pokédex number."""
+
+    _database_path: Path
+    _profile_name: str | None
+
+    @property
+    def _profiles_path(self) -> Path:
+        return self._database_path.parent.parent
+
+    def _owner_game(self) -> str | None:
+        """The game of the profile the database belongs to (for rows without a `game` value.)"""
+        return _profile_game(self._database_path.parent)
+
+    def _shiny_rows(self, connection: sqlite3.Connection, game: str | None, encounter_id: int | None = None):
+        self._load_new_encounters(connection)
+        ids = [row.encounter_id for row in self._rows_for(game) if row.is_shiny]
+        if encounter_id is not None:
+            ids = [i for i in ids if i == encounter_id]
+        game_column = "game" if self._has_game_column else "NULL"
+        result = []
+        for start in range(0, len(ids), 500):
+            chunk = ids[start : start + 500]
+            placeholders = ", ".join("?" * len(chunk))
+            result.extend(
+                connection.execute(
+                    f"""
+                    SELECT encounter_id, encounter_time, map, bot_mode, type, outcome, data, {game_column}
+                    FROM encounters WHERE encounter_id IN ({placeholders})
+                    ORDER BY encounter_id ASC
+                    """,
+                    chunk,
+                ).fetchall()
+            )
+        return result
+
+    def shinies(self, game: str | None = None) -> dict:
+        """
+        :param game: Only list this game's shinies. `None` lists those of every game.
+        :return: Everything the Shinies page shows: one entry per Pokédex number (1-251), each
+                 with all its shiny encounters.
+        """
+        return self._read(lambda connection: self._build_shinies(connection, game), ("shinies", game))
+
+    def _build_shinies(self, connection: sqlite3.Connection, game: str | None) -> dict:
+        from modules.pokemon import get_species_by_national_dex
+
+        self._load_new_encounters(connection)
+        games = self._games(connection)
+        if game not in games:
+            game = None
+        owner_game = self._owner_game()
+        files = self._exported_files()
+
+        by_species: dict[int, list[dict]] = {}
+        for (
+            encounter_id,
+            encounter_time,
+            map_name,
+            bot_mode,
+            encounter_type,
+            outcome,
+            data,
+            row_game,
+        ) in self._shiny_rows(connection, game):
+            pokemon = _decode(data)
+            if pokemon is None:
+                continue
+            row_game = row_game or owner_game
+            generation = _generation_of(row_game)
+            try:
+                outcome_name = BattleOutcome(outcome).name if outcome is not None else None
+            except ValueError:
+                outcome_name = str(outcome)
+            # A shiny the player has: caught, or a gift/egg (they have no battle outcome.)
+            obtained = outcome_name == "Caught" or encounter_type in ("gift", "hatched")
+            hp, attack, defense, speed, special = _dvs_tuple(pokemon)
+            try:
+                moves = pokemon.move_names
+            except Exception:
+                moves = []
+            extension = "pk1" if generation == 1 else "pk2"
+            saved_file = files.get((pokemon.species_id, _dv_hex(pokemon), extension))
+            by_species.setdefault(pokemon.species_id, []).append(
+                {
+                    "encounter_id": encounter_id,
+                    "time": _iso(_parse_time(encounter_time)),
+                    "map": map_name,
+                    "bot_mode": bot_mode,
+                    "type": encounter_type,
+                    "outcome": outcome_name,
+                    "obtained": obtained,
+                    "game": row_game,
+                    "generation": generation,
+                    "species_name": pokemon.species_name_for_stats,
+                    "level": pokemon.level,
+                    "gender": pokemon.gender,
+                    "moves": moves,
+                    "dvs": {"hp": hp, "attack": attack, "defense": defense, "speed": speed, "special": special},
+                    "dv_sum": pokemon.dvs.sum,
+                    "hidden_power": pokemon.dvs.hidden_power_type,
+                    # What the export button gives: the file the bot saved when it found this shiny,
+                    # or else a .pk2 made from the database (for Gen 1 Pokémon, as it is in Gen 2.)
+                    "export": {
+                        "format": extension,
+                        "saved_file": saved_file.name if saved_file else None,
+                        "built_format": "pk2",
+                    },
+                }
+            )
+
+        # Which Pokémon these games have: only a database of Gen 1 games stops at Mew.
+        shown_games = [game] if game else (games or ([owner_game] if owner_game else []))
+        species_limit = GEN1_SPECIES if shown_games and all(g in GEN1_GAMES for g in shown_games) else ALL_SPECIES
+
+        species = []
+        for dex_number in range(1, ALL_SPECIES + 1):
+            try:
+                name = get_species_by_national_dex(dex_number).name
+            except Exception:
+                name = f"#{dex_number}"
+            shinies = by_species.get(dex_number, [])
+            caught = [s for s in shinies if s["obtained"]]
+            first = caught[0] if caught else None
+            species.append(
+                {
+                    "dex_number": dex_number,
+                    "name": name,
+                    "in_game": dex_number <= species_limit,
+                    "caught": len(caught),
+                    "seen": len(shinies),
+                    "first_caught": first,
+                    "shinies": shinies,
+                }
+            )
+
+        return {
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "profile": self._profile_name,
+            "games": games,
+            "game": game,
+            "species_limit": species_limit,
+            "totals": {
+                "species_caught": sum(1 for s in species if s["caught"] and s["in_game"]),
+                "species_in_game": species_limit,
+                "shinies_caught": sum(s["caught"] for s in species),
+                "shinies_seen": sum(s["seen"] for s in species),
+            },
+            "logged_encounters": len(self._rows),
+            "species": species,
+        }
+
+    def _exported_files(self) -> dict[tuple[int, str, str], Path]:
+        """
+        The .pk1/.pk2 files the bot saved (`profiles/*/pokemon/`), by (Pokédex number, DV bytes,
+        extension). Files are named like `155 ★ - Cyndaquil [54] - EAAA.pk2`. A Yellow profile can
+        write into Crystal's database, so every profile's folder is looked at, the database's own first.
+        """
+        own = self._database_path.parent
+        folders = [own / "pokemon"]
+        if self._profiles_path.is_dir():
+            folders += sorted(
+                entry / "pokemon"
+                for entry in self._profiles_path.iterdir()
+                if entry != own and entry.is_dir() and not entry.name.startswith(("_", "."))
+            )
+        found: dict[tuple[int, str, str], Path] = {}
+        for folder in folders:
+            if not folder.is_dir():
+                continue
+            for file in folder.iterdir():
+                match = _EXPORTED_FILE.match(file.name)
+                if not match:
+                    continue
+                key = (int(match["dex"]), match["dvs"].upper(), match["ext"].lower())
+                previous = found.get(key)
+                # The newest file wins, but one in the database's own profile beats the others.
+                if previous is None or (
+                    previous.parent.parent != own and file.stat().st_mtime > previous.stat().st_mtime
+                ):
+                    found[key] = file
+        return found
+
+    def shiny_export(self, encounter_id: int, built: bool = False) -> tuple[str, bytes]:
+        """
+        :param built: Make a .pk2 from the database even if the bot saved a file for this shiny.
+        :return: File name and content of the .pk1/.pk2 file for one shiny encounter.
+        """
+        with self._lock:
+            connection = self._connect()
+            try:
+                rows = self._shiny_rows(connection, None, encounter_id)
+            finally:
+                connection.close()
+        if not rows:
+            raise ShinyExportError("There is no shiny encounter with this number.")
+        _, _, _, _, _, _, data, row_game = rows[0]
+        pokemon = _decode(data)
+        if pokemon is None:
+            raise ShinyExportError("This encounter's Pokémon data cannot be read.")
+        row_game = row_game or self._owner_game()
+        generation = _generation_of(row_game)
+        extension = "pk1" if generation == 1 else "pk2"
+
+        if not built:
+            saved_file = self._exported_files().get((pokemon.species_id, _dv_hex(pokemon), extension))
+            if saved_file is not None:
+                return saved_file.name, saved_file.read_bytes()
+
+        # No file from the bot (or asked to build one): the database has the Gen 2 party struct,
+        # which is all a .pk2 needs besides the two names.
+        from modules.files import make_string_safe_for_file_name
+
+        name = (
+            f"{pokemon.species_id} ★ - {make_string_safe_for_file_name(pokemon.species_name_for_stats)} "
+            f"[{pokemon.dvs.sum}] - {_dv_hex(pokemon)}.pk2"
+        )
+        content = (
+            bytes([1, pokemon.species_id, 0xFF])
+            + pokemon.data
+            + self._player_name_bytes(row_game, generation)
+            + _encode_gb_name(pokemon.species_name.upper())
+        )
+        return name, content
+
+    def _player_name_bytes(self, game: str | None, generation: int) -> bytes:
+        """The Original Trainer's name, read from the save of a profile that plays `game`."""
+        own = self._database_path.parent
+        candidates = [own]
+        if self._profiles_path.is_dir():
+            candidates += sorted(p for p in self._profiles_path.iterdir() if p != own and p.is_dir())
+        for profile_path in candidates:
+            if profile_path.name.startswith(("_", ".")) or _profile_game(profile_path) != game:
+                continue
+            save = profile_path / "current_save.sav"
+            try:
+                with open(save, "rb") as handle:
+                    handle.seek(SAVE_PLAYER_NAME_OFFSET[generation])
+                    name = handle.read(SAVE_NAME_LENGTH)
+            except OSError:
+                continue
+            if len(name) == SAVE_NAME_LENGTH and 0x80 <= name[0] < 0xF0 and 0x50 in name:
+                end = name.index(0x50)
+                return (name[:end] + b"\x50" * SAVE_NAME_LENGTH)[:SAVE_NAME_LENGTH]
+        return _encode_gb_name("PKMN")
+
+
+_EXPORTED_FILE = re.compile(r"^(?P<dex>\d+) ★ - .* - (?P<dvs>[0-9A-Fa-f]{4})\.(?P<ext>pk[12])$")
+
+
+def _dv_hex(pokemon) -> str:
+    return pokemon.data[0x15:0x17].hex().upper()
+
+
+class DashboardData(ShiniesMixin):
     """
     Builds the dashboard's data from a `stats.db` file.
 
@@ -752,6 +1051,30 @@ def _shiny_distance_probabilities() -> list[float]:
 
 _DV_SUM_PROBABILITIES = _dv_sum_probabilities()
 _SHINY_DISTANCE_PROBABILITIES = _shiny_distance_probabilities()
+
+
+def shiny_export_response(dashboard_data: "DashboardData", query) -> "web.Response":
+    """The answer to `/dashboard_shiny_export?encounter=<id>[&built=1]`: a .pk1/.pk2 file to download."""
+    from urllib.parse import quote
+
+    from aiohttp import web
+
+    try:
+        encounter_id = int(query.get("encounter", ""))
+    except ValueError:
+        return web.json_response({"ok": False, "error": "Which encounter? (?encounter=<number>)"}, status=400)
+    try:
+        name, content = dashboard_data.shiny_export(encounter_id, built=query.get("built") == "1")
+    except ShinyExportError as error:
+        return web.json_response({"ok": False, "error": str(error)}, status=404)
+    return web.Response(
+        body=content,
+        content_type="application/octet-stream",
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}",
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 def about_info(profile: str, served_by: str, control_available: bool | None = None) -> dict:

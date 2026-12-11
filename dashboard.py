@@ -9,7 +9,7 @@ or with the bot's own HTTP server turned off.
     python dashboard.py <profile name> --port 8889 --host 127.0.0.1
 
 Then open http://127.0.0.1:8889/ in a browser. The live page is at `/dashboard`, the history
-page at `/dashboard/history`, and the menu (top left) also has Settings and About. The optional live video needs `live_view` enabled in the bot's
+page at `/dashboard/history`, the shinies page at `/dashboard/shinies`, and the menu (top left) also has Settings and About. The optional live video needs `live_view` enabled in the bot's
 `http.yml` (see modules/web/live_view.py).
 
 To open it from other devices on the local network (for example when this runs on a
@@ -39,7 +39,7 @@ import aiohttp
 from aiohttp import web
 
 from modules.runtime import get_base_path
-from modules.web.dashboard import DashboardData, about_info
+from modules.web.dashboard import DashboardData, about_info, shiny_export_response
 from modules.web.live_view import LiveViewReader, live_view_response, live_view_stream
 
 
@@ -286,6 +286,10 @@ def main() -> None:
     async def history_page(request: web.Request):
         raise web.HTTPFound(location=f"/static/dashboard-history.html{_query(request)}")
 
+    @routes.get("/dashboard/shinies")
+    async def shinies_page(request: web.Request):
+        raise web.HTTPFound(location=f"/static/dashboard-shinies.html{_query(request)}")
+
     @routes.get("/dashboard/settings")
     async def settings_page(request: web.Request):
         raise web.HTTPFound(location=f"/static/dashboard-settings.html{_query(request)}")
@@ -311,6 +315,14 @@ def main() -> None:
     @routes.get("/dashboard_history")
     async def history(request: web.Request):
         return web.json_response(await asyncio.to_thread(dashboard_data.history, request.query.get("game") or None))
+
+    @routes.get("/dashboard_shinies")
+    async def shinies(request: web.Request):
+        return web.json_response(await asyncio.to_thread(dashboard_data.shinies, request.query.get("game") or None))
+
+    @routes.get("/dashboard_shiny_export")
+    async def shiny_export(request: web.Request):
+        return await asyncio.to_thread(shiny_export_response, dashboard_data, request.query)
 
     @routes.get("/dashboard_frame")
     async def frame(request: web.Request):

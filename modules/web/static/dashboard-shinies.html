@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Shinies · Encounter dashboard</title>
+    <link rel="stylesheet" href="dashboard-common.css">
+</head>
+<body>
+<main>
+    <header>
+        <div class="title-row">
+            <h1>Shinies <span class="profile" id="profile"></span></h1>
+            <select class="game-picker" id="game-picker" style="display: none" title="This stats database has encounters from more than one game"></select>
+        </div>
+        <div class="status"><span class="dot" id="status-dot"></span><span id="status-text">Loading…</span></div>
+    </header>
+
+    <div class="banner" id="error-banner"></div>
+
+    <section class="grid kpis">
+        <div class="card kpi">
+            <div class="label">Shiny Pokédex</div>
+            <div class="value" id="kpi-dex">–</div>
+            <div class="progress"><div id="kpi-dex-bar" style="width: 0"></div></div>
+        </div>
+        <div class="card kpi">
+            <div class="label">Shinies caught</div>
+            <div class="value" id="kpi-caught">–</div>
+            <div class="sub" id="kpi-caught-sub"></div>
+        </div>
+        <div class="card kpi">
+            <div class="label">Newest shiny</div>
+            <div class="value" id="kpi-newest">–</div>
+            <div class="sub" id="kpi-newest-sub"></div>
+        </div>
+    </section>
+
+    <section class="card">
+        <div class="card-head">
+            <h2>All Pokémon</h2>
+            <div class="actions">
+                <input class="input" id="search" type="search" placeholder="Name or number" aria-label="Find a Pokémon" style="width: 160px">
+                <div class="scope" id="filter">
+                    <button data-filter="all" class="active" type="button">All</button>
+                    <button data-filter="caught" type="button">Caught</button>
+                    <button data-filter="missing" type="button">Missing</button>
+                </div>
+                <button class="toggle" id="toggle-other" type="button" style="display: none" title="Pokémon that this game does not have">Show #152–251</button>
+            </div>
+        </div>
+        <div class="table-wrap">
+            <table class="dex">
+                <thead>
+                <tr>
+                    <th class="num">#</th>
+                    <th>Pokémon</th>
+                    <th>First caught</th>
+                    <th>Location caught</th>
+                    <th>DVs <span class="muted">(HP/Atk/Def/Spe/Spc)</span></th>
+                    <th>Shinies</th>
+                </tr>
+                </thead>
+                <tbody id="dex"></tbody>
+            </table>
+        </div>
+        <div class="note" id="dex-note"></div>
+    </section>
+</main>
+
+<dialog class="popup" id="popup" aria-labelledby="popup-title">
+    <div class="popup-head">
+        <h2 id="popup-title"></h2>
+        <button type="button" class="popup-close" aria-label="Close">×</button>
+    </div>
+    <div id="popup-body"></div>
+</dialog>
+
+<script src="dashboard-common.js"></script>
+<script>
+    initMenu("shinies");
+
+    const POLL_INTERVAL_MS = 30000;
+    const GENDER = {male: "♂", female: "♀"};
+    let latest = null;
+    let filter = "all";
+    let showOtherGames = false;
+
+    function prettyMap(name) {
+        if (!name) return "";
+        return name.toLowerCase().split("_").map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
+    }
+
+    function dvCells(dvs) {
+        return `<span class="dvs">${[dvs.hp, dvs.attack, dvs.defense, dvs.speed, dvs.special]
+            .map(value => `<span class="dv">${value}</span>`).join("")}</span>`;
+    }
+
+    function shinyLabel(shiny) {
+        if (shiny.obtained) return shiny.type === "gift" ? "received" : (shiny.type === "hatched" ? "hatched" : "caught");
+        if (!shiny.outcome || shiny.outcome === "InProgress") return "outcome unknown";
+        return {RanAway: "ran away", Won: "fainted", OpponentFled: "fled", Lost: "lost the battle"}[shiny.outcome] || shiny.outcome;
+    }
+
+    function exportButtons(shiny) {
+        const base = `/dashboard_shiny_export?encounter=${shiny.encounter_id}`;
+        const format = shiny.export.format;
+        if (shiny.export.saved_file) {
+            return `<a class="action primary" href="${base}" download title="${escapeHtml(shiny.export.saved_file)}">Export .${format}</a>`;
+        }
+        if (format === "pk2") {
+            return `<a class="action primary" href="${base}" download title="Made from the stats database">Export .pk2</a>`;
+        }
+        // A Gen 1 shiny without the .pk1 the bot saves: the database only has it as the Gen 2 Pokémon it becomes.
+        return `<a class="action" href="${base}" download title="The bot saved no .pk1 for this one. This is the Pokémon as it is once moved to Gen 2.">Export .pk2 (as in Gen 2)</a>`;
+    }
+
+    function openPopup(dexNumber) {
+        const entry = latest.species.find(s => s.dex_number === dexNumber);
+        if (!entry || !entry.shinies.length) return;
+        $("popup-title").innerHTML = `${sprite(entry.name, true)} #${entry.dex_number} ${escapeHtml(entry.name)} · ${entry.shinies.length} ${entry.shinies.length === 1 ? "shiny" : "shinies"}`;
+        $("popup-body").innerHTML = entry.shinies.slice().reverse().map(shiny => `
+            <div class="shiny-card${shiny.obtained ? "" : " missed"}">
+                ${sprite(shiny.species_name, true)}
+                <div class="shiny-info">
+                    <div><strong>${escapeHtml(shiny.species_name)}</strong> Lv. ${shiny.level}${shiny.gender ? ` ${GENDER[shiny.gender]}` : ""}
+                        <span class="badge${shiny.obtained ? " shiny" : ""}">${escapeHtml(shinyLabel(shiny))}</span></div>
+                    <div class="muted">${dateTimeFormat.format(new Date(shiny.time))} · ${escapeHtml(prettyMap(shiny.map))}${shiny.game ? ` · ${escapeHtml(shiny.game)}` : ""}${shiny.bot_mode ? ` · ${escapeHtml(shiny.bot_mode)}` : ""}</div>
+                    <div>${dvCells(shiny.dvs)} <span class="muted">DV sum ${shiny.dv_sum} · Hidden Power ${escapeHtml(shiny.hidden_power)}</span></div>
+                    ${shiny.moves.length ? `<div class="muted">${shiny.moves.map(escapeHtml).join(" · ")}</div>` : ""}
+                </div>
+                <div class="shiny-export">${exportButtons(shiny)}</div>
+            </div>`).join("");
+        $("popup").showModal();
+    }
+
+    function visibleSpecies(data) {
+        const query = $("search").value.trim().toLowerCase();
+        return data.species.filter(entry => {
+            if (!entry.in_game && !showOtherGames && !entry.seen) return false;
+            if (filter === "caught" && !entry.caught) return false;
+            if (filter === "missing" && entry.caught) return false;
+            if (query && !entry.name.toLowerCase().includes(query) && String(entry.dex_number) !== query.replace(/^#/, "")) return false;
+            return true;
+        });
+    }
+
+    function renderTable(data) {
+        const rows = visibleSpecies(data).map(entry => {
+            const first = entry.first_caught;
+            const classes = [entry.caught ? "caught" : "missing", entry.in_game ? "" : "other-game"].join(" ");
+            const count = entry.seen
+                ? `<button class="action shiny-count" type="button" data-dex="${entry.dex_number}">★ ${entry.caught}${entry.seen > entry.caught ? ` <span class="muted">+${entry.seen - entry.caught} missed</span>` : ""}</button>`
+                : `<span class="muted">–</span>`;
+            return `<tr class="${classes}">
+                <td class="num muted">${entry.dex_number}</td>
+                <td>${sprite(entry.name, entry.caught > 0)}${escapeHtml(entry.name)}${entry.in_game ? "" : ' <span class="muted" title="Not in this game">·&nbsp;not in this game</span>'}</td>
+                <td>${first ? escapeHtml(dateTimeFormat.format(new Date(first.time))) : ""}</td>
+                <td>${first ? escapeHtml(prettyMap(first.map)) : ""}</td>
+                <td>${first ? dvCells(first.dvs) : ""}</td>
+                <td>${count}</td>
+            </tr>`;
+        });
+        $("dex").innerHTML = rows.join("") || `<tr><td colspan="6" class="empty">No Pokémon match.</td></tr>`;
+        $("dex").querySelectorAll("button.shiny-count").forEach(button =>
+            button.addEventListener("click", () => openPopup(Number(button.dataset.dex))));
+    }
+
+    function render(data) {
+        latest = data;
+        $("profile").textContent = data.profile ? `· ${data.profile}` : "";
+        renderGamePicker(data, "All games", refresh);
+        const totals = data.totals;
+        $("kpi-dex").textContent = `${totals.species_caught} / ${totals.species_in_game}`;
+        $("kpi-dex-bar").style.width = `${100 * totals.species_caught / Math.max(1, totals.species_in_game)}%`;
+        $("kpi-caught").textContent = numberFormat.format(totals.shinies_caught);
+        const missed = totals.shinies_seen - totals.shinies_caught;
+        $("kpi-caught-sub").textContent = missed > 0 ? `${numberFormat.format(missed)} more seen but not caught` : "";
+        const newest = data.species.flatMap(s => s.shinies).sort((a, b) => b.encounter_id - a.encounter_id)[0];
+        $("kpi-newest").textContent = newest ? newest.species_name : "–";
+        $("kpi-newest-sub").textContent = newest ? `${ago(newest.time)} · ${prettyMap(newest.map)}` : "No shiny yet";
+        const limited = data.species_limit < 251;
+        $("toggle-other").style.display = limited ? "" : "none";
+        $("dex-note").textContent = limited
+            ? "Gen 1 games only have Pokémon #1–151. A Gen 1 Pokémon counts as shiny if it is shiny once moved to Gen 2."
+            : "Greyed out: no shiny of this Pokémon caught yet. A Gen 1 Pokémon counts as shiny if it is shiny once moved to Gen 2.";
+        renderTable(data);
+        $("status-dot").className = data.stale ? "dot idle" : "dot live";
+        $("status-text").textContent = `Updated ${timeFormat.format(new Date(data.generated_at))}${data.stale ? " · database busy, showing previous data" : ""}`;
+    }
+
+    async function refresh() {
+        try {
+            const response = await fetch(withGame("/dashboard_shinies"), {cache: "no-store"});
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            $("error-banner").style.display = "none";
+            render(await response.json());
+        } catch (error) {
+            $("status-dot").className = "dot error";
+            $("status-text").textContent = `Could not load the shinies: ${error.message}`;
+        }
+    }
+
+    $("search").addEventListener("input", () => latest && renderTable(latest));
+    $("filter").querySelectorAll("button").forEach(button => button.addEventListener("click", () => {
+        filter = button.dataset.filter;
+        $("filter").querySelectorAll("button").forEach(b => b.classList.toggle("active", b === button));
+        if (latest) renderTable(latest);
+    }));
+    $("toggle-other").addEventListener("click", () => {
+        showOtherGames = !showOtherGames;
+        $("toggle-other").classList.toggle("on", showOtherGames);
+        if (latest) renderTable(latest);
+    });
+    $("popup").querySelector(".popup-close").addEventListener("click", () => $("popup").close());
+    $("popup").addEventListener("click", event => { if (event.target === $("popup")) $("popup").close(); });
+
+    setInterval(() => { if (!$("popup").open) refresh(); }, POLL_INTERVAL_MS);
+    refresh();
+</script>
+</body>
+</html>
