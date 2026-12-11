@@ -1,4 +1,4 @@
-// Shared by the dashboard pages (dashboard.html and dashboard-history.html.)
+// Shared by the dashboard pages (live, history, settings and about.)
 
 const numberFormat = new Intl.NumberFormat();
 const percentFormat = new Intl.NumberFormat(undefined, {style: "percent", maximumFractionDigits: 1});
@@ -175,7 +175,7 @@ function renderGamePicker(data, emptyLabel, onChange) {
             const url = new URL(location.href);
             if (picker.value) url.searchParams.set("game", picker.value); else url.searchParams.delete("game");
             history.replaceState(null, "", url);
-            document.querySelectorAll("nav.pages a").forEach(link => {
+            document.querySelectorAll("#menu a[data-keep-game]").forEach(link => {
                 const target = new URL(link.href);
                 if (picker.value) target.searchParams.set("game", picker.value); else target.searchParams.delete("game");
                 link.href = target.pathname + target.search;
@@ -184,6 +184,88 @@ function renderGamePicker(data, emptyLabel, onChange) {
         };
     }
     picker.value = games.includes(current) ? current : "";
+}
+
+/**
+ * The burger menu: a button at the start of the header's title row, and a drawer with the pages.
+ *
+ * @param activePage  "live", "history", "settings" or "about"
+ */
+const MENU_PAGES = [
+    {section: "Data"},
+    {page: "live", href: "/dashboard", label: "Live", icon: "●", keepGame: true},
+    {page: "history", href: "/dashboard/history", label: "History", icon: "▤", keepGame: true},
+    {section: "Bot"},
+    {page: "settings", href: "/dashboard/settings", label: "Settings", icon: "⚙"},
+    {page: "about", href: "/dashboard/about", label: "About", icon: "ⓘ"},
+];
+
+function initMenu(activePage) {
+    const game = selectedGame();
+    const links = MENU_PAGES.map(item => {
+        if (item.section) return `<div class="menu-section">${escapeHtml(item.section)}</div>`;
+        const href = item.keepGame && game ? `${item.href}?game=${encodeURIComponent(game)}` : item.href;
+        const active = item.page === activePage;
+        return `<a href="${escapeHtml(href)}"${item.keepGame ? " data-keep-game" : ""}${active ? ' class="active" aria-current="page"' : ""}>` +
+            `<span class="icon" aria-hidden="true">${item.icon}</span>${escapeHtml(item.label)}</a>`;
+    }).join("");
+
+    const button = document.createElement("button");
+    button.className = "menu-button";
+    button.type = "button";
+    button.setAttribute("aria-label", "Menu");
+    button.setAttribute("aria-expanded", "false");
+    button.setAttribute("aria-controls", "menu");
+    button.innerHTML = '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2 4.5h14M2 9h14M2 13.5h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
+    document.querySelector("header .title-row").prepend(button);
+
+    const backdrop = document.createElement("div");
+    backdrop.className = "menu-backdrop";
+    backdrop.hidden = true;
+    const menu = document.createElement("nav");
+    menu.className = "menu";
+    menu.id = "menu";
+    menu.setAttribute("aria-label", "Pages");
+    menu.inert = true;
+    menu.innerHTML = `<div class="menu-head"><span>PokéBot Gen2</span><button type="button" aria-label="Close menu">×</button></div>${links}<div class="menu-foot" id="menu-foot"></div>`;
+    document.body.append(backdrop, menu);
+
+    function setOpen(open) {
+        menu.classList.toggle("open", open);
+        menu.inert = !open;
+        backdrop.hidden = !open;
+        button.setAttribute("aria-expanded", String(open));
+        if (open) menu.querySelector("a.active, a")?.focus();
+        else if (menu.contains(document.activeElement)) button.focus();
+    }
+    button.addEventListener("click", () => setOpen(!menu.classList.contains("open")));
+    backdrop.addEventListener("click", () => setOpen(false));
+    menu.querySelector(".menu-head button").addEventListener("click", () => setOpen(false));
+    document.addEventListener("keydown", event => {
+        if (event.key === "Escape" && menu.classList.contains("open")) setOpen(false);
+    });
+}
+
+/** Calls the control helper (through dashboard.py's /control/...). Returns the JSON answer, or throws an Error with its message. */
+async function controlRequest(path, body) {
+    const options = body === undefined ? {} : {
+        method: "POST",
+        headers: {"Content-Type": "application/json", "X-Dashboard": "1"},
+        body: JSON.stringify(body),
+    };
+    const response = await fetch(`/control/${path}`, options);
+    let data = null;
+    try {
+        data = await response.json();
+    } catch (error) {
+        throw new Error(`The dashboard answered with HTTP ${response.status}.`);
+    }
+    if (!response.ok || data?.ok === false) {
+        const error = new Error(data?.error || `HTTP ${response.status}`);
+        error.status = response.status;
+        throw error;
+    }
+    return data;
 }
 
 function dvText(dvs) {

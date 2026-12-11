@@ -752,3 +752,20 @@ def _shiny_distance_probabilities() -> list[float]:
 
 _DV_SUM_PROBABILITIES = _dv_sum_probabilities()
 _SHINY_DISTANCE_PROBABILITIES = _shiny_distance_probabilities()
+
+
+def about_info(profile: str, served_by: str, control_available: bool | None = None) -> dict:
+    """What the dashboard's About page shows."""
+    import platform
+
+    from modules.version import pokebot_name, pokebot_version
+
+    return {
+        "name": pokebot_name,
+        "version": pokebot_version,
+        "profile": profile,
+        "served_by": served_by,
+        "control_available": control_available,
+        "python": platform.python_version(),
+        "platform": f"{platform.system()} {platform.machine()}".strip(),
+    }

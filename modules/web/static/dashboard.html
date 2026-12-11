@@ -11,7 +11,6 @@
     <header>
         <div class="title-row">
             <h1>Encounter dashboard <span class="profile" id="profile"></span></h1>
-            <nav class="pages"><a href="/dashboard" class="active">Live</a><a href="/dashboard/history">History</a></nav>
             <select class="game-picker" id="game-picker" style="display: none" title="This stats database has encounters from more than one game"></select>
         </div>
         <div class="status">
@@ -143,6 +142,7 @@
 
 <script src="dashboard-common.js"></script>
 <script>
+    initMenu("live");
     const POLL_INTERVAL_MS = 3000;
     const IDLE_AFTER_SECONDS = 120;
 
