@@ -109,6 +109,13 @@ and its size. **Active** marks the profile the bot starts with.
   the dashboard is back with the new profile.
 - **Files**: the current save game and save state, the save backups (the bot keeps the newest 25)
   and the states, each to download.
+  - **Load** a save backup or a state, or a `.sav` or mGBA save state from your computer, to make it
+    the profile's current save game or state (for example to go back to an earlier save). What it
+    replaces is kept: the save game as `saves/<time>_before-load.sav` and the state as
+    `states/before-load_<time>.ss1`. A save game only counts when there is no state, so loading one
+    also moves the current state there; the bot then starts on the title screen of that save.
+    A save state must belong to the profile's ROM. Not possible while the bot runs that profile,
+    because the bot writes its state when it stops: stop it on the Settings page first.
 - **Duplicate**: a copy with the save, states, save backups and the profile's own config files,
   with or without the stats database.
 - **Rename**.

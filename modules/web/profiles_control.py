@@ -12,7 +12,9 @@ Like the rest of the control helper (see modules/web/control.py), this only ever
 - delete a profile, which only moves it to `profiles/_trash/`: nothing is ever removed from disk
   here, so no save game or save state can get lost. Profiles in the trash can be restored;
 - make a profile the one the bot starts with, and restart the services so they all use it;
-- download a profile's save game, save state, save backups and states.
+- download a profile's save game, save state, save backups and states;
+- load a save backup, a state or an uploaded file as a profile's current save game or state
+  (not while the bot runs that profile). What it replaces is kept under `saves/` and `states/`.
 
 The profile the bot starts with, and the one this helper was started for (which the bot runs),
 cannot be renamed or deleted. Names from a request are checked against a strict pattern and the
@@ -307,23 +309,11 @@ class Profiles:
 
         save_game = state = None
         if upload:
-            content, file_name = self._decode_upload(upload)
-            if content[:8] == b"\x89PNG\r\n\x1a\n":
-                state_data = _state_from_png(content)
-                if state_data is None:
-                    raise ConfigError(f"{file_name} is a picture, but not an mGBA save state.")
-                self._check_state_rom(state_data, rom)
+            kind, content = self._classify_upload(upload, rom)
+            if kind == "state":
                 state = content
-            elif len(content) >= 8 and content[1:4] == b"\x00\x40\x00":
-                # A raw mGBA Game Boy state: its version is 0x004000xx (little-endian).
-                self._check_state_rom(content, rom)
-                state = content
-            elif 8 * 1024 <= len(content) <= 160 * 1024:
-                save_game = content
             else:
-                raise ConfigError(
-                    f"{file_name} is neither a save game (.sav, 32 KB) nor an mGBA save state (.ss0-.ss9)."
-                )
+                save_game = content
 
         path = self.profiles_path / name
         path.mkdir()
@@ -346,6 +336,23 @@ class Profiles:
             raise
         return {"name": name}
 
+    def _classify_upload(self, upload: dict, rom: RomInfo | None) -> tuple[str, bytes]:
+        """Whether an upload is a save game ("save") or an mGBA save state ("state"), and its bytes."""
+        content, file_name = self._decode_upload(upload)
+        if content[:8] == b"\x89PNG\r\n\x1a\n":
+            state_data = _state_from_png(content)
+            if state_data is None:
+                raise ConfigError(f"{file_name} is a picture, but not an mGBA save state.")
+            self._check_state_rom(state_data, rom)
+            return "state", content
+        if len(content) >= 8 and content[1:4] == b"\x00\x40\x00":
+            # A raw mGBA Game Boy state: its version is 0x004000xx (little-endian).
+            self._check_state_rom(content, rom)
+            return "state", content
+        if 8 * 1024 <= len(content) <= 160 * 1024:
+            return "save", content
+        raise ConfigError(f"{file_name} is neither a save game (.sav, 32 KB) nor an mGBA save state (.ss0-.ss9).")
+
     @staticmethod
     def _decode_upload(upload: dict) -> tuple[bytes, str]:
         file_name = str(upload.get("name", "the file"))[:120]
@@ -360,7 +367,9 @@ class Profiles:
         return content, file_name
 
     @staticmethod
-    def _check_state_rom(state_data: bytes, rom: RomInfo) -> None:
+    def _check_state_rom(state_data: bytes, rom: RomInfo | None) -> None:
+        if rom is None:
+            raise ConfigError("This profile's ROM is not in roms/, so a save state for it cannot be checked.")
         # mGBA's Game Boy states start with a version and the CRC32 of the ROM they belong to.
         state_crc = int.from_bytes(state_data[4:8], "little")
         if state_crc != _crc32_of(rom.file):
@@ -390,6 +399,80 @@ class Profiles:
             shutil.rmtree(temporary, ignore_errors=True)
         self._copy_config_backups(source, name)
         return {"name": name}
+
+    # --- Loading an earlier save game or state ------------------------------------------------
+
+    def _rom_of(self, path: Path) -> RomInfo | None:
+        rom = self._metadata(path)
+        roms = self.list_roms()
+        return next((r for r in roms if r.id == rom.get("file_name")), None) or next(
+            (
+                r
+                for r in roms
+                if r.game_code == str(rom.get("game_code", ""))
+                and r.revision == rom.get("revision")
+                and r.language == rom.get("language")
+            ),
+            None,
+        )
+
+    async def _bot_is_running(self) -> bool:
+        if not self.services.available or "pokebot" not in self.services.names:
+            return False
+        status = next((s for s in await self.services.status() if s["name"] == "pokebot"), {})
+        return status.get("active") in ("active", "activating", "deactivating", "reloading")
+
+    async def load(self, name: str, folder: str | None, file_name: str | None, upload: dict | None) -> dict:
+        """
+        Makes a save backup, a state or an uploaded file the profile's current save game or state.
+
+        What it replaces is kept: `current_save.sav` goes to `saves/<time>_before-load.sav` and
+        `current_state.ss1` to `states/before-load_<time>.ss1` (names the bot's own clean-up of
+        save backups does not touch). A save game only counts when there is no state, so loading a
+        save game also moves the current state there.
+        """
+        path = self._existing(name)
+        if name in (self.served_profile, self.run_options.read()["profile"]) and await self._bot_is_running():
+            raise ConfigError(
+                f"The bot is running, and it writes '{name}'s save state when it stops. "
+                "Stop the bot on the Settings page first, then load the file and start it again.",
+                409,
+            )
+        if upload is not None:
+            kind, content = self._classify_upload(upload, self._rom_of(path))
+            source = str(upload.get("name", "the file"))[:120]
+        elif folder in ("saves", "states") and DOWNLOAD_NAME.match(file_name or ""):
+            file = path / folder / file_name
+            if not file.is_file():
+                raise ConfigError("There is no such file.", 404)
+            content = file.read_bytes()
+            kind = "save" if folder == "saves" else "state"
+            source = f"{folder}/{file_name}"
+        else:
+            raise ConfigError("Pick a save backup or a state of this profile, or upload a file.")
+
+        now = datetime.now()
+        kept = []
+        current_save = path / "current_save.sav"
+        current_state = path / "current_state.ss1"
+        if kind == "save" and current_save.is_file() and current_save.stat().st_size > 0:
+            (path / "saves").mkdir(exist_ok=True)
+            target = path / "saves" / now.strftime("%Y-%m-%d_%H-%M-%S_before-load.sav")
+            shutil.copy2(current_save, target)
+            kept.append(f"saves/{target.name}")
+        if current_state.is_file():
+            (path / "states").mkdir(exist_ok=True)
+            target = path / "states" / now.strftime("before-load_%Y-%m-%d_%H-%M-%S.ss1")
+            shutil.copy2(current_state, target)
+            kept.append(f"states/{target.name}")
+
+        if kind == "save":
+            _write_bytes_atomically(current_save, content)
+            # Otherwise the bot would load the state, and with it the game as it was before.
+            current_state.unlink(missing_ok=True)
+        else:
+            _write_bytes_atomically(current_state, content)
+        return {"name": name, "kind": kind, "source": source, "kept": kept}
 
     # --- Renaming and deleting -----------------------------------------------------------------
 
@@ -479,6 +562,12 @@ class Profiles:
             shutil.copy2(backup, backup.with_name(f"profile-{new_name}__" + backup.name.split("__", 1)[1]))
 
 
+def _write_bytes_atomically(path: Path, content: bytes) -> None:
+    temporary = path.with_name(f".{path.name}.writing")
+    temporary.write_bytes(content)
+    os.replace(temporary, path)
+
+
 def _yaml_string(value: str) -> str:
     return "'" + value.replace("'", "''") + "'"
 
@@ -541,6 +630,18 @@ def add_profile_routes(app: web.Application, profiles: Profiles) -> None:
         body = await body_of(request)
         new_name = body.get("name") if isinstance(body.get("name"), str) and body.get("name") else None
         return web.json_response({"ok": True, **profiles.restore(body.get("trash_name", ""), new_name)})
+
+    @routes.post("/profiles/load")
+    async def load(request: web.Request):
+        body = await body_of(request)
+        upload = body.get("upload")
+        result = await profiles.load(
+            body.get("name", ""),
+            body.get("folder"),
+            body.get("file"),
+            upload if isinstance(upload, dict) else None,
+        )
+        return web.json_response({"ok": True, **result})
 
     @routes.post("/profiles/activate")
     async def activate(request: web.Request):

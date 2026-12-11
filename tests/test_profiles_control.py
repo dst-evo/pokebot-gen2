@@ -177,6 +177,60 @@ class TestProfiles(unittest.TestCase):
             with self.subTest(file=file), self.assertRaises(ConfigError):
                 self.profiles.download("spare", folder, file)
 
+    def test_load_a_save_backup_keeps_the_current_save_and_state(self):
+        spare = self.profiles_path / "spare"
+        result = asyncio.run(self.profiles.load("spare", "saves", "2026-12-01_10-00-00.sav", None))
+        self.assertEqual("save", result["kind"])
+        self.assertEqual(b"old save", (spare / "current_save.sav").read_bytes())
+        # The state would win over the save game, so it is moved aside, and nothing is lost.
+        self.assertFalse((spare / "current_state.ss1").exists())
+        self.assertEqual(2, len(result["kept"]))
+        kept_save, kept_state = (spare / path for path in result["kept"])
+        self.assertEqual(b"save", kept_save.read_bytes())
+        self.assertEqual(b"state", kept_state.read_bytes())
+        # The bot's clean-up of save backups only looks at its own names.
+        self.assertNotRegex(kept_save.name, r"^\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d\.sav$")
+        self.assertIn(kept_save.name, [f["name"] for f in self.profiles.details("spare")["save_backups"]])
+        self.assertEqual(b"save", self.profiles.download("spare", "saves", kept_save.name)[1])
+
+    def test_load_an_uploaded_state_checks_the_rom(self):
+        spare = self.profiles_path / "spare"
+        crc = binascii.crc32(self.rom_file.read_bytes()).to_bytes(4, "little")
+        state = png_state(b"\x03\x00\x40\x00" + crc + bytes(100))
+        upload = {"name": "x.ss1", "content": base64.b64encode(state).decode()}
+        result = asyncio.run(self.profiles.load("spare", None, None, upload))
+        self.assertEqual("state", result["kind"])
+        self.assertEqual(state, (spare / "current_state.ss1").read_bytes())
+        self.assertEqual(b"save", (spare / "current_save.sav").read_bytes())
+        self.assertEqual(1, len(result["kept"]))
+        self.assertEqual(b"state", (spare / result["kept"][0]).read_bytes())
+
+        wrong = b"\x03\x00\x40\x00" + b"\x01\x02\x03\x04" + bytes(100)
+        with self.assertRaisesRegex(ConfigError, "another ROM"):
+            asyncio.run(
+                self.profiles.load("spare", None, None, {"name": "w.ss1", "content": base64.b64encode(wrong).decode()})
+            )
+        self.assertEqual(state, (spare / "current_state.ss1").read_bytes())
+
+    def test_load_only_takes_the_profiles_own_backups_and_states(self):
+        for folder, file in (("", "current_save.sav"), ("saves", "../../x.sav"), ("x", "a.sav"), ("saves", "none.sav")):
+            with self.subTest(file=file), self.assertRaises(ConfigError):
+                asyncio.run(self.profiles.load("spare", folder, file, None))
+
+    def test_load_is_refused_while_the_bot_runs_the_profile(self):
+        async def running():
+            return True
+
+        self.profiles._bot_is_running = running
+        with self.assertRaisesRegex(ConfigError, "Stop the bot"):
+            asyncio.run(
+                self.profiles.load(
+                    "crystal", None, None, {"name": "a.sav", "content": base64.b64encode(bytes(32 * 1024)).decode()}
+                )
+            )
+        # Another profile is fine.
+        asyncio.run(self.profiles.load("spare", "saves", "2026-12-01_10-00-00.sav", None))
+
 
 class TestProfileRoutes(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):

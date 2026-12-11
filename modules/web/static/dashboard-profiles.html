@@ -286,7 +286,10 @@
         }
         const row = (folder, file) => `<tr>
             <td>${escapeHtml(file.name)}</td><td>${formatTime(file.modified)}</td><td class="num">${formatSize(file.size)}</td>
-            <td><button class="action" type="button" data-folder="${folder}" data-file="${escapeHtml(file.name)}">Download</button></td></tr>`;
+            <td><div class="actions row-actions">
+                ${folder ? `<button class="action" type="button" data-load="${folder}" data-file="${escapeHtml(file.name)}" title="Make this the current ${folder === "saves" ? "save game" : "save state"}">Load</button>` : ""}
+                <button class="action" type="button" data-folder="${folder}" data-file="${escapeHtml(file.name)}">Download</button>
+            </div></td></tr>`;
         const section = (title, folder, files, empty) => `<h3 class="popup-sub">${title}</h3>${files.length
             ? `<div class="table-wrap"><table><tbody>${files.map(f => row(folder, f)).join("")}</tbody></table></div>`
             : `<div class="empty">${empty}</div>`}`;
@@ -296,8 +299,31 @@
             ${section("States", "states", details.states, "No states yet.")}
             <p class="muted">Own config files: ${details.config_files.length ? details.config_files.map(escapeHtml).join(", ") : "none (uses the shared ones)"}
                 ${details.has_custom_catch_filters ? " · customcatchfilters.py" : ""} · ${details.exported_pokemon} exported Pokémon files.
-                Edit config files on the Settings page of the active profile.</p>`, []);
-        $("popup-body").querySelectorAll("button[data-file]").forEach(button => button.addEventListener("click", async () => {
+                Edit config files on the Settings page of the active profile.</p>
+            <h3 class="popup-sub">Load a file from your computer</h3>
+            <div class="actions">
+                <input class="input" id="load-file" type="file" accept=".sav,.ss0,.ss1,.ss2,.ss3,.ss4,.ss5,.ss6,.ss7,.ss8,.ss9,.png">
+                <button class="action" type="button" id="load-upload">Load file</button>
+            </div>
+            <p class="muted">A save game (<code>.sav</code>) or an mGBA save state for this profile's ROM becomes its current
+                save game or state. The files it replaces are kept with the save backups and states.</p>`, []);
+        $("popup-body").querySelectorAll("button[data-load]").forEach(button => button.addEventListener("click", () =>
+            askLoad(profile, {folder: button.dataset.load, file: button.dataset.file},
+                `${button.dataset.load}/${button.dataset.file}`, button.dataset.load === "saves" ? "save" : "state")));
+        $("load-upload").addEventListener("click", async () => {
+            const file = $("load-file").files[0];
+            if (!file) {
+                showMessage("popup-message", "error", "Choose a file first.");
+                return;
+            }
+            try {
+                const upload = {name: file.name, content: await readFile(file)};
+                askLoad(profile, {upload}, file.name, /\.sav$/i.test(file.name) ? "save" : "state");
+            } catch (error) {
+                showMessage("popup-message", "error", error.message);
+            }
+        });
+        $("popup-body").querySelectorAll("button[data-folder][data-file]").forEach(button => button.addEventListener("click", async () => {
             try {
                 const query = new URLSearchParams({name: profile.name, folder: button.dataset.folder, file: button.dataset.file});
                 const response = await fetch(`/control/profiles/download?${query}`, {cache: "no-store"});
@@ -311,6 +337,22 @@
                 showMessage("popup-message", "error", error.message);
             }
         }));
+    }
+
+    function askLoad(profile, source, label, kind) {
+        const running = profile.running || profile.active;
+        openPopup(`Load into ${profile.name}`, `
+            <p><strong>${escapeHtml(label)}</strong> becomes the current ${kind === "save" ? "save game" : "save state"} of
+               <strong>${escapeHtml(profile.name)}</strong>.</p>
+            <p>${kind === "save"
+                ? "The current save game and state are kept as <code>saves/…_before-load.sav</code> and <code>states/before-load_….ss1</code>. Without a state, the bot starts from this save game: it begins on the title screen and continues the game where it was saved."
+                : "The current state is kept as <code>states/before-load_….ss1</code>. The bot continues exactly where this state was made."}</p>
+            ${running ? `<p class="message warn" style="display: block">The bot writes this profile's state when it stops. ${overview.systemd ? "If it is running, stop it on the Settings page first; this is refused while it runs." : "Close the bot before loading, and start it again afterwards."}</p>` : ""}`,
+            [{label: "Load", kind: "primary", action: async () => {
+                const result = await controlRequest("profiles/load", {name: profile.name, ...source});
+                const kept = result.kept.length ? ` Kept: ${result.kept.join(", ")}.` : "";
+                await done(`Loaded ${result.source} into ${profile.name}.${kept}`);
+            }}]);
     }
 
     function nameField(id, label, value) {
