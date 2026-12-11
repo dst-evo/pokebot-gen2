@@ -182,8 +182,11 @@ def play_guard(play_roles: set[str] | None):
         if is_play_request(request) and not play_allowed(request, play_roles):
             if request.path.startswith(("/play/", "/bot/")):
                 return web.json_response(
-                    {"ok": False, "error": "Your account may not play. Ask the administrator for the role "
-                     f"{' or '.join(sorted(play_roles))}."},
+                    {
+                        "ok": False,
+                        "error": "Your account may not play. Ask the administrator for the role "
+                        f"{' or '.join(sorted(play_roles))}.",
+                    },
                     status=403,
                 )
             return web.Response(
