@@ -67,6 +67,25 @@ class TestConfigFiles(unittest.TestCase):
         self.assertTrue(missing["webrtc"].startswith("# WebRTC"))
         self.assertEqual(self.files.read("shared/discord.yml")["missing"], [])
 
+    def test_update_section_keeps_the_rest_of_the_file(self):
+        path = self.profiles / "testing" / "http.yml"
+        path.write_text("# my comment\nhttp_server:\n  enable: true  # keep\n")
+        result = self.files.update_section("http.yml", "live_view", {"enable": True, "fps": 15})
+        self.assertEqual(result["id"], "profile/http.yml")
+        content = path.read_text()
+        self.assertTrue(content.startswith("# my comment\nhttp_server:\n  enable: true  # keep\n"))
+        self.assertIn("live_view:\n  enable: true\n  fps: 15\n", content)
+        self.assertIsNotNone(result["backup"])
+        with self.assertRaises(ConfigError):
+            self.files.update_section("http.yml", "live_view", {"fps": 99})
+        self.assertIn("fps: 15", path.read_text())
+
+    def test_update_section_uses_the_shared_file_without_a_profile_one(self):
+        (self.profiles / "testing" / "http.yml").unlink()
+        result = self.files.update_section("http.yml", "live_view", {"enable": True, "fps": 5})
+        self.assertEqual(result["id"], "shared/http.yml")
+        self.assertIn("http_server:", (self.profiles / "http.yml").read_text())
+
     def test_unknown_or_sneaky_ids_are_refused(self):
         for file_id in ("shared/../../etc/passwd", "profile/customcatchfilters.py", "shared/metadata.yml", ""):
             with self.assertRaises(ConfigError):
@@ -224,6 +243,13 @@ class TestControlApp(unittest.IsolatedAsyncioTestCase):
         self.assertFalse((await response.json())["ok"])
         response = await self.client.get("/file", params={"id": "nope"})
         self.assertEqual(response.status, 404)
+
+    async def test_live_view(self):
+        response = await self.client.post("/live_view", json={"enable": "yes", "fps": 10})
+        self.assertEqual(response.status, 400)
+        response = await self.client.post("/live_view", json={"enable": True, "fps": 10})
+        self.assertEqual(response.status, 200)
+        self.assertIn("fps: 10", (self.profiles / "testing" / "http.yml").read_text())
 
     async def test_validate_reports_problems_without_failing(self):
         response = await self.client.post("/file/validate", json={"id": "shared/battle.yml", "content": "pickup: 5x"})

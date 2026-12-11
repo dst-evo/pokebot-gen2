@@ -62,16 +62,17 @@
 
             <section class="card">
                 <h2>Video</h2>
-                <div class="field">
-                    <label for="stream-fps">Frames per second</label>
-                    <select class="input" id="stream-fps">
-                        <option value="5">5</option>
-                        <option value="10">10</option>
-                        <option value="15" selected>15</option>
-                        <option value="30">30</option>
-                    </select>
+                <label class="check"><input type="checkbox" id="video-enable"> Video on</label>
+                <div class="field" style="margin-top: 10px">
+                    <label for="video-fps">Frames per second</label>
+                    <select class="input" id="video-fps"></select>
+                </div>
+                <div class="actions" style="margin-top: 10px">
+                    <button class="action primary" id="video-save" type="button" disabled>Save to http.yml</button>
+                    <button class="action" id="video-restart" type="button" style="display: none">Restart the bot</button>
                 </div>
                 <div class="note" id="video-note"></div>
+                <div class="message" id="video-message"></div>
             </section>
 
             <section class="card">
@@ -135,8 +136,8 @@
         overlay("");
     }
 
-    const NO_PICTURE = `No picture from the bot.<br><small>Is it running, with <code>live_view: enable: true</code> in its
-        <code>http.yml</code>? The setting takes effect when the bot restarts.</small>`;
+    const NO_PICTURE = `No picture from the bot.<br><small>Is it running, with the video turned on (in the Video box,
+        or <code>live_view</code> in <code>http.yml</code>)? That takes effect when the bot restarts.</small>`;
 
     function indexOf(haystack, needle, from) {
         outer: for (let i = from; i <= haystack.length - needle.length; i++) {
@@ -151,7 +152,7 @@
         videoMode = "stream";
         const abort = new AbortController();
         streamAbort = abort;
-        const fps = $("stream-fps").value;
+        const fps = streamFps();
         let receivedAnything = false;
         // A proxy that buffers would hold everything back: then switch to asking for single frames.
         const watchdog = setTimeout(async () => {
@@ -222,7 +223,7 @@
                     overlay(`Lost the picture (${escapeHtml(error.message)}).`);
                 }
             }
-            pollTimer = setTimeout(tick, 1000 / Number($("stream-fps").value));
+            pollTimer = setTimeout(tick, 1000 / streamFps());
         };
         tick();
     }
@@ -253,12 +254,71 @@
             runStream();
         }
     });
-    $("stream-fps").addEventListener("change", () => {
-        localStorage.setItem("play.fps", $("stream-fps").value);
-        $("stream-fps").blur();
-        videoMode === "poll" ? startPolling() : runStream();
+    // The page looks for new frames as often as the bot writes them (live_view.fps in http.yml).
+    function streamFps() {
+        return Math.min(30, Math.max(1, Number(settings?.live_view?.fps) || 2));
+    }
+
+    // --- Video settings: written to the http.yml the bot uses, through the control helper ---
+
+    const FPS_CHOICES = [1, 2, 5, 10, 15, 20, 30];
+
+    function renderVideoSettings() {
+        const liveView = settings.live_view;
+        const fps = Number(liveView.fps);
+        const choices = FPS_CHOICES.includes(fps) ? FPS_CHOICES : [...FPS_CHOICES, fps].sort((a, b) => a - b);
+        $("video-fps").innerHTML = choices.map(value => `<option value="${value}">${value}</option>`).join("");
+        $("video-fps").value = String(fps);
+        $("video-enable").checked = liveView.enable;
+        const editable = settings.control;
+        $("video-enable").disabled = $("video-fps").disabled = !editable;
+        $("video-note").textContent = editable
+            ? (liveView.enable
+                ? `The bot sends up to ${fps} frames per second, and only when the picture changes. 10-15 is good for playing.`
+                : "Video is off in http.yml.")
+            : "Change live_view in http.yml to turn the video on or off (this page can't save it here).";
+        updateVideoSave();
+    }
+
+    function updateVideoSave() {
+        const liveView = settings.live_view;
+        $("video-save").disabled = !settings.control || ($("video-enable").checked === liveView.enable
+            && Number($("video-fps").value) === Number(liveView.fps));
+    }
+
+    async function saveVideoSettings() {
+        $("video-save").disabled = true;
+        try {
+            const result = await controlRequest("live_view", {
+                enable: $("video-enable").checked,
+                fps: Number($("video-fps").value),
+            });
+            settings.live_view = {enable: $("video-enable").checked, fps: Number($("video-fps").value)};
+            renderVideoSettings();
+            showMessage("video-message", "ok", `Saved to ${result.path}. The bot uses it from its next start.`);
+            $("video-restart").style.display = "";
+        } catch (error) {
+            showMessage("video-message", "error", error.message);
+            updateVideoSave();
+        }
+    }
+
+    $("video-enable").addEventListener("change", updateVideoSave);
+    $("video-fps").addEventListener("change", () => { updateVideoSave(); $("video-fps").blur(); });
+    $("video-save").addEventListener("click", saveVideoSettings);
+    $("video-restart").addEventListener("click", async () => {
+        $("video-restart").disabled = true;
+        try {
+            await controlRequest("service/pokebot/restart", {});
+            showMessage("video-message", "ok", "The bot is restarting. The picture comes back in a few seconds.");
+            $("video-restart").style.display = "none";
+            setTimeout(runStream, 8000);
+        } catch (error) {
+            showMessage("video-message", "error", error.message);
+        } finally {
+            $("video-restart").disabled = false;
+        }
     });
-    if (localStorage.getItem("play.fps")) $("stream-fps").value = localStorage.getItem("play.fps");
     new ResizeObserver(fitScreen).observe($("screen-box"));
 
     // --- Buttons --------------------------------------------------------------------------
@@ -449,12 +509,10 @@
             const response = await fetch("/play/settings", {cache: "no-store"});
             settings = await response.json();
         } catch (error) {
-            settings = {keys: {}, live_view: {enable: false}, bot_api: false};
+            settings = {keys: {}, live_view: {enable: false, fps: 2}, bot_api: false, control: false};
         }
         buildKeyMatchers();
-        $("video-note").textContent = settings.live_view.enable
-            ? `The bot sends at most ${settings.live_view.fps} frames per second (live_view.fps in http.yml), and only when the picture changes.`
-            : "Live view is off in http.yml (live_view: enable: false).";
+        renderVideoSettings();
         if (!settings.bot_api) {
             setStatus("error", "Watching only");
             showMessage("control-message", "warn", "The bot's HTTP server is off, so the buttons can't reach it. Turn on http_server in http.yml (on 127.0.0.1), then restart the bot and the dashboard.");

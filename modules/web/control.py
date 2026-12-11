@@ -231,6 +231,45 @@ class ConfigFiles:
         _write_atomically(file.path, content)
         return {"sha": _sha(content), "backup": backup, "warnings": warnings}
 
+    def update_section(self, name: str, section: str, values: dict) -> dict:
+        """
+        Sets `values` in one section of the config file the bot uses (the profile's own, else the
+        shared one), keeping the rest of the file and its comments. A missing file is started from
+        the template, and a missing section is first added from the template. Checked and backed
+        up like any other save.
+        """
+        import io
+
+        from ruamel.yaml import YAML
+
+        file_id = self.in_use_id(name)
+        file = self.get(file_id)
+        current = self._read_text(file.path)
+        content = current if current is not None else (self._read_text(self.template_path / name) or "")
+        yaml = YAML()
+        yaml.preserve_quotes = True
+        data = yaml.load(content)
+        if data is None or not isinstance(data, dict):
+            raise ConfigError(f"{name} does not contain settings that can be changed here.")
+        if section not in data:
+            template = {
+                s["key"]: s["text"] for s in template_sections(self._read_text(self.template_path / name) or "")
+            }
+            content = content.rstrip("\n") + "\n\n" + template.get(section, f"{section}: {{}}\n")
+            data = yaml.load(content)
+        if not isinstance(data.get(section), dict):
+            raise ConfigError(f"'{section}' in {name} is not a section with settings.")
+        for key, value in values.items():
+            data[section][key] = value
+        output = io.StringIO()
+        yaml.dump(data, output)
+        result = self.write(file_id, output.getvalue(), _sha(current))
+        return {"id": file_id, "path": file.path.relative_to(self.profiles_path.parent).as_posix(), **result}
+
+    def in_use_id(self, name: str) -> str:
+        """The file the bot reads for `name`: the profile's own if there is one, else the shared one."""
+        return f"profile/{name}" if self.get(f"profile/{name}").path.is_file() else f"shared/{name}"
+
     def delete(self, file_id: str, base_sha: str) -> dict:
         """Removes a profile's own file, so the bot uses the shared one again. Kept as a backup."""
         file = self.get(file_id)
@@ -567,6 +606,15 @@ def build_control_app(config_files: ConfigFiles, run_options: RunOptions, servic
     async def read_backup(request: web.Request):
         content = config_files.read_backup(request.query.get("id", ""), request.query.get("name", ""))
         return web.json_response({"content": content})
+
+    @routes.post("/live_view")
+    async def write_live_view(request: web.Request):
+        body = await json_body(request)
+        enable, fps = body.get("enable"), body.get("fps")
+        if not isinstance(enable, bool) or not isinstance(fps, (int, float)) or isinstance(fps, bool):
+            raise ConfigError("'enable' must be true or false, and 'fps' a number.")
+        result = config_files.update_section("http.yml", "live_view", {"enable": enable, "fps": fps})
+        return web.json_response({"ok": True, **result})
 
     @routes.post("/run_options")
     async def write_run_options(request: web.Request):
