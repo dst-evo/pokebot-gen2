@@ -2,8 +2,9 @@
 Control helper for the dashboard's Settings page.
 
 The dashboard (`dashboard.py`) only reads. This small program is the one part that may change
-things: the bot's YAML config files, the run options in `profiles/_service.env`, and starting,
-stopping and restarting the bot's systemd services. See modules/web/control.py for exactly what
+things: the bot's YAML config files, the run options in `profiles/_service.env`, the profiles
+themselves (Profiles page, see modules/web/profiles_control.py), and starting, stopping and
+restarting the bot's systemd services. See modules/web/control.py for exactly what
 it does and refuses.
 
 It does not listen on the network. It listens on a Unix socket that only its own user can open,
@@ -27,6 +28,7 @@ from aiohttp import web
 
 from modules.runtime import get_base_path
 from modules.web.control import ConfigFiles, RunOptions, Services, build_control_app
+from modules.web.profiles_control import Profiles, add_profile_routes
 
 
 def main() -> None:
@@ -50,15 +52,19 @@ def main() -> None:
 
     base_path = get_base_path()
     profiles_path = Path(args.profiles_folder) if args.profiles_folder else base_path / "profiles"
+    run_options = RunOptions(
+        profiles_path,
+        [base_path / "modules" / "modes" / "gen2", base_path / "plugins"],
+        {"POKEBOT_PROFILE": args.profile, "POKEBOT_MODE": args.default_mode, "POKEBOT_SPEED": args.default_speed},
+    )
+    services = Services(args.service)
     app = build_control_app(
         ConfigFiles(profiles_path, args.profile, base_path / "modules" / "config" / "templates"),
-        RunOptions(
-            profiles_path,
-            [base_path / "modules" / "modes" / "gen2", base_path / "plugins"],
-            {"POKEBOT_PROFILE": args.profile, "POKEBOT_MODE": args.default_mode, "POKEBOT_SPEED": args.default_speed},
-        ),
-        Services(args.service),
+        run_options,
+        services,
     )
+    # The Profiles page: create, duplicate, rename, delete (to profiles/_trash/) and switch profiles.
+    add_profile_routes(app, Profiles(profiles_path, args.profile, run_options, services))
 
     if args.socket:
         if sys.platform == "win32":

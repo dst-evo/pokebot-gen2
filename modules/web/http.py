@@ -1237,6 +1237,10 @@ def http_server(host: str, port: int) -> web.AppRunner:
     async def http_dashboard_history(request: web.Request):
         raise web.HTTPFound(location=f"/static/dashboard-history.html{_query(request)}")
 
+    @route.get("/dashboard/profiles")
+    async def http_dashboard_profiles(request: web.Request):
+        raise web.HTTPFound(location=f"/static/dashboard-profiles.html{_query(request)}")
+
     @route.get("/dashboard/shinies")
     async def http_dashboard_shinies(request: web.Request):
         raise web.HTTPFound(location=f"/static/dashboard-shinies.html{_query(request)}")
