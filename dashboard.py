@@ -21,10 +21,15 @@ The Settings page can edit the config files and restart the bot, but this server
 itself: it only reads. It passes those requests on to the control helper (`control.py`), when it
 is started with `--control unix:/path/to/control.sock` (or `--control http://127.0.0.1:<port>`).
 Without `--control`, the Settings page says that changes are not possible from here.
+
+Behind the login portal (raspi-portal), `--play-roles pokebot_play,admin` lets only users with one
+of these roles use the Play page (watch the video and press buttons); everyone else who may open
+the dashboard still sees the other pages, without Play in the menu.
 """
 
 import argparse
 import asyncio
+import posixpath
 import socket
 import sys
 import webbrowser
@@ -140,6 +145,62 @@ BOT_API_GET = {"emulator", "input", "bot_modes", "fps", "party", "opponent", "ga
 BOT_API_POST = {"emulator", "input"}
 
 
+# The Play page and what only it uses: the video, its settings, and sending buttons to the bot.
+PLAY_PATHS = ("/dashboard/play", "/play/", "/bot/input")
+PLAY_PAGE_FILE = "dashboard-play.html"
+
+
+def play_allowed(request: web.Request, play_roles: set[str] | None) -> bool:
+    """
+    With `--play-roles`, only users with one of these roles may play. The roles come from the login
+    portal (raspi-portal), which puts the logged-in user's roles into the `X-Portal-Roles` header of
+    every request that reaches this server through Caddy. Caddy removes that header from what the
+    visitor sends, so it can be trusted as long as this server only listens on 127.0.0.1.
+    Without `--play-roles` (running it on your own computer), everyone may play.
+    """
+    if play_roles is None:
+        return True
+    roles = {r.strip() for r in request.headers.get("X-Portal-Roles", "").split(",") if r.strip()}
+    return bool(roles & play_roles)
+
+
+def is_play_request(request: web.Request) -> bool:
+    path = posixpath.normpath(request.path)
+    if path.startswith("//"):
+        path = path[1:]
+    return (
+        path in ("/dashboard/play", "/bot/input", "/play")
+        or path.startswith("/play/")
+        or path.startswith("/bot/input/")
+        or (path.startswith("/static/") and path.rsplit("/", 1)[-1].lower() == PLAY_PAGE_FILE)
+    )
+
+
+def play_guard(play_roles: set[str] | None):
+    @web.middleware
+    async def middleware(request: web.Request, handler):
+        if is_play_request(request) and not play_allowed(request, play_roles):
+            if request.path.startswith(("/play/", "/bot/")):
+                return web.json_response(
+                    {
+                        "ok": False,
+                        "error": "Your account may not play. Ask the administrator for the role "
+                        f"{' or '.join(sorted(play_roles))}.",
+                    },
+                    status=403,
+                )
+            return web.Response(
+                status=403,
+                content_type="text/html",
+                text="<!doctype html><meta charset=utf-8><title>Play</title>"
+                "<p>Your account may not use the Play page. Ask the administrator for access.</p>"
+                '<p><a href="/dashboard">Back to the dashboard</a></p>',
+            )
+        return await handler(request)
+
+    return middleware
+
+
 def bot_api_address(profile: str) -> str | None:
     """Where the bot's HTTP API listens, from the profile's `http.yml` (None if it is turned off)."""
     try:
@@ -189,6 +250,11 @@ def main() -> None:
         "--bot-api",
         help="Where the bot's HTTP API listens (http://127.0.0.1:<port>), for the Play page and live changes on "
         "the Settings page. Default: from the profile's http.yml, if `http_server` is enabled there.",
+    )
+    parser.add_argument(
+        "--play-roles",
+        help="Comma-separated roles that may use the Play page, from the login portal's X-Portal-Roles header "
+        "(for example pokebot_play,admin). Without it, everyone who can open the dashboard may play.",
     )
     parser.add_argument(
         "--control",
@@ -258,6 +324,12 @@ def main() -> None:
             fps = 15
         return await live_view_stream(request, live_view, fps)
 
+    play_roles = {r.strip() for r in args.play_roles.split(",") if r.strip()} if args.play_roles else None
+
+    @routes.get("/dashboard_access")
+    async def access(request: web.Request):
+        return web.json_response({"play": play_allowed(request, play_roles)})
+
     @routes.get("/play/settings")
     async def play_config(request: web.Request):
         settings = await asyncio.to_thread(play_settings, args.profile)
@@ -306,7 +378,7 @@ def main() -> None:
 
     routes.static("/static", static_path)
 
-    app = web.Application(client_max_size=1024 * 1024)
+    app = web.Application(client_max_size=1024 * 1024, middlewares=[play_guard(play_roles)])
     app.add_routes(routes)
     for forwarder in (control, bot):
         if forwarder is not None:

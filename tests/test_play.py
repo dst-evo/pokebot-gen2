@@ -159,5 +159,72 @@ class TestBotForwarding(unittest.IsolatedAsyncioTestCase):
         self.assertIn("not reachable", (await response.json())["error"])
 
 
+class TestPlayRoles(unittest.IsolatedAsyncioTestCase):
+    async def start(self, play_roles):
+        import dashboard
+
+        async def ok(request):
+            return web.json_response({"ok": True})
+
+        async def access(request):
+            return web.json_response({"play": dashboard.play_allowed(request, play_roles)})
+
+        app = web.Application(middlewares=[dashboard.play_guard(play_roles)])
+        for path in (
+            "/dashboard/play",
+            "/play/settings",
+            "/play/stream",
+            "/dashboard_data",
+            "/static/dashboard-play.html",
+            "/static/dashboard.html",
+        ):
+            app.router.add_get(path, ok)
+        app.router.add_route("*", "/bot/{tail:.*}", ok)
+        app.router.add_get("/dashboard_access", access)
+        client = TestClient(TestServer(app))
+        await client.start_server()
+        self.addAsyncCleanup(client.close)
+        return client
+
+    PLAY = [
+        "/dashboard/play",
+        "/play/settings",
+        "/play/stream",
+        "/static/dashboard-play.html",
+        "/static/./dashboard-play.html",
+        "/bot/input",
+        "/bot/./input",
+        "/play/../play/stream",
+    ]
+
+    async def test_players_and_admins_may_play(self):
+        client = await self.start({"pokebot_play", "admin"})
+        for roles in ("pk2db,pokebot_play", "admin"):
+            for path in self.PLAY:
+                response = await client.get(path, headers={"X-Portal-Roles": roles})
+                self.assertEqual(response.status, 200, (roles, path))
+            access = await (await client.get("/dashboard_access", headers={"X-Portal-Roles": roles})).json()
+            self.assertEqual(access, {"play": True})
+
+    async def test_others_may_not_play(self):
+        client = await self.start({"pokebot_play", "admin"})
+        for headers in ({"X-Portal-Roles": "pk2db"}, {"X-Portal-Roles": "pk2db,pokebot_player"}, {}):
+            for path in self.PLAY:
+                response = await client.get(path, headers=headers)
+                self.assertEqual(response.status, 403, (headers, path))
+            response = await client.post("/bot/input", json={"buttons": ["A"]}, headers={**headers, "X-Dashboard": "1"})
+            self.assertEqual(response.status, 403)
+            access = await (await client.get("/dashboard_access", headers=headers)).json()
+            self.assertEqual(access, {"play": False})
+            # the rest of the dashboard stays open
+            for path in ("/dashboard_data", "/static/dashboard.html", "/bot/emulator"):
+                self.assertEqual((await client.get(path, headers=headers)).status, 200, path)
+
+    async def test_without_play_roles_everyone_may_play(self):
+        client = await self.start(None)
+        for path in self.PLAY:
+            self.assertEqual((await client.get(path)).status, 200, path)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -240,6 +240,10 @@ function initMenu(activePage) {
         else if (menu.contains(document.activeElement)) button.focus();
     }
     button.addEventListener("click", () => setOpen(!menu.classList.contains("open")));
+    // Hide "Play" for accounts that may not play (the server refuses them anyway).
+    fetch("/dashboard_access", {cache: "no-store"}).then(r => r.ok ? r.json() : null).then(access => {
+        if (access && access.play === false) menu.querySelector('a[href="/dashboard/play"]')?.remove();
+    }).catch(() => {});
     backdrop.addEventListener("click", () => setOpen(false));
     menu.querySelector(".menu-head button").addEventListener("click", () => setOpen(false));
     document.addEventListener("keydown", event => {
