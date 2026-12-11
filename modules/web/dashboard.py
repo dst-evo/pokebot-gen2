@@ -358,7 +358,6 @@ class DashboardData:
             },
             "rate": self._rate(rows, now),
             "phase": phase,
-            "records": _records_for(rows),
             "species": species,
             "recent": self._recent(connection, game),
             "shiny_log": self._shiny_log(connection, game),
@@ -613,6 +612,7 @@ class DashboardData:
             "hourly": self._hourly_history(rows),
             "dvs": self._dv_distribution(rows),
             "phases": self._phase_history(connection, now, game),
+            "records": _records_for(rows),
             "odds": {
                 "encounters": total_encounters,
                 "shinies": total_shinies,

@@ -185,3 +185,40 @@ function renderGamePicker(data, emptyLabel, onChange) {
     }
     picker.value = games.includes(current) ? current : "";
 }
+
+function dvText(dvs) {
+    return `${dvs.hp}/${dvs.attack}/${dvs.defense}/${dvs.speed}/${dvs.special}`;
+}
+
+function recordHtml(label, record, valueText, detailText) {
+    if (!record) {
+        return `<div class="record"><div><div class="label">${label}</div><div class="value">–</div></div></div>`;
+    }
+    return `<div class="record" title="Encounter #${record.encounter_id}, ${dateTimeFormat.format(new Date(record.time))}">
+        ${sprite(record.species_name)}
+        <div style="min-width: 0">
+            <div class="label">${label}</div>
+            <div class="value">${valueText}</div>
+            <div class="detail">${escapeHtml(record.species_name)} · ${detailText}</div>
+        </div>
+    </div>`;
+}
+
+// The record tiles for one set of records (the current phase's, or all of them.)
+// `streak` is the phase's longest streak, if there is one to show.
+function recordsHtml(records, streak = null) {
+    const closest = records.closest_to_shiny;
+    return [
+        recordHtml("Best DV sum", records.best_dv_sum,
+            records.best_dv_sum ? `${records.best_dv_sum.dv_sum} / 75` : "",
+            records.best_dv_sum ? dvText(records.best_dv_sum.dvs) : ""),
+        recordHtml("Closest to shiny", closest,
+            closest ? `${closest.shiny_value} away` : "",
+            closest ? `${closest.dvs_off} of 4 DVs off · ${dvText(closest.dvs)}` : ""),
+        recordHtml("Worst DV sum", records.worst_dv_sum,
+            records.worst_dv_sum ? `${records.worst_dv_sum.dv_sum} / 75` : "",
+            records.worst_dv_sum ? dvText(records.worst_dv_sum.dvs) : ""),
+        `<div class="record"><div><div class="label">Near misses (1 DV off)</div><div class="value">${numberFormat.format(records.near_misses)}</div>
+            <div class="detail">${streak ? `Longest streak: ${numberFormat.format(streak.value)} ${escapeHtml(streak.species_name)}` : `of ${numberFormat.format(records.logged_encounters)} logged`}</div></div></div>`,
+    ].join("");
+}
