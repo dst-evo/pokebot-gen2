@@ -212,6 +212,32 @@ button.toggle.on { border-color: var(--series-1); color: var(--series-1); }
 
 select.game-picker { font: inherit; font-size: 13px; background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--border); border-radius: 6px; padding: 3px 6px; }
 
+/* Shinies page */
+table.dex tr.missing td { color: var(--text-secondary); }
+table.dex tr.missing td img { filter: grayscale(1); opacity: .35; }
+table.dex tr.other-game td { opacity: .5; }
+table.dex tr.caught td:nth-child(2) { color: var(--shiny); font-weight: 600; }
+button.shiny-count { padding: 2px 10px; font-size: 12px; }
+table.dex tr.caught button.shiny-count { color: var(--shiny); border-color: color-mix(in srgb, var(--hot) 45%, transparent); }
+a.action.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; display: inline-block; }
+a.action { display: inline-block; }
+dialog.popup {
+    width: min(680px, calc(100vw - 24px)); max-height: calc(100vh - 48px); padding: 14px 16px;
+    background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--border); border-radius: 10px;
+    box-shadow: 0 12px 40px rgba(0, 0, 0, .6);
+}
+dialog.popup::backdrop { background: rgba(0, 0, 0, .55); }
+.popup-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.popup-head h2 { margin: 0; display: flex; align-items: center; gap: 4px; }
+.popup-head h2 img { width: 40px; height: 40px; image-rendering: pixelated; }
+.popup-close { border: 0; background: transparent; color: var(--text-secondary); font-size: 22px; line-height: 1; cursor: pointer; padding: 2px 6px; }
+.popup-close:hover { color: var(--text-primary); }
+.shiny-card { display: flex; gap: 12px; align-items: center; background: var(--surface-2); border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; flex-wrap: wrap; }
+.shiny-card > img { width: 56px; height: 56px; image-rendering: pixelated; flex: none; }
+.shiny-card.missed > img { opacity: .5; }
+.shiny-info { flex: 1 1 260px; display: grid; gap: 3px; min-width: 0; }
+.shiny-export { flex: none; }
+
 /* Settings and About pages */
 .page-narrow { max-width: 1080px; }
 .stack { display: grid; gap: 12px; }

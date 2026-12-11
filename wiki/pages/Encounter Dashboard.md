@@ -5,7 +5,8 @@
 A web page that shows what the bot has encountered, and lets you watch and play the game. All its pages (and the bot's own web UI at `/`) use the same dark palette; there is no light theme.
 The menu button (☰, top left) opens the pages:
 
-- **Data**: the [Live](#live-page-dashboard) and [History](#history-page-dashboardhistory) pages
+- **Data**: the [Live](#live-page-dashboard), [History](#history-page-dashboardhistory) and
+  [Shinies](#shinies-page-dashboardshinies) pages
 - **Bot**: [Play](#play-page-dashboardplay) (live video, buttons and keyboard),
   [Settings](#settings-page-dashboardsettings) and About
 - **Settings**: edit the bot's config files, its run options, and restart it (see [Settings](#settings-page-dashboardsettings))
@@ -43,6 +44,28 @@ Statistics over everything the bot has logged, refreshed every 30 seconds:
 - a table of all shiny phases, with how much of the odds each one used up (low is lucky)
 
 The detailed hourly data covers the last 120 days; older encounters still count everywhere else.
+
+## Shinies page (`/dashboard/shinies`)
+
+A shiny Pokédex: all 251 Pokémon, with the ones you have not caught shiny yet greyed out.
+
+- **Pokémon**: Pokédex number, name and sprite (the shiny sprite once caught)
+- **First caught**, **Location caught** and **DVs** of the first shiny of that Pokémon you got
+  (caught, received as a gift or hatched)
+- **Shinies**: how many you have; shinies that ran away or fainted are counted as "missed".
+  Click it for the list of all of them (level, gender, when, where, game, bot mode, DVs, DV sum,
+  Hidden Power, moves), each with an **Export** button:
+  - Gen 2 games: the `.pk2` file the bot saved when it found the shiny, or else a `.pk2` made from
+    the stats database (with the player name read from the profile's save).
+  - Gen 1 games: the `.pk1` file the bot saved. If there is none, a `.pk2` of the Pokémon as it
+    is once moved to Gen 2.
+- Search by name or number, and show all, only caught or only missing Pokémon.
+
+A Gen 1 Pokémon counts as shiny if it is shiny once moved to Gen 2 (see
+[Shinies in Gen 1 and Gen 2](Shinies%20in%20Gen%201%20and%20Gen%202.md)). For a database of only
+Gen 1 games (or with a Gen 1 game picked), the count is out of 151, and #152–251 are hidden
+(a button shows them). The shinies come from the stats database, which always keeps shiny
+encounters, even with `log_encounters` off.
 
 ## Settings page (`/dashboard/settings`)
 

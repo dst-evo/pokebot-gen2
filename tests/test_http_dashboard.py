@@ -107,6 +107,11 @@ class TestBotHttpServer(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(data["bot"]["bot_mode"], "Soft Resets")
         self.assertTrue(data["recent"][0]["is_shiny"])
 
+    async def test_shinies_data(self):
+        response = await self.client.get("/dashboard_shinies")
+        self.assertEqual(response.status, 200)
+        self.assertEqual(len((await response.json())["species"]), 251)
+
     async def test_api_docs_are_valid_json(self):
         response = await self.client.get("/api.json")
         self.assertEqual(response.status, 200)
@@ -178,6 +183,17 @@ class TestStandaloneDashboard(unittest.TestCase):
             data = json.loads(response.read())
         self.assertEqual(data["totals"]["encounters"], 3)
         self.assertEqual(data["recent"][0]["species_name"], "Cyndaquil")
+
+    def test_shinies_data_and_page(self):
+        with self.get("/dashboard_shinies") as response:
+            data = json.loads(response.read())
+        self.assertEqual(len(data["species"]), 251)
+        with self.get("/dashboard/shinies") as response:
+            self.assertTrue(response.url.endswith("/static/dashboard-shinies.html"))
+            self.assertIn("dashboard_shinies", response.read().decode("utf-8"))
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            self.get("/dashboard_shiny_export?encounter=12345")
+        self.assertEqual(error.exception.code, 404)
 
     def test_missing_page(self):
         with self.assertRaises(urllib.error.HTTPError) as error:
