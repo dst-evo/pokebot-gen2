@@ -33,10 +33,11 @@
   | Pokémon Crystal 1.0 and 1.1 (US/EU), Crystal (Australia) | 2 | All modes |
   | Pokémon Yellow (US/EU) | 1 | Spin, Soft Resets, Fishing |
   | Pokémon Red and Blue (US/EU) | 1 | Spin, Soft Resets, Fishing |
-  | Pokémon Gold and Silver | 2 | Recognised, but not supported yet |
+  | Pokémon Gold and Silver (US/EU) | 2 | All modes |
 
   If you don't have a dump, you can build a byte-identical ROM from the pret disassemblies:
-  [Crystal](../../docs/building-crystal-rom.md), [Yellow, Red and Blue](../../docs/building-gen1-roms.md).
+  [Crystal](../../docs/building-crystal-rom.md), [Gold and Silver](../../docs/building-gold-silver-roms.md),
+  [Yellow, Red and Blue](../../docs/building-gen1-roms.md).
 
 ## Download the bot
 

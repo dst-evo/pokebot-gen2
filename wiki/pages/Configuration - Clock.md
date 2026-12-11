@@ -4,11 +4,11 @@
 
 [`profiles/clock.yml`](../../modules/config/templates/clock.yml)
 
-Pokémon Crystal has a real-time clock, and the time of day decides which wild Pokémon appear. Some only show up in
+Pokémon Crystal, Gold and Silver have a real-time clock, and the time of day decides which wild Pokémon appear. Some only show up in
 the morning or at night. This setting keeps the game's clock at a fixed time of day, so you can hunt those at any
 hour.
 
-Gen 1 cartridges have no clock, so this setting only affects Crystal.
+Gen 1 cartridges have no clock, so this setting only affects the Gen 2 games.
 
 `gen2_time_of_day` - one of:
 

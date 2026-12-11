@@ -29,8 +29,10 @@ Python and runs the games in `libmgba`, the mGBA emulator library. It's built on
 - 🔎 **Six bot modes:** Spin, Soft Resets, Fishing, Headbutt, Rock Smash and Manual.
 - 🎲 **Varied soft resets.** Each reset gets a fresh RNG state, so DVs don't repeat.
 - 🕐 **Time-of-day lock.** Hunt morning-only or night-only Pokémon at any hour.
-- 📊 **Live dashboard.** A web page with live stats, history charts and optional live video, viewable from any device on your network.
-- 🍓 **Runs 24/7 on a Raspberry Pi** as headless services.
+- 📊 **Live dashboard.** A dark-themed web page with live stats, history charts and optional live video.
+- 🛠️ **Settings in the browser.** Edit the config files, pick the profile, mode and speed, and restart the bot from
+  the dashboard's Settings page. Every config is checked before it's saved, and the old version is backed up.
+- 🍓 **Runs 24/7 on a Raspberry Pi** as headless services, with the dashboard behind a login portal.
 - 💾 **`.pk2` / `.pk1` export** for PKHeX, Discord webhooks and an HTTP API.
 - 🖼️ **Crystal sprites** everywhere: GUI, Discord, dashboard and notifications.
 
@@ -117,11 +119,15 @@ Gen 2 has no personality value. Shininess comes from the four DVs alone:
 ## 📊 Encounter dashboard
 
 A web page that shows the bot's stats as they happen. It only reads `stats.db` and never writes to it.
+The menu button (☰, top left) opens the pages. All pages, and the bot's own web UI at `/`, use the same dark
+palette.
 
-| Page        | URL                  | What it shows |
-|-------------|----------------------|---------------|
-| **Live**    | `/dashboard`         | Encounters per hour (with a 24 h chart), the current phase and the odds a shiny would have shown up by now, totals per species, DV records and near misses, the last 25 encounters, the shiny log, and optional live video |
-| **History** | `/dashboard/history` | Shinies found vs. expected (luck), phase lengths, activity heatmap (weekday × hour), DV distributions vs. random, Hidden Power types, and a table of all shiny phases |
+| Menu         | Page         | URL                   | What it shows |
+|--------------|--------------|-----------------------|---------------|
+| **Data**     | **Live**     | `/dashboard`          | Encounters per hour (with a 24 h chart), the current phase and the odds a shiny would have shown up by now, totals per species, DV records and near misses **for the current phase**, the last 25 encounters, the shiny log, and optional live video |
+| **Data**     | **History**  | `/dashboard/history`  | Shinies found vs. expected (luck), phase lengths, activity heatmap (weekday × hour), DV distributions vs. random, Hidden Power types, **all-time DV records**, and a table of all shiny phases |
+| **Settings** | **Settings** | `/dashboard/settings` | The services (state, restart / stop / start, last log lines), the run options (profile, bot mode, speed) and an editor for the YAML config files |
+| **About**    | **About**    | `/dashboard/about`    | Version, profile, Python and system, and credits |
 
 <!-- IMAGE PLACEHOLDER: Save as wiki/images/readme/dashboard-live.png and dashboard-history.png, then replace this block with:
 | Live | History |
@@ -134,7 +140,7 @@ A web page that shows the bot's stats as they happen. It only reads `stats.db` a
 
 | Option         | How                                                           | Address                           | Notes |
 |----------------|---------------------------------------------------------------|-----------------------------------|-------|
-| **In the bot** | Set `enable: true` under `http_server` in `profiles/http.yml` | `http://127.0.0.1:8888/dashboard` | Updates instantly. The bot's HTTP server can also control the bot, so keep it on `127.0.0.1`. |
+| **In the bot** | Set `enable: true` under `http_server` in `profiles/http.yml` | `http://127.0.0.1:8888/dashboard` | Updates instantly. The bot's HTTP server can also control the bot, so keep it on `127.0.0.1`. Its Settings page is read-only. |
 | **Standalone** | `python dashboard.py <profile name>`                          | `http://127.0.0.1:8889/`          | Read-only. Works whether or not the bot is running. |
 
 Options for `dashboard.py`:
@@ -145,6 +151,19 @@ Options for `dashboard.py`:
 | `--port`       | `8889`      | Port to listen on |
 | `--database`   | profile's   | Read a different `stats.db` |
 | `--no-browser` | off         | Don't open a browser tab |
+| `--control`    | none        | Where the control helper listens (`unix:/path/to/socket` or `http://127.0.0.1:<port>`). Without it, the Settings page can't change anything. |
+
+**Settings page**
+
+- The dashboard itself never writes anything. The Settings page's changes go through a separate **control helper**
+  (`python control.py <profile> --socket <path>`), which can only write in `profiles/` and only do the actions
+  listed above.
+- **Config files:** shared files in `profiles/`, or a profile's own copy in `profiles/<profile>/`. Each file is
+  checked against the bot's own rules before saving, so a typo can't stop the bot from starting. The old version
+  goes to `profiles/_config-backups/` (newest 20 per file), and any backup can be loaded back.
+  `customcatchfilters.py` can't be edited there, on purpose.
+- **Run options** are saved to `profiles/_service.env`, which the Pi services read on start.
+- The bot reads its config when it starts, so restart it after saving.
 
 **Extras**
 
@@ -192,15 +211,35 @@ Tested on a Raspberry Pi 3 (about 1 GB RAM) with 64-bit Raspberry Pi OS / Debian
 |:----:|---------|--------------|
 | 1 | `git clone` the repo and copy your profile into `profiles/` | Gets the bot and your save onto the Pi |
 | 2 | `./pi/build-libmgba.sh` | Builds mGBA 0.10.2 and libmgba-py from source into `mgba/`. ARM Linux has no prebuilt libmgba-py. No root needed, and it takes about 15 to 20 minutes on a Pi 3. |
-| 3 | `./pi/update.sh` | Pulls the newest version, sets up `.venv` and the packages (including Tk), and installs and restarts both services |
-| 4 | `./pi/update.sh` again | Run it again after each update or after you edit a service file |
+| 3 | `./pi/update.sh` | Pulls the newest version, sets up `.venv` and the packages (including Tk and polkit), installs the polkit rule for the Settings page, and installs and restarts the three services |
+| 4 | Open the dashboard's **Settings** page | Pick the profile, bot mode and speed. Until then the bot starts with `testing`, Soft Resets, 8×. |
 
 **Services**
 
 | Service                     | What it runs | Change it in |
 |-----------------------------|--------------|--------------|
-| `pokebot.service`           | The bot, headless, no audio or video. By default Soft Resets at 8× speed. | [`pi/pokebot.service`](pi/pokebot.service): profile, mode and speed |
+| `pokebot.service`           | The bot, headless, no audio or video. By default Soft Resets at 8× speed. | Dashboard **Settings** page (profile, mode and speed, saved to `profiles/_service.env`) |
 | `pokebot-dashboard.service` | The standalone dashboard on **127.0.0.1:251**, opened through the login portal at `https://pk2db.dst-evo.ch` (sandboxed, read-only) | [`pi/pokebot-dashboard.service`](pi/pokebot-dashboard.service) |
+| `pokebot-control.service`   | The control helper behind the Settings page. No network, only a Unix socket that only the bot's user can open. | [`pi/pokebot-control.service`](pi/pokebot-control.service) |
+
+**Updating**
+
+```
+git pull
+./pi/update.sh
+```
+
+- Pull first, so the newest `update.sh` runs. It then reinstalls the services and the polkit rule and restarts them.
+- Run `./pi/update.sh` again after you edit a service file.
+
+**Security**
+
+- The dashboard only listens on the Pi itself. From outside it's opened through the login portal, so nobody on the
+  home network gets past the login.
+- It runs in a systemd sandbox: it sees the bot folder read-only and can't write files or run commands.
+- The Settings page goes through the control helper, which may start, stop and restart the bot and restart the
+  dashboard and itself, nothing else (polkit rule `/etc/polkit-1/rules.d/50-pokebot-control.rules`).
+- Anyone who can log in at the portal can change settings and restart the bot.
 
 **Disk space**
 
@@ -228,6 +267,7 @@ Profile settings live in `profiles/*.yml`. These are the ones added or changed f
 | `http.yml`    | `http_server.enable`                | `true` / `false`                  | The bot's HTTP server and `/dashboard` (port 8888) |
 | `http.yml`    | `live_view.enable`, `live_view.fps` | `false`, `2`                      | Live video on the dashboard |
 | `discord.yml` | (webhooks)                          |                                   | Shiny notifications show a DV table instead of nature and IVs |
+| `_service.env` | `POKEBOT_PROFILE`, `POKEBOT_MODE`, `POKEBOT_SPEED` | profile, mode, speed  | Raspberry Pi only. Written by the dashboard's Settings page; the services start the bot with these. |
 
 The rest of the configuration (key mappings, Discord, OBS, cheats, catch filters, plugins) is described in
 the [wiki](wiki/Readme.md).
@@ -245,6 +285,7 @@ the [wiki](wiki/Readme.md).
 | `test_gen1.py`                                   | Gen 1 Pokémon structs and the conversion to Gen 2 |
 | `test_stats_database.py`, `test_stats_shared.py` | Stats database with Gen 2 encounters, and shared databases |
 | `test_dashboard.py`, `test_http_dashboard.py`    | Dashboard data, history and both web servers |
+| `test_control.py`                                | Control helper: config validation and backups, run options, service allowlist, and the dashboard-to-helper path |
 | `test_smoke.py`                                  | Every module imports, and `--help` runs for both entry points |
 
 - **Sprites:** [`utility/generate_crystal_sprites.py`](utility/generate_crystal_sprites.py) regenerates all Pokémon

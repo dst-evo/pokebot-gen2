@@ -3,7 +3,8 @@
 # 📊 Encounter Dashboard
 
 A web page that shows what the bot has encountered, with an optional live video of the game
-screen. The menu button (☰, top left) opens the pages:
+screen. All its pages (and the bot's own web UI at `/`) use the same dark palette; there is no light theme.
+The menu button (☰, top left) opens the pages:
 
 - **Data**: the [Live](#live-page-dashboard) and [History](#history-page-dashboardhistory) pages
 - **Settings**: edit the bot's config files, its run options, and restart it (see [Settings](#settings-page-dashboardsettings))
@@ -17,8 +18,8 @@ Updated as encounters happen:
 - the current shiny phase: encounters, how long it has been running, the current streak, and
   the chance that a shiny (1/8192) would have shown up by now
 - totals per species, with the best DV sum and closest-to-shiny value per species
-- DV records for this phase and all time: best and worst DV sum, closest to shiny, and near
-  misses (only one DV off shiny)
+- DV records for the current shiny phase (since the last shiny): best and worst DV sum, closest
+  to shiny, and near misses (only one DV off shiny). The all-time records are on the History page.
 - the last 25 encounters with their DVs (DVs that match a shiny combination are highlighted)
 - the shiny log
 - optionally, a live view of the game screen (see [Live video](#live-video) below)
@@ -37,6 +38,8 @@ Statistics over everything the bot has logged, refreshed every 30 seconds:
 - DV distributions: each DV, the DV sum, how many DVs away from shiny, and Hidden Power types,
   each against what random DVs would give (a dashed line), which shows at a glance if
   something about the DVs is off
+- all-time DV records: best and worst DV sum, closest to shiny, and near misses, from every
+  logged encounter
 - a table of all shiny phases, with how much of the odds each one used up (low is lucky)
 
 The detailed hourly data covers the last 120 days; older encounters still count everywhere else.
@@ -138,6 +141,8 @@ Options:
 - `--host 127.0.0.1`: the address to listen on (see below)
 - `--database path/to/stats.db`: read another `stats.db` file than the profile's own
 - `--no-browser`: do not open a browser
+- `--control unix:/path/to/socket` (or `http://127.0.0.1:<port>`): where the
+  [control helper](#settings-page-dashboardsettings) listens; without it, the Settings page can't change anything
 
 ## Opening it from other devices (phone, Raspberry Pi, ...)
 

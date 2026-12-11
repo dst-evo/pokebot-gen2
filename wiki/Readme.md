@@ -1,6 +1,6 @@
 # 📖 PokéBot Gen2 Wiki
 
-PokéBot Gen2 hunts shinies in **Pokémon Crystal** and in **Pokémon Yellow, Red and Blue**. These pages cover
+PokéBot Gen2 hunts shinies in **Pokémon Crystal, Gold and Silver** and in **Pokémon Yellow, Red and Blue**. These pages cover
 setup, the bot modes and the configuration files. The [main README](../Readme.md) has the short version.
 
 This wiki started as the wiki of [40Cakes' PokéBot](https://github.com/40Cakes/pokebot-gen3), which this bot is

@@ -3,7 +3,8 @@
 # 🍓 Running on a Raspberry Pi
 
 The bot can run 24/7 on a Raspberry Pi as a headless service, with the
-[encounter dashboard](Encounter%20Dashboard.md) as a second service that you open from any device on your network.
+[encounter dashboard](Encounter%20Dashboard.md) as a second service. The dashboard is opened through a login portal,
+and its Settings page can change the bot's configs, its profile, mode and speed, and restart it.
 
 Tested on a Raspberry Pi 3 (about 1 GB RAM) with 64-bit Raspberry Pi OS / Debian 13 and Python 3.13.
 
@@ -45,7 +46,18 @@ use `sudo` for the last step.
    packages, installs the three systemd services and the polkit rule (with your user and folder filled in) and
    restarts them.
 
-Run `./pi/update.sh` again after every update, and after you edit a service file.
+Run `./pi/update.sh` again after you edit a service file.
+
+## Updating
+
+```
+cd pokebot-gen2
+git pull
+./pi/update.sh
+```
+
+`update.sh` pulls too, but it runs the version of itself that was there when it started. Pulling first makes sure
+the newest script installs the newest service files and polkit rule. It then restarts all three services.
 
 ## The three services
 
