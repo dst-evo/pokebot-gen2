@@ -37,6 +37,37 @@ def get_current_box_count() -> int:
     return read_symbol("sBoxCount", size=1)[0]
 
 
+def get_number_of_boxes() -> int:
+    return 12 if context.rom.is_gen1 else 14
+
+
+def get_box_counts() -> list[int]:
+    """
+    :return: The number of Pokémon in each PC box (box 1 first.)
+
+    The active box is read from where the game keeps it while it is active (`sBox` in Gen 2,
+    `wBoxCount` in Gen 1); the others from their place in SRAM, which is only up to date for
+    boxes that are not active.
+    """
+    current_box = get_current_box_number()
+    if context.rom.is_gen1:
+        # Until the player has changed boxes once, Gen 1 has not initialised the other boxes in
+        # SRAM (bit 7 of `wCurrentBoxNum` is set once it has.)
+        boxes_initialised = read_symbol("wCurrentBoxNum", size=1)[0] & 0x80 != 0
+    else:
+        boxes_initialised = True
+
+    counts = []
+    for number in range(1, get_number_of_boxes() + 1):
+        if number == current_box:
+            counts.append(get_current_box_count())
+            continue
+        count = read_symbol(f"sBox{number}", size=1)[0] if boxes_initialised else 0
+        # Uninitialised SRAM can contain anything.
+        counts.append(count if count <= MONS_PER_BOX else 0)
+    return counts
+
+
 def has_space_for_pokemon() -> bool:
     return get_party_count() < PARTY_SIZE or get_current_box_count() < MONS_PER_BOX
 

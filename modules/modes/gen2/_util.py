@@ -104,7 +104,7 @@ def is_script_running() -> bool:
     if context.rom.is_gen1:
         # Gen 1 has no script engine flag. Map scripts and scripted movement make the game ignore
         # the joypad, and text boxes (which do not always do that) are drawn into the tile map.
-        return read_symbol("wJoyIgnore", size=1)[0] != 0 or is_gen1_text_box_visible()
+        return read_symbol("wJoyIgnore", size=1)[0] != 0 or is_gen1_text_box_visible() or is_gen1_font_visible()
     return read_symbol("wScriptRunning", size=1)[0] != 0
 
 
@@ -112,7 +112,16 @@ def is_script_running() -> bool:
 GEN1_TEXT_BOX_CORNERS = (0x79, 0x7B, 0x7D, 0x7E)
 
 
-def is_gen1_text_box_visible() -> bool:
+def is_gen1_font_visible() -> bool:
+    """
+    :return: Whether any text or menu is on screen in Gen 1. Gen 1 loads the font into tiles
+             $80 and above, which overworld maps never use (their tilesets have at most $60
+             tiles), so this also catches menus outside the standard text box, such as the PC's.
+    """
+    return any(tile >= 0x80 for row in get_tilemap() for tile in row)
+
+
+def is_gen1_text_box_visible() -> bool:  # also matches the Gen 2 text box, which uses the same tiles
     """
     :return: Whether the standard text box (rows 12-17) is on screen. Overworld map tiles never
              use the font's box-drawing tiles, so its corners are enough to tell.
@@ -242,4 +251,15 @@ def wait_frames(frames: int) -> Generator:
 def press_and_wait(button: str, frames: int = 2) -> Generator:
     context.emulator.press_button(button)
     yield
+    yield from wait_frames(frames)
+
+
+def tap_and_wait(button: str, frames: int = 2, hold_frames: int = 4) -> Generator:
+    """
+    Holds a button for a few frames. Some menus (e.g. Crystal's PC box list) do not read the
+    joypad on every frame, so a press that lasts a single frame can go unnoticed there.
+    """
+    context.emulator.hold_button(button)
+    yield from wait_frames(hold_frames)
+    context.emulator.reset_held_buttons()
     yield from wait_frames(frames)

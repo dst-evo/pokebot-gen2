@@ -9,6 +9,7 @@ picked once a save is loaded.
 |-----------------|:-------:|:-----------------:|
 | Manual          | ✅ | ✅ |
 | Spin            | ✅ | ✅ |
+| Training        | ✅ | ✅ |
 | Soft Resets     | ✅ | ✅ |
 | Fishing         | ✅ | ✅ |
 | Headbutt        | ✅ | ❌ (no Headbutt trees in Gen 1) |
@@ -17,14 +18,16 @@ picked once a save is loaded.
 ## What every mode does
 
 - **Wild battles:** the bot reads the wild Pokémon's DVs when the battle starts and logs the encounter. A
-  non-shiny is run from. RUN is chosen until the bot gets away, so lead with a Pokémon that is faster than the
-  wild Pokémon.
+  non-shiny is run from (Training fights it instead). RUN is chosen until the bot gets away, so lead with a
+  Pokémon that is faster than the wild Pokémon.
 - **Shinies and custom filter matches:** the bot makes a save state, writes a `.pk2` file (`.pk1` in Gen 1, see
   [logging](Console,%20Logging%20and%20Image%20Config.md)) and switches to Manual mode. You catch it yourself.
 - **Trainer battles:** not handled. The bot switches to Manual mode.
 - **Space:** the bot checks that the party or the current PC box has room after every wild battle, after every
-  soft reset, and when Spin or Headbutt starts. If both are full, it stops with a message, because the game would
-  not let you catch or receive anything. Switch to a box with space.
+  soft reset, and when Spin or Headbutt starts. If both are full, the game would not let you catch or receive
+  anything. Spin and Training then walk to the closest Pokémon Center, switch to the first PC box with space
+  (which saves the game, as it always does when you change boxes) and walk back. The other modes stop with a
+  message: switch to a box with space yourself.
 
 ## 🔧 Manual
 
@@ -39,6 +42,38 @@ Press `Tab` to switch between Manual and the last mode you used.
 Gen 1 and Gen 2 only roll for a wild encounter after the player completes a step onto an encounter tile, so turning
 on the spot (as in the Gen 3 bot) does nothing. This mode walks back and forth between two neighbouring
 encounter tiles instead. It keeps the name Spin because it does the same job.
+
+## 🏋️ Training
+
+**Setup:** stand in tall grass or in a cave from which a Pokémon Center can be reached on foot, with the Pokémon
+you want to train first in the party. Then start the mode.
+
+The bot walks back and forth like Spin, but fights the wild Pokémon with the first Pokémon in the party (the
+counterpart of the Gen 3 bot's Level Grind mode). Each turn it picks the attacking move that should do the most
+damage, from its power, accuracy, same-type bonus and type effectiveness (Gen 1's own move types and type chart
+are used in Gen 1).
+
+When the first Pokémon is below `hp_threshold` percent of its HP, has fainted or has no PP left for its attacking
+moves, the bot walks to the closest Pokémon Center (around grass where it can), lets the nurse heal the party and
+walks back to the spot where the mode was started. If the party blacks out, it walks back from wherever the game
+puts the player.
+
+Shinies and custom filter matches are not fought: the bot switches to Manual mode, as in every other mode. Trainer
+battles are not handled either, so pick a spot where no trainer can see the path to the Pokémon Center.
+
+These [`battle.yml`](Configuration%20-%20Overview.md) settings apply:
+
+| Setting                     | Default | What it does in Training                                                                 |
+|-----------------------------|---------|------------------------------------------------------------------------------------------|
+| `hp_threshold`              | `20`    | Go and heal once the first Pokémon has less than this percentage of its HP.              |
+| `new_move`                  | `stop`  | A Pokémon wants to learn a fifth move: `stop` (Manual mode), `cancel` (don't learn it), `learn_best` (replace the weakest move if the new one hits harder). |
+| `stop_evolution`            | `true`  | Cancel evolutions (by pressing B) or let them happen.                                    |
+| `faint_action`              | `flee`  | The Pokémon in battle fainted: `flee`, `rotate` (send out the next Pokémon that can fight) or `stop`. |
+| `lead_cannot_battle_action` | `flee`  | The Pokémon in battle has no usable attacking move left: `flee`, `rotate` or `stop`.     |
+| `banned_moves`              |         | Moves the bot never picks (two-turn moves, self-destructing moves, ...).                 |
+
+**Walking:** the route is worked out from the game's own map data (map connections, doors, ledges), so this works
+on any route next to a Pokémon Center without a list of maps. NPCs that are in the way are walked around.
 
 ## 🔁 Soft Resets
 
