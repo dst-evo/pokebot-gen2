@@ -56,6 +56,9 @@ The detailed hourly data covers the last 120 days; older encounters still count 
   bot from starting. The old version goes to `profiles/_config-backups/` (the newest 20 per file),
   and any backup can be loaded back into the editor. Python files (`customcatchfilters.py`) can't
   be edited here, on purpose.
+  A file copied from an older version of the bot can lack newer settings (such as `live_view` in
+  `http.yml`); the bot then uses their defaults. The editor says which ones are missing and can add
+  them, with their comments and defaults from the current template.
 
 The bot reads its config when it starts, so restart it after saving.
 

@@ -59,6 +59,14 @@ class TestConfigFiles(unittest.TestCase):
         self.assertIsNone(overview["discord.yml"]["in_use"])
         self.assertNotIn("customcatchfilters.py", overview)
 
+    def test_sections_missing_from_an_older_file_are_offered(self):
+        # profiles/testing/http.yml only has live_view; the template also has http_server and webrtc.
+        missing = {section["key"]: section["text"] for section in self.files.read("profile/http.yml")["missing"]}
+        self.assertEqual(set(missing), {"http_server", "webrtc"})
+        self.assertTrue(missing["http_server"].startswith("http_server:\n  enable: false"))
+        self.assertTrue(missing["webrtc"].startswith("# WebRTC"))
+        self.assertEqual(self.files.read("shared/discord.yml")["missing"], [])
+
     def test_unknown_or_sneaky_ids_are_refused(self):
         for file_id in ("shared/../../etc/passwd", "profile/customcatchfilters.py", "shared/metadata.yml", ""):
             with self.assertRaises(ConfigError):
