@@ -29,7 +29,9 @@ Python and runs the games in `libmgba`, the mGBA emulator library. It's built on
 - 🔎 **Seven bot modes:** Spin, Training, Soft Resets, Fishing, Headbutt, Rock Smash and Manual.
 - 🎲 **Varied soft resets.** Each reset gets a fresh RNG state, so DVs don't repeat.
 - 🕐 **Time-of-day lock.** Hunt morning-only or night-only Pokémon at any hour.
-- 📊 **Live dashboard.** A dark-themed web page with live stats, history charts and optional live video.
+- 📊 **Live dashboard.** A dark-themed web page with live stats and history charts.
+- 🎮 **Play in the browser.** Watch the game live and take over with on-screen buttons or your keyboard, then hand
+  control back to the bot.
 - 🛠️ **Settings in the browser.** Edit the config files, pick the profile, mode and speed, and restart the bot from
   the dashboard's Settings page. Every config is checked before it's saved, and the old version is backed up.
 - 🍓 **Runs 24/7 on a Raspberry Pi** as a headless service.
@@ -131,10 +133,11 @@ palette.
 
 | Menu         | Page         | URL                   | What it shows |
 |--------------|--------------|-----------------------|---------------|
-| **Data**     | **Live**     | `/dashboard`          | Encounters per hour (with a 24 h chart), the current phase and the odds a shiny would have shown up by now, totals per species, DV records and near misses **for the current phase**, the last 25 encounters, the shiny log, and optional live video |
+| **Data**     | **Live**     | `/dashboard`          | Encounters per hour (with a 24 h chart), the current phase and the odds a shiny would have shown up by now, totals per species, DV records and near misses **for the current phase**, the last 25 encounters, and the shiny log |
 | **Data**     | **History**  | `/dashboard/history`  | Shinies found vs. expected (luck), phase lengths, activity heatmap (weekday × hour), DV distributions vs. random, Hidden Power types, **all-time DV records**, and a table of all shiny phases |
-| **Settings** | **Settings** | `/dashboard/settings` | The services (state, restart / stop / start, last log lines), the run options (profile, bot mode, speed) and an editor for the YAML config files |
-| **About**    | **About**    | `/dashboard/about`    | Version, profile, Python and system, and credits |
+| **Bot**      | **Play**     | `/dashboard/play`     | Live video of the game, on-screen Game Boy buttons and keyboard controls (your `keys.yml` mapping), take control / hand back, and the bot mode and speed, changed live |
+| **Bot**      | **Settings** | `/dashboard/settings` | The services (state, restart / stop / start, last log lines), the run options (profile, bot mode, speed; saved for the next start or applied live) and an editor for the YAML config files |
+| **Bot**      | **About**    | `/dashboard/about`    | Version, profile, Python and system, and credits |
 
 <!-- IMAGE PLACEHOLDER: Save as wiki/images/readme/dashboard-live.png and dashboard-history.png, then replace this block with:
 | Live | History |
@@ -159,6 +162,7 @@ Options for `dashboard.py`:
 | `--database`   | profile's   | Read a different `stats.db` |
 | `--no-browser` | off         | Don't open a browser tab |
 | `--control`    | none        | Where the control helper listens (`unix:/path/to/socket` or `http://127.0.0.1:<port>`). Without it, the Settings page can't change anything. |
+| `--bot-api`    | from `http.yml` | Where the bot's HTTP server listens, for the Play page's buttons and live mode/speed changes. By default taken from `http_server` in the profile's `http.yml`, if it is enabled. |
 
 **Settings page**
 
@@ -172,11 +176,18 @@ Options for `dashboard.py`:
 - **Run options** are saved to `profiles/_service.env`, which the Raspberry Pi service reads on start.
 - The bot reads its config when it starts, so restart it after saving.
 
+**Play page**
+
+- **Video:** set `live_view.enable: true` in `profiles/http.yml` and restart the bot. The bot only takes screenshots
+  while the Play page is open, at up to `live_view.fps` frames per second (default 2, up to 30; 10-15 feels good for
+  playing), and only sends a frame when the picture changed. This works headless and without the HTTP server.
+- **Buttons and keyboard:** need the bot's HTTP server (`http_server.enable: true`, on `127.0.0.1`). **Take control**
+  switches the bot to Manual at 1× (the buttons only work in Manual mode), **Hand back** returns to the mode and speed
+  it had before. The keyboard uses the `gba:` keys from `keys.yml`, as in the bot's own window.
+- The dashboard only passes a few of the bot's API calls on (reading the state, `/emulator` and `/input`).
+
 **Extras**
 
-- **Live video:** set `live_view.enable: true` in `profiles/http.yml`, then click **Show video**. The bot only takes
-  screenshots while someone is watching, at up to `live_view.fps` frames per second (default 2). This works
-  headless and without the HTTP server.
 - **Several games, one database:** when Crystal and Gen 1 profiles share a `stats.db`, both pages get a game picker.
 - **Full charts:** per-encounter charts and DV records need `log_encounters: true` in `profiles/logging.yml`.
 

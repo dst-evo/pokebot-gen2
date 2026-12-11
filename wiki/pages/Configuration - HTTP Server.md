@@ -16,28 +16,32 @@ Only one bot at a time can run the HTTP server on a port. If you run several bot
 
 `ip` - the address to listen on. Keep `127.0.0.1` unless you know you need more: the server has no password and can
 control the bot. To open the dashboard from other devices, use the read-only
-[standalone dashboard](Encounter%20Dashboard.md#2-standalone) instead.
+[standalone dashboard](Encounter%20Dashboard.md#2-standalone) instead. Its
+[Play page](Encounter%20Dashboard.md#play-page-dashboardplay) reaches this server on `127.0.0.1` for the buttons and
+the bot mode and speed.
 
 `port` - the port to listen on (default: 8888).
 
 ## Live view
-`live_view` turns on the optional live video on the [encounter dashboard](Encounter%20Dashboard.md#live-video).
+`live_view` turns on the optional live video on the [encounter dashboard's Play page](Encounter%20Dashboard.md#play-page-dashboardplay).
 It doesn't need the HTTP server.
 
 `enable` - let dashboards ask for screenshots (default: off).
 
-`fps` - the most screenshots per second the bot takes while a dashboard is watching (1 to 10, default 2).
+`fps` - the most screenshots per second the bot takes while a dashboard is watching (up to 30, default 2; 10-15 is good for playing on the dashboard's Play page).
 
 ## WebRTC
 `webrtc.enabled` streams video and audio to the test page and takes inputs back. It needs the `aiortc` package,
-which the bot doesn't install. Off by default.
+which the bot doesn't install. Off by default. The dashboard's Play page doesn't use it: it gets the picture through
+`live_view` (see [Encounter Dashboard](Encounter%20Dashboard.md#play-page-dashboardplay)).
 
 ## Pages and endpoints
 
 With the server on, these pages are available:
 
 - Encounter dashboard: [http://127.0.0.1:8888/dashboard](http://127.0.0.1:8888/dashboard),
-  [http://127.0.0.1:8888/dashboard/history](http://127.0.0.1:8888/dashboard/history), `/dashboard/settings`
+  [http://127.0.0.1:8888/dashboard/history](http://127.0.0.1:8888/dashboard/history), `/dashboard/play`,
+  `/dashboard/settings`
   (read-only here: only the [standalone dashboard](Encounter%20Dashboard.md#settings-page-dashboardsettings) with
   the control helper can change settings) and `/dashboard/about`
 - API documentation (Swagger UI): [http://127.0.0.1:8888/docs/](http://127.0.0.1:8888/docs/)

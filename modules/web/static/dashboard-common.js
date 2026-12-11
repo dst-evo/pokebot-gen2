@@ -189,13 +189,14 @@ function renderGamePicker(data, emptyLabel, onChange) {
 /**
  * The burger menu: a button at the start of the header's title row, and a drawer with the pages.
  *
- * @param activePage  "live", "history", "settings" or "about"
+ * @param activePage  "live", "history", "play", "settings" or "about"
  */
 const MENU_PAGES = [
     {section: "Data"},
     {page: "live", href: "/dashboard", label: "Live", icon: "●", keepGame: true},
     {page: "history", href: "/dashboard/history", label: "History", icon: "▤", keepGame: true},
     {section: "Bot"},
+    {page: "play", href: "/dashboard/play", label: "Play", icon: "▶"},
     {page: "settings", href: "/dashboard/settings", label: "Settings", icon: "⚙"},
     {page: "about", href: "/dashboard/about", label: "About", icon: "ⓘ"},
 ];
@@ -246,19 +247,29 @@ function initMenu(activePage) {
     });
 }
 
-/** Calls the control helper (through dashboard.py's /control/...). Returns the JSON answer, or throws an Error with its message. */
-async function controlRequest(path, body) {
+/**
+ * Calls the control helper (through dashboard.py's /control/...), or with `prefix` "bot" the bot's
+ * own HTTP API (/bot/...). Returns the JSON answer (null for an empty one), or throws an Error
+ * with its message.
+ */
+async function controlRequest(path, body, prefix = "control") {
     const options = body === undefined ? {} : {
         method: "POST",
         headers: {"Content-Type": "application/json", "X-Dashboard": "1"},
         body: JSON.stringify(body),
     };
-    const response = await fetch(`/control/${path}`, options);
+    const response = await fetch(`/${prefix}/${path}`, {cache: "no-store", ...options});
     let data = null;
-    try {
-        data = await response.json();
-    } catch (error) {
-        throw new Error(`The dashboard answered with HTTP ${response.status}.`);
+    const text = await response.text();
+    if (text) {
+        try {
+            data = JSON.parse(text);
+        } catch (error) {
+            if (response.ok) return text;
+            throw new Error(response.status === 502
+                ? "The login portal answered with HTTP 502: the dashboard may be restarting, or not running."
+                : (text.length < 300 && !text.includes("<") ? text : `The dashboard answered with HTTP ${response.status}.`));
+        }
     }
     if (!response.ok || data?.ok === false) {
         const error = new Error(data?.error || `HTTP ${response.status}`);
@@ -303,4 +314,9 @@ function recordsHtml(records, streak = null) {
         `<div class="record"><div><div class="label">Near misses (1 DV off)</div><div class="value">${numberFormat.format(records.near_misses)}</div>
             <div class="detail">${streak ? `Longest streak: ${numberFormat.format(streak.value)} ${escapeHtml(streak.species_name)}` : `of ${numberFormat.format(records.logged_encounters)} logged`}</div></div></div>`,
     ].join("");
+}
+
+/** Calls the bot's own HTTP API through the dashboard (/bot/...). */
+function botRequest(path, body) {
+    return controlRequest(path, body, "bot");
 }

@@ -35,7 +35,7 @@ from aiohttp import web
 
 from modules.runtime import get_base_path
 from modules.web.dashboard import DashboardData, about_info
-from modules.web.live_view import LiveViewReader, live_view_response
+from modules.web.live_view import LiveViewReader, live_view_response, live_view_stream
 
 
 def _query(request: web.Request) -> str:
@@ -43,29 +43,49 @@ def _query(request: web.Request) -> str:
     return f"?{request.query_string}" if request.query_string else ""
 
 
-class ControlProxy:
+class Forwarder:
     """
-    Passes the Settings page's requests on to the control helper, unchanged except for this check:
-    a request that changes something must be JSON and carry an `X-Dashboard` header. Browsers only
-    send such a request from another site after asking first (CORS), and this server never says
-    yes, so another web page cannot make a logged-in browser change settings (CSRF).
+    Passes requests from the dashboard's pages on to another local server (the control helper, or
+    the bot's own HTTP API), unchanged except for these checks:
+
+    - Only the paths in `allowed_get` and `allowed_post` are passed on (`None` allows any path).
+    - A request that changes something must be JSON and carry an `X-Dashboard` header. Browsers only
+      send such a request from another site after asking first (CORS), and this server never says
+      yes, so another web page cannot make a logged-in browser change anything (CSRF).
     """
 
-    def __init__(self, address: str):
+    def __init__(
+        self,
+        address: str,
+        name: str,
+        allowed_get: set[str] | None = None,
+        allowed_post: set[str] | None = None,
+        timeout: float = 30,
+        unreachable_hint: str = "",
+    ):
         if address.startswith("unix:"):
             self._connector_args = {"path": address[len("unix:") :]}
-            self._base_url = "http://control"
+            self._base_url = "http://localhost"
         elif address.startswith("http://"):
             self._connector_args = None
             self._base_url = address.rstrip("/")
         else:
-            raise SystemExit("--control must look like unix:/path/to/socket or http://127.0.0.1:<port>.")
+            raise SystemExit(
+                f"The address of the {name} must look like unix:/path/to/socket or http://127.0.0.1:<port>."
+            )
+        self.name = name
+        self.allowed_get = allowed_get
+        self.allowed_post = allowed_post
+        self._timeout = timeout
+        self._unreachable_hint = unreachable_hint
         self._session: aiohttp.ClientSession | None = None
 
     def _get_session(self) -> aiohttp.ClientSession:
         if self._session is None or self._session.closed:
             connector = aiohttp.UnixConnector(**self._connector_args) if self._connector_args else None
-            self._session = aiohttp.ClientSession(connector=connector, timeout=aiohttp.ClientTimeout(total=30))
+            self._session = aiohttp.ClientSession(
+                connector=connector, timeout=aiohttp.ClientTimeout(total=self._timeout)
+            )
         return self._session
 
     async def close(self) -> None:
@@ -73,29 +93,85 @@ class ControlProxy:
             await self._session.close()
 
     async def forward(self, request: web.Request) -> web.Response:
+        tail = request.match_info["tail"]
         if request.method not in ("GET", "POST"):
             return web.json_response({"ok": False, "error": "Only GET and POST are passed on."}, status=405)
+        allowed = self.allowed_get if request.method == "GET" else self.allowed_post
+        if allowed is not None and tail not in allowed:
+            return web.json_response(
+                {"ok": False, "error": f"The dashboard does not pass {request.method} /{tail} on to the {self.name}."},
+                status=403,
+            )
         body = None
         if request.method == "POST":
             if request.content_type != "application/json" or request.headers.get("X-Dashboard") != "1":
                 return web.json_response({"ok": False, "error": "Refused: not sent by the dashboard."}, status=403)
             body = await request.read()
-        url = f"{self._base_url}/{request.match_info['tail']}"
         try:
             async with self._get_session().request(
                 request.method,
-                url,
+                f"{self._base_url}/{tail}",
                 params=request.query,
                 data=body,
                 headers={"Content-Type": "application/json"} if body is not None else None,
             ) as response:
                 payload = await response.read()
-                return web.Response(body=payload, status=response.status, content_type="application/json")
-        except (aiohttp.ClientError, OSError) as error:
+                return web.Response(
+                    body=payload,
+                    status=response.status,
+                    content_type=response.content_type if payload else None,
+                    headers={"Cache-Control": "no-store"},
+                )
+        except (aiohttp.ClientError, OSError, asyncio.TimeoutError) as error:
             return web.json_response(
-                {"ok": False, "error": f"The control helper is not reachable ({error}). Is pokebot-control running?"},
+                {
+                    "ok": False,
+                    "error": f"The {self.name} is not reachable ({error or type(error).__name__}).{self._unreachable_hint}",
+                },
                 status=502,
             )
+
+
+# What the dashboard passes on to the bot's own HTTP API (`/bot/...`): reading the game's and
+# the emulator's state, and the two calls the Play and Settings pages need to change something:
+# `emulator` (bot mode, speed) and `input` (which buttons are held; the bot only takes them in
+# Manual mode). Everything else in the bot's API (memory, RTC, WebRTC, ...) stays unreachable.
+BOT_API_GET = {"emulator", "input", "bot_modes", "fps", "party", "opponent", "game_state", "encounter_rate"}
+BOT_API_POST = {"emulator", "input"}
+
+
+def bot_api_address(profile: str) -> str | None:
+    """Where the bot's HTTP API listens, from the profile's `http.yml` (None if it is turned off)."""
+    try:
+        from modules.config import Config
+
+        config = Config()
+        profile_path = get_base_path() / "profiles" / profile
+        if profile_path.is_dir():
+            config.load(profile_path, strict=False)
+        server = config.http.http_server
+    except Exception:
+        return None
+    if not server.enable:
+        return None
+    host = "127.0.0.1" if server.ip in ("0.0.0.0", "", "localhost") else server.ip
+    if host == "::":
+        host = "[::1]"
+    return f"http://{host}:{server.port}"
+
+
+def play_settings(profile: str) -> dict:
+    """What the Play page needs to know: the key mapping (`keys.yml`) and whether video is on."""
+    from modules.config import Config
+
+    config = Config()
+    profile_path = get_base_path() / "profiles" / profile
+    if profile_path.is_dir():
+        config.load(profile_path, strict=False)
+    return {
+        "keys": config.keys.gba.model_dump(),
+        "live_view": {"enable": config.http.live_view.enable, "fps": config.http.live_view.fps},
+    }
 
 
 def main() -> None:
@@ -109,6 +185,11 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8889, help="Port to listen on (default: 8889).")
     parser.add_argument("--database", help="Path to a stats.db file, in place of the profile's own one.")
     parser.add_argument("--no-browser", action="store_true", help="Do not open the dashboard in a browser.")
+    parser.add_argument(
+        "--bot-api",
+        help="Where the bot's HTTP API listens (http://127.0.0.1:<port>), for the Play page and live changes on "
+        "the Settings page. Default: from the profile's http.yml, if `http_server` is enabled there.",
+    )
     parser.add_argument(
         "--control",
         help="Where the control helper (control.py) listens, as unix:/path/to/socket or http://127.0.0.1:<port>. "
@@ -143,6 +224,10 @@ def main() -> None:
     async def settings_page(request: web.Request):
         raise web.HTTPFound(location=f"/static/dashboard-settings.html{_query(request)}")
 
+    @routes.get("/dashboard/play")
+    async def play_page(request: web.Request):
+        raise web.HTTPFound(location=f"/static/dashboard-play.html{_query(request)}")
+
     @routes.get("/dashboard/about")
     async def about_page(request: web.Request):
         raise web.HTTPFound(location=f"/static/dashboard-about.html{_query(request)}")
@@ -165,7 +250,50 @@ def main() -> None:
     async def frame(request: web.Request):
         return live_view_response(await asyncio.to_thread(live_view.get_frame))
 
-    control = ControlProxy(args.control) if args.control else None
+    @routes.get("/play/stream")
+    async def play_stream(request: web.Request):
+        try:
+            fps = float(request.query.get("fps", "15"))
+        except ValueError:
+            fps = 15
+        return await live_view_stream(request, live_view, fps)
+
+    @routes.get("/play/settings")
+    async def play_config(request: web.Request):
+        settings = await asyncio.to_thread(play_settings, args.profile)
+        return web.json_response({**settings, "bot_api": bot is not None})
+
+    control = (
+        Forwarder(args.control, "control helper", unreachable_hint=" Is pokebot-control running?")
+        if args.control
+        else None
+    )
+    bot_address = args.bot_api or bot_api_address(args.profile)
+    bot = (
+        Forwarder(
+            bot_address,
+            "bot's HTTP API",
+            BOT_API_GET,
+            BOT_API_POST,
+            timeout=10,
+            unreachable_hint=" Is the bot running, with http_server enabled in http.yml?",
+        )
+        if bot_address
+        else None
+    )
+
+    @routes.route("*", "/bot/{tail:.*}")
+    async def bot_request(request: web.Request):
+        if bot is None:
+            return web.json_response(
+                {
+                    "ok": False,
+                    "error": "The bot's HTTP server is turned off. Turn on http_server in http.yml "
+                    "(on 127.0.0.1), restart the bot and then the dashboard.",
+                },
+                status=503,
+            )
+        return await bot.forward(request)
 
     @routes.route("*", "/control/{tail:.*}")
     async def control_request(request: web.Request):
@@ -180,8 +308,9 @@ def main() -> None:
 
     app = web.Application(client_max_size=1024 * 1024)
     app.add_routes(routes)
-    if control is not None:
-        app.on_cleanup.append(lambda _: control.close())
+    for forwarder in (control, bot):
+        if forwarder is not None:
+            app.on_cleanup.append(lambda _, f=forwarder: f.close())
 
     is_local_only = args.host in ("127.0.0.1", "localhost", "::1")
     if args.host in ("0.0.0.0", "::"):
@@ -192,6 +321,8 @@ def main() -> None:
         where = url
     print(f"Dashboard for profile '{args.profile}' at {where}")
     print(f"Reading {database_path} read-only. Press Ctrl+C to stop.")
+    if bot is not None:
+        print(f"Play page and live changes through the bot's HTTP API at {bot_address}.")
     if is_local_only and not args.no_browser:
         webbrowser.open(url)
     web.run_app(app, host=args.host, port=args.port, print=None)

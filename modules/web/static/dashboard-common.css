@@ -192,24 +192,6 @@ button.toggle {
 }
 button.toggle.on { border-color: var(--series-1); color: var(--series-1); }
 
-/* Live view */
-.video { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
-.video .screen {
-    width: 320px;
-    max-width: 100%;
-    aspect-ratio: 160 / 144;
-    background: var(--surface-2);
-    border-radius: 6px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    overflow: hidden;
-}
-.video .screen img { width: 100%; height: 100%; image-rendering: pixelated; display: block; }
-.video .screen .placeholder { color: var(--text-secondary); padding: 16px; text-align: center; font-size: 13px; }
-.video .side { flex: 1 1 220px; min-width: 0; color: var(--text-secondary); font-size: 13px; }
-.video select { font: inherit; background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--border); border-radius: 6px; padding: 2px 6px; }
-
 /* More charts */
 .chart.tall svg { height: 220px; }
 .chart.short svg { height: 140px; }
@@ -287,3 +269,53 @@ dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px;
 dl.facts dt { color: var(--text-secondary); }
 dl.facts dd { margin: 0; }
 .about-links a, .card a { color: var(--accent); }
+
+/* Play page */
+.play-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 12px; align-items: start; }
+@media (max-width: 900px) { .play-layout { grid-template-columns: minmax(0, 1fr); } }
+.play-screen-card { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.play-screen { position: relative; width: 100%; display: flex; justify-content: center; }
+.play-screen canvas {
+    display: block; width: 480px; height: 432px; max-width: 100%;
+    image-rendering: pixelated; image-rendering: crisp-edges;
+    background: var(--surface-2); border-radius: 6px; outline: none;
+}
+.play-overlay {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center;
+    padding: 16px; color: var(--text-secondary); font-size: 13px; background: color-mix(in srgb, var(--bg) 55%, transparent);
+    border-radius: 6px;
+}
+.pad {
+    display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px 20px;
+    width: 100%; max-width: 480px; user-select: none; -webkit-user-select: none; touch-action: none;
+}
+.pad.inactive { opacity: .45; }
+.pad-button {
+    border: 1px solid var(--border); background: var(--surface-2); color: var(--text-primary);
+    font: inherit; font-weight: 600; cursor: pointer; touch-action: none; -webkit-tap-highlight-color: transparent;
+}
+.pad-button.held { background: var(--accent); border-color: var(--accent); color: #fff; }
+.dpad { display: grid; grid-template-columns: repeat(3, 44px); grid-template-rows: repeat(3, 44px); }
+.dpad .pad-button { border-radius: 6px; font-size: 14px; }
+.dpad .up { grid-column: 2; grid-row: 1; }
+.dpad .left { grid-column: 1; grid-row: 2; }
+.dpad .right { grid-column: 3; grid-row: 2; }
+.dpad .down { grid-column: 2; grid-row: 3; }
+.pad-middle { display: flex; justify-content: center; gap: 10px; align-self: end; }
+.pad-button.pill { border-radius: 999px; padding: 6px 14px; font-size: 12px; font-weight: 500; color: var(--text-secondary); }
+.pad-button.pill.held { color: #fff; }
+.ab { display: flex; gap: 12px; align-items: center; }
+.pad-button.round { width: 56px; height: 56px; border-radius: 50%; font-size: 16px; }
+.pad-button.round.a { transform: translateY(-14px); }
+table.keys td { padding: 4px 6px; }
+kbd {
+    font: 12px ui-monospace, Menlo, Consolas, monospace; background: var(--surface-2); border: 1px solid var(--border);
+    border-bottom-width: 2px; border-radius: 4px; padding: 1px 6px;
+}
+.play-screen-card a, .card .muted a { color: var(--accent); }
+@media (max-width: 520px) {
+    .pad { grid-template-columns: auto auto; justify-content: space-between; gap: 14px 8px; }
+    .pad-middle { grid-column: 1 / -1; grid-row: 2; }
+    .dpad { grid-template-columns: repeat(3, 48px); grid-template-rows: repeat(3, 48px); }
+    .pad-button.round { width: 60px; height: 60px; }
+}

@@ -14,34 +14,11 @@
             <select class="game-picker" id="game-picker" style="display: none" title="This stats database has encounters from more than one game"></select>
         </div>
         <div class="status">
-            <button class="toggle" id="video-toggle" title="Show what the bot is doing right now. Needs live_view enabled in the bot's http.yml.">Show video</button>
             <span class="dot" id="status-dot"></span><span id="status-text">Loading…</span>
         </div>
     </header>
 
     <div class="banner" id="error-banner"></div>
-
-    <section class="card" id="video-card" style="display: none; margin-bottom: 12px">
-        <div class="card-head">
-            <h2>Live view</h2>
-            <label class="muted" style="font-size: 12px">Refresh
-                <select id="video-fps">
-                    <option value="0.5">every 2 s</option>
-                    <option value="1" selected>1 per second</option>
-                    <option value="2">2 per second</option>
-                    <option value="5">5 per second</option>
-                </select>
-            </label>
-        </div>
-        <div class="video">
-            <div class="screen" id="video-screen"><div class="placeholder">Connecting…</div></div>
-            <div class="side">
-                <div id="video-status"></div>
-                <p>The bot only takes screenshots while this is open, and never more often than the
-                    <code>live_view.fps</code> setting in its <code>http.yml</code> allows.</p>
-            </div>
-        </div>
-    </section>
 
     <section class="grid kpis">
         <div class="card kpi">
@@ -410,82 +387,6 @@
         eventSource = new EventSource("/stream_events?topic=WildEncounter");
         eventSource.addEventListener("WildEncounter", () => refresh());
     }
-
-    // Optional live view: off unless turned on in this browser, and paused while the tab is hidden.
-    const VIDEO_STORAGE_KEY = "dashboard.video";
-    let videoOn = localStorage.getItem(VIDEO_STORAGE_KEY) === "on";
-    let videoTimer = null;
-    let videoObjectUrl = null;
-    let videoMisses = 0;
-    let videoGeneration = 0;
-
-    function setVideo(on) {
-        videoOn = on;
-        localStorage.setItem(VIDEO_STORAGE_KEY, on ? "on" : "off");
-        $("video-toggle").classList.toggle("on", on);
-        $("video-toggle").textContent = on ? "Hide video" : "Show video";
-        $("video-card").style.display = on ? "" : "none";
-        clearTimeout(videoTimer);
-        videoTimer = null;
-        videoGeneration++;
-        if (on) {
-            videoMisses = 0;
-            fetchFrame(videoGeneration);
-        } else if (videoObjectUrl) {
-            URL.revokeObjectURL(videoObjectUrl);
-            videoObjectUrl = null;
-            $("video-screen").innerHTML = `<div class="placeholder">Connecting…</div>`;
-        }
-    }
-
-    async function fetchFrame(generation) {
-        // A newer loop has been started (the video was turned off and on again.)
-        if (!videoOn || generation !== videoGeneration) return;
-        const interval = 1000 / Number($("video-fps").value);
-        const next = () => setTimeout(() => fetchFrame(generation), interval);
-        if (document.hidden) {
-            videoTimer = next();
-            return;
-        }
-        try {
-            const response = await fetch("/dashboard_frame", {cache: "no-store"});
-            if (response.status === 404) {
-                videoMisses++;
-                // The bot needs a moment to notice that someone is watching.
-                if (videoMisses > 4) {
-                    $("video-screen").innerHTML = `<div class="placeholder">No picture from the bot.<br><br>
-                        Is it running, with <code>live_view: enable: true</code> in its <code>http.yml</code>?
-                        The setting only takes effect after a restart of the bot.</div>`;
-                    $("video-status").textContent = "";
-                }
-            } else if (!response.ok) {
-                throw new Error(`HTTP ${response.status}`);
-            } else {
-                videoMisses = 0;
-                const age = Number(response.headers.get("X-Frame-Age") || 0);
-                const url = URL.createObjectURL(await response.blob());
-                let image = $("video-screen").querySelector("img");
-                if (!image) {
-                    $("video-screen").innerHTML = `<img alt="Current game screen">`;
-                    image = $("video-screen").querySelector("img");
-                }
-                image.src = url;
-                if (videoObjectUrl) URL.revokeObjectURL(videoObjectUrl);
-                videoObjectUrl = url;
-                $("video-status").textContent = age > 3
-                    ? `Frame is ${Math.round(age)} s old (the bot may be paused or busy).`
-                    : `Updated ${timeFormat.format(new Date())}`;
-            }
-        } catch (error) {
-            $("video-status").textContent = `Cannot load the picture (${error.message}).`;
-        }
-        if (videoOn && generation === videoGeneration) videoTimer = next();
-    }
-
-    $("video-toggle").addEventListener("click", () => setVideo(!videoOn));
-    $("video-fps").addEventListener("change", () => localStorage.setItem("dashboard.videoFps", $("video-fps").value));
-    if (localStorage.getItem("dashboard.videoFps")) $("video-fps").value = localStorage.getItem("dashboard.videoFps");
-    setVideo(videoOn);
 
     window.addEventListener("resize", () => latest && renderChart(latest));
     setInterval(refresh, POLL_INTERVAL_MS);
