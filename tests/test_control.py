@@ -184,7 +184,8 @@ class TestRunOptions(unittest.TestCase):
         self.assertIsNone(self.options.read()["last_run"])
         save_last_run(self.profiles / "testing", "Spin", 4.0)
         self.assertEqual(
-            {k: v for k, v in self.options.read()["last_run"].items() if k != "saved_at"}, {"mode": "Spin", "speed": "4"}
+            {k: v for k, v in self.options.read()["last_run"].items() if k != "saved_at"},
+            {"mode": "Spin", "speed": "4"},
         )
 
     def test_bad_values_are_refused(self):

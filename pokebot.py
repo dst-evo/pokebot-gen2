@@ -219,7 +219,9 @@ if __name__ == "__main__":
             speed_text = "unthrottled" if emulation_speed == 0 else f"{emulation_speed}x"
             console.print(f"Resuming [cyan]{bot_mode}[/] mode at [cyan]{speed_text}[/] (last used with this profile).")
         elif last_run is not None:
-            console.print(f"[yellow]Can't resume mode '{last_run.bot_mode}' (no longer available), using {bot_mode}.[/]")
+            console.print(
+                f"[yellow]Can't resume mode '{last_run.bot_mode}' (no longer available), using {bot_mode}.[/]"
+            )
     context.emulation_speed = emulation_speed
     context.debug = startup_settings.debug and not startup_settings.headless
     context.bot_mode = bot_mode
