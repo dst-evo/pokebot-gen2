@@ -383,6 +383,11 @@ def get_event_flag(flag_name: str) -> bool:
         return False
 
     flag_offset = get_event_flag_offset(flag_name)
+    if context.rom.is_gb:
+        # Game Boy event flags are a bit field in WRAM (`wEventFlags`), see `_load_gb_event_flags()`.
+        flag_byte = read_symbol("wEventFlags", offset=flag_offset[0], size=1)
+        return bool((flag_byte[0] >> (flag_offset[1])) & 1)
+
     flag_byte = get_save_block(1, offset=flag_offset[0], size=1)
 
     return bool((flag_byte[0] >> (flag_offset[1])) & 1)
@@ -408,7 +413,12 @@ def set_event_flag(flag_name: str, new_value: bool | None = None) -> bool:
         return False
 
     flag_offset = get_event_flag_offset(flag_name)
-    flag_byte = get_save_block(1, offset=flag_offset[0], size=1)[0]
+    if context.rom.is_gb:
+        flag_address = get_symbol("wEventFlags")[0] + flag_offset[0]
+        flag_byte = context.emulator.read_bytes(flag_address, 1)[0]
+    else:
+        flag_address = None
+        flag_byte = get_save_block(1, offset=flag_offset[0], size=1)[0]
 
     if new_value is None:
         new_byte = flag_byte ^ (1 << flag_offset[1])
@@ -416,6 +426,10 @@ def set_event_flag(flag_name: str, new_value: bool | None = None) -> bool:
         new_byte = flag_byte | (1 << flag_offset[1])
     else:
         new_byte = flag_byte & ((1 << flag_offset[1]) ^ 0xFF)
+
+    if flag_address is not None:
+        context.emulator.write_bytes(flag_address, int.to_bytes(new_byte))
+        return True
 
     write_to_save_block(int.to_bytes(new_byte), 1, offset=flag_offset[0])
     return True

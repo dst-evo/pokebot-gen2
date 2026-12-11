@@ -11,6 +11,7 @@ from aiohttp import web
 from apispec import APISpec
 from apispec.yaml_utils import load_operations_from_docstring
 
+from modules import gb_info
 from modules.daycare import get_daycare_data
 from modules.game import get_current_game_data
 
@@ -173,6 +174,9 @@ def http_server(host: str, port: int) -> web.AppRunner:
             - player
         """
 
+        if context.rom.is_gb:
+            return web.json_response(await _run_via_work_queue(gb_info.get_player_dict))
+
         cached_player = context.state_cache.player
         await _update_via_work_queue(cached_player, get_player)
 
@@ -216,6 +220,9 @@ def http_server(host: str, port: int) -> web.AppRunner:
           tags:
             - player
         """
+
+        if context.rom.is_gb:
+            return web.json_response(await _run_via_work_queue(gb_info.get_items_dict))
 
         cached_bag = context.state_cache.item_bag
         cached_storage = context.state_cache.item_storage
@@ -263,6 +270,9 @@ def http_server(host: str, port: int) -> web.AppRunner:
             - pokemon
         """
 
+        if context.rom.is_gb:
+            return web.json_response(await _run_via_work_queue(gb_info.get_pokedex_dict))
+
         cached_pokedex = context.state_cache.pokedex
         if cached_pokedex.age_in_seconds > 1:
             await _update_via_work_queue(cached_pokedex, get_pokedex)
@@ -292,6 +302,12 @@ def http_server(host: str, port: int) -> web.AppRunner:
             - pokemon
         """
 
+        if context.rom.is_gb:
+            size_only = request.query.get("format") == "size-only"
+            return web.json_response(
+                await _run_via_work_queue(lambda: gb_info.get_pokemon_storage_dict(size_only=size_only))
+            )
+
         cached_storage = context.state_cache.pokemon_storage
         await _update_via_work_queue(cached_storage, get_pokemon_storage)
 
@@ -318,6 +334,9 @@ def http_server(host: str, port: int) -> web.AppRunner:
           tags:
             - pokemon
         """
+
+        if context.rom.is_gb:
+            return web.json_response(await _run_via_work_queue(gb_info.get_daycare_dict))
 
         def get_daycare_dict():
             daycare_data = get_daycare_data()
@@ -364,6 +383,9 @@ def http_server(host: str, port: int) -> web.AppRunner:
             - map
         """
 
+        if context.rom.is_gb:
+            return web.json_response(await _run_via_work_queue(gb_info.get_map_dict))
+
         cached_avatar = context.state_cache.player_avatar
         await _update_via_work_queue(cached_avatar, get_player_avatar)
 
@@ -398,6 +420,9 @@ def http_server(host: str, port: int) -> web.AppRunner:
             - map
         """
 
+        if context.rom.is_gb:
+            return web.json_response(await _run_via_work_queue(gb_info.get_map_encounters_dict))
+
         effective_encounters = context.state_cache.effective_wild_encounters
         await _update_via_work_queue(effective_encounters, get_effective_encounter_rates_for_current_map)
 
@@ -416,7 +441,7 @@ def http_server(host: str, port: int) -> web.AppRunner:
                 type: integer
               required: true
               default: 1
-              description: Map Group ID
+              description: Map Group ID (always 0 in Gen 1, which has no map groups)
             - in: path
               name: map_number
               schema:
@@ -434,6 +459,11 @@ def http_server(host: str, port: int) -> web.AppRunner:
 
         map_group = int(request.match_info["map_group"])
         map_number = int(request.match_info["map_number"])
+        if context.rom.is_gb:
+            if not await _run_via_work_queue(lambda: gb_info.map_exists(map_group, map_number)):
+                return web.Response(text=f"No such map: {map_group}, {map_number}", status=404)
+            return web.json_response(await _run_via_work_queue(lambda: gb_info.get_map_dict(map_group, map_number)))
+
         maps_enum = MapRSE if context.rom.is_rse else MapFRLG
         try:
             maps_enum((map_group, map_number))
