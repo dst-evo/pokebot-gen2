@@ -55,7 +55,41 @@ What works in the Game Boy games:
 | `/party`, `/opponent`, `/stream_events` | ✅ Work |
 | `/stats`, `/encounter_log`, `/shiny_log`, `/encounter_rate`, `/dashboard_data`, `/dashboard_history`, `/dashboard_frame`, `/dashboard_about` | ✅ Work (from the stats database) |
 | `/emulator`, `/input`, `/fps`, `/bot_modes`, `/custom_state` | ✅ Work (emulator and bot control) |
-| `/player`, `/map`, `/pokedex` | ⚠️ Return `null` |
-| `/items`, `/pokemon_storage`, `/daycare`, `/event_flags`, `/map_encounters`, `/map/{group}/{number}` | ❌ Read Gen 3 memory or map data; not ported |
+| `/player`, `/pokedex`, `/items`, `/pokemon_storage`, `/daycare`, `/event_flags` | ✅ Work (game data, see below) |
+| `/map`, `/map/{group}/{number}`, `/map_encounters` | ✅ Work (map and encounter data, see below) |
+
+### Game data in the Game Boy games
+
+These endpoints return the same JSON as in Gen 3 wherever the Game Boy games have the same thing. What is different:
+
+- `/player`: `secret_id` is always `null` (there is no secret ID) and `gender` is always `male` outside Crystal.
+  Extra fields: `generation`, `rival_name`, `badges`, `play_time` and, in Gen 2, `moms_money`. Gen 1 has no
+  registered item (`registered_item` is `null`).
+- `/pokedex`: `seen` and `owned`, up to #151 in Gen 1 and #251 in Gen 2.
+- `/items`: item names come from the ROM (`POTION`, `POKé BALL`). Gen 2 fills `items`, `key_items`, `poke_balls`
+  and `tms_hms`; `berries` is always empty (berries are regular items there). Gen 1 has one pocket, so everything
+  is in `items`.
+- `/pokemon_storage`: 14 boxes in Gen 2 and 12 in Gen 1, with 20 Pokémon each. Boxes are lists, so slots have a
+  `slot_index` but no `row` or `column`, and `wallpaper_id` is `null`. Gen 1 boxes have no names (`BOX 1` to
+  `BOX 12`). `?format=size-only` works as in Gen 3.
+- `/daycare`: Day-Care Pokémon gain experience as they walk, but no step count is kept for them, so
+  `pokemon1_steps` and `pokemon2_steps` are `null`; `pokemon1_new_level` is the level their experience has reached
+  (their `level` is the level they were left at). In Gen 2, `pokemon1` is with the Day-Care Man and `pokemon2`
+  with the Day-Care Lady, `step_counter` counts down to the next egg check, and `has_egg`/`egg` show an egg waiting
+  to be picked up. `compatibility` follows the game's rules (egg groups, gender, Ditto, DVs, OT). Gen 1 keeps a
+  single Pokémon (`pokemon1`) and has no breeding.
+- `/event_flags`: the flag names from pret's disassemblies (for example `EVENT_GOT_TOTODILE_FROM_ELM`,
+  `EVENT_BEAT_FALKNER`, `EVENT_FOLLOWED_OAK_INTO_LAB`), with `?flag=NAME` as in Gen 3.
+- `/map` and `/map/{group}/{number}`: maps come straight from the ROM. `map` has `map_group`, `map_number`,
+  `name` (`ROUTE_29`), `pretty_name` (`Route 29`), `size`, `connections`, `warps` and `object_templates`, plus
+  `tileset` and `is_pokemon_center`; Gen 3-only properties such as weather or elevation are left out. Each tile
+  has `type` (`land`, `wall` or `water`), `has_encounters`, `collision`, `is_surfing_possible`, `ledge_directions`,
+  `wall_sides` and `is_pc`. Gen 1 has no map groups: use group `0` (for example `/map/0/12` for Route 1).
+- `/map_encounters`: `regular` has land, surfing and fishing (Old, Good and Super Rod) encounters for the current
+  map; `effective` merges them by species and takes a Repel into account. Encounter rates in `regular` are the
+  game's chance per step out of 256. In Gen 2 the land encounters are those for the current time of day, and the
+  extra `land_encounters_by_time_of_day` has morning, day and night; surfing levels include the up to 4 extra
+  levels the game adds. Rock Smash, Headbutt trees and swarms are not included (`rock_smash_encounters` is
+  always empty). Fishing is only listed on maps with water.
 
 The stream overlay (`/stream-overlay`) is built for Gen 3 and has not been ported.
