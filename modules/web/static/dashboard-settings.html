@@ -50,8 +50,10 @@
             <div class="actions">
                 <button class="action primary" id="run-save" type="button" disabled>Save</button>
                 <button class="action" id="run-save-restart" type="button" disabled>Save and restart the bot</button>
+                <button class="action" id="run-apply" type="button" disabled title="Changes the running bot's mode and speed, without saving them for the next start">Apply now, without restart</button>
                 <span class="muted" id="run-note"></span>
             </div>
+            <div class="muted" id="run-live" style="font-size: 12px; margin-top: 8px"></div>
             <div class="message" id="run-message"></div>
         </section>
 
@@ -250,6 +252,35 @@
         const changed = runOptionsChanged();
         $("run-save").disabled = !changed;
         $("run-save-restart").disabled = !changed || !status.systemd;
+        $("run-apply").disabled = !liveEmulator || ($("run-mode").value === liveEmulator.bot_mode
+            && Number($("run-speed").value) === liveEmulator.emulation_speed);
+    }
+
+    // The running bot's mode and speed, through its HTTP API (if that is on): they can be changed
+    // right away, without a restart.
+    let liveEmulator = null;
+
+    async function refreshLive() {
+        try {
+            liveEmulator = await botRequest("emulator");
+            const speed = liveEmulator.emulation_speed === 0 ? "max speed" : `${liveEmulator.emulation_speed}×`;
+            $("run-live").textContent = `Running now: ${liveEmulator.bot_mode} at ${speed}.`;
+        } catch (error) {
+            liveEmulator = null;
+            $("run-live").textContent = "The running bot can't be changed live: its HTTP server is off or it isn't running.";
+        }
+        if (status) updateRunButtons();
+    }
+
+    async function applyRunOptionsNow() {
+        clearMessage("run-message");
+        try {
+            await botRequest("emulator", {bot_mode: $("run-mode").value, emulation_speed: Number($("run-speed").value)});
+            showMessage("run-message", "ok", "Applied to the running bot. Save as well to keep them after a restart.");
+        } catch (error) {
+            showMessage("run-message", "error", error.message);
+        }
+        await refreshLive();
     }
 
     async function saveRunOptions(restart) {
@@ -436,6 +467,7 @@
     $("refresh-services").addEventListener("click", refreshStatus);
     ["run-profile", "run-mode", "run-speed"].forEach(id => $(id).addEventListener("change", updateRunButtons));
     $("run-save").addEventListener("click", () => saveRunOptions(false));
+    $("run-apply").addEventListener("click", applyRunOptionsNow);
     confirmButton($("run-save-restart"), "Restart the bot now?", () => saveRunOptions(true));
     document.querySelectorAll("#scope-tabs button").forEach(button =>
         button.addEventListener("click", () => currentName && openFile(currentName, button.dataset.scope)));
@@ -459,7 +491,13 @@
             openFile(first.name, first.in_use && first.in_use.startsWith("profile/") ? "profile" : "shared");
         }
     });
-    setInterval(() => { if (status && document.visibilityState === "visible") refreshStatus(); }, 15000);
+    refreshLive();
+    setInterval(() => {
+        if (status && document.visibilityState === "visible") {
+            refreshStatus();
+            refreshLive();
+        }
+    }, 15000);
 </script>
 </body>
 </html>

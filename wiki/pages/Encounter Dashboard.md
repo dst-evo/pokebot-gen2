@@ -2,11 +2,12 @@
 
 # 📊 Encounter Dashboard
 
-A web page that shows what the bot has encountered, with an optional live video of the game
-screen. All its pages (and the bot's own web UI at `/`) use the same dark palette; there is no light theme.
+A web page that shows what the bot has encountered, and lets you watch and play the game. All its pages (and the bot's own web UI at `/`) use the same dark palette; there is no light theme.
 The menu button (☰, top left) opens the pages:
 
 - **Data**: the [Live](#live-page-dashboard) and [History](#history-page-dashboardhistory) pages
+- **Bot**: [Play](#play-page-dashboardplay) (live video, buttons and keyboard),
+  [Settings](#settings-page-dashboardsettings) and About
 - **Settings**: edit the bot's config files, its run options, and restart it (see [Settings](#settings-page-dashboardsettings))
 - **About**: version, profile and credits
 
@@ -22,7 +23,6 @@ Updated as encounters happen:
   to shiny, and near misses (only one DV off shiny). The all-time records are on the History page.
 - the last 25 encounters with their DVs (DVs that match a shiny combination are highlighted)
 - the shiny log
-- optionally, a live view of the game screen (see [Live video](#live-video) below)
 
 ## History page (`/dashboard/history`)
 
@@ -48,7 +48,8 @@ The detailed hourly data covers the last 120 days; older encounters still count 
 
 - **Services**: the state of the bot, the dashboard and the control helper, with buttons to
   restart them (and to stop and start the bot), and their last 200 log lines.
-- **Run options**: the profile, bot mode and emulation speed the bot starts with.
+- **Run options**: the profile, bot mode and emulation speed the bot starts with. With the bot's HTTP
+  server on, **Apply now, without restart** also changes the running bot's mode and speed.
 - **Config files**: the bot's YAML files (`battle.yml`, `discord.yml`, `http.yml`, ...), shared in
   `profiles/` or the profile's own copy in `profiles/<profile>/` (which replaces the shared one).
   Before saving, the file is checked against the same rules the bot uses, so a typo can't stop the
@@ -84,25 +85,57 @@ picker appears next to the page title as soon as the database holds more than on
 The choice is kept in the URL (`/dashboard?game=Yellow`) and remembered per browser. The
 per-species totals stay combined for all games, because the database keeps them that way.
 
-## Live video
+## Play page (`/dashboard/play`)
 
-The live page has a **Show video** button. It is off by default, and the choice is remembered
-per browser. To make it work, turn it on in the bot's `http.yml` and restart the bot:
+Watch the game and play it yourself:
+
+- **Video** of the game screen, as large as fits in whole-pixel steps, so it stays sharp.
+- **On-screen buttons** (D-pad, A, B, Start, Select), which also work with touch on a phone, several at once.
+- **Keyboard**: the `gba:` keys from [`keys.yml`](Configuration%20-%20Key%20Mappings.md), the same as in the
+  bot's own window (by default arrow keys, X = A, Z = B, Enter = Start, Backspace = Select). The page lists them.
+- **Take control** switches the bot to Manual at 1× speed (the bot only takes button presses in Manual mode).
+  **Hand back to the bot** returns to the mode and speed it had before. The bot mode and speed can also be changed
+  directly; that lasts until the bot restarts (the Settings page sets what it starts with).
+
+The buttons, and the mode and speed, need the bot's [HTTP server](Configuration%20-%20HTTP%20Server.md)
+(`http_server.enable: true`, on `127.0.0.1`). The standalone dashboard finds it through the profile's `http.yml`
+(or `--bot-api`), and passes only a few of its calls on: reading the bot's state, `/emulator` (mode and speed) and
+`/input` (buttons). The rest of the bot's API can't be reached through the dashboard.
+
+### Video
+
+Turn it on in the bot's `http.yml` and restart the bot:
 
 ```yaml
 live_view:
   enable: true
-  fps: 2
+  fps: 15
 ```
 
 This works with both ways of opening the dashboard, and with the bot's HTTP server turned off,
-`--headless` and `--no-video`. The bot only takes a screenshot while a dashboard page has the
-video turned on (checked once per frame interval, through a small file in the system's temporary
-directory), and never more often than `fps` per second, so it costs nothing while nobody
-watches. A frame is a small PNG (about 2-3 KB). The page asks for one every second by default;
-the drop-down next to the video changes that, but the bot's `fps` is the upper limit.
+`--headless` and `--no-video`. The bot only takes a screenshot while the Play page is open
+(checked once per frame interval, through a small file in the system's temporary directory), and
+never more often than `fps` per second (up to 30), so it costs nothing while nobody watches.
 
-On a Raspberry Pi, 1-2 frames per second are plenty. The bot and a standalone dashboard must
+It is built to send as little as possible:
+
+- The bot only encodes and writes a frame when the screen has changed.
+- The page gets the frames over **one** long-lived connection, and a frame is only sent when it
+  differs from the last one. A frame is a small PNG (about 2-3 KB), so even 15 frames per second of
+  constant movement is about 40 KB/s, and a still screen sends nearly nothing.
+- The frames are drawn at the Game Boy's own 160 × 144 pixels and scaled up by the browser.
+- The video stops while the tab is in the background.
+- If something between the browser and the dashboard holds the stream back, the page notices and
+  asks for single frames instead.
+
+The drop-down on the page sets how often to look for a new frame; the bot's `fps` is the upper limit.
+
+**Why not WebRTC?** The bot's HTTP server can stream with [WebRTC](Configuration%20-%20HTTP%20Server.md#webrtc),
+but that needs the extra `aiortc` package, encodes video all the time, and sends it over its own UDP
+connection, which doesn't pass through the dashboard. For a 160 × 144 screen, the PNG stream above is
+smaller and simpler.
+
+For watching only, 1-2 frames per second are plenty; for playing, 10-15. The bot and a standalone dashboard must
 run as the same user (or at least share the temporary directory, so no `PrivateTmp=` in the
 systemd services) for the frames to reach the dashboard.
 
@@ -142,6 +175,8 @@ Options:
 - `--no-browser`: do not open a browser
 - `--control unix:/path/to/socket` (or `http://127.0.0.1:<port>`): where the
   [control helper](#settings-page-dashboardsettings) listens; without it, the Settings page can't change anything
+- `--bot-api http://127.0.0.1:8888`: where the bot's HTTP server listens, for the [Play page](#play-page-dashboardplay)
+  and live mode and speed changes. By default taken from the profile's `http.yml`, if `http_server` is enabled
 
 ## Opening it from other devices (phone, Raspberry Pi, ...)
 

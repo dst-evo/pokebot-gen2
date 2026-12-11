@@ -271,7 +271,7 @@ class LiveView(BaseConfig):
     """Schema for the live_view section in the HTTP config (the dashboard's optional video feed)."""
 
     enable: bool = False
-    fps: Annotated[float, Field(gt=0, le=10)] = 2
+    fps: Annotated[float, Field(gt=0, le=30)] = 2
 
 
 class WebRTC(BaseConfig):

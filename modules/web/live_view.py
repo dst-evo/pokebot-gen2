@@ -12,8 +12,15 @@ systems, so this does not wear out an SD card):
   actually has the video turned on) does it take a screenshot and write it to `frame.png`.
 
 So with nobody watching, the cost on the bot's side is one `stat()` call per frame interval,
-and with the setting off (the default) there is no cost at all.
+and with the setting off (the default) there is no cost at all. While someone watches, the bot
+only encodes and writes a frame when the screen has changed (it only refreshes the file's time
+now and then, so the dashboard knows it is still running).
+
+The dashboard's Play page gets the frames as one long-lived stream (`live_view_stream`), which
+only sends a frame when it differs from the last one sent.
 """
+
+import asyncio
 
 import os
 import re
@@ -27,6 +34,10 @@ VIEWER_TIMEOUT_SECONDS = 10
 FRAME_MAX_AGE_SECONDS = 15
 # The dashboard only touches the viewer file this often, however many browsers are watching.
 TOUCH_INTERVAL_SECONDS = 1
+# While the screen does not change, the bot refreshes the frame file's time this often.
+UNCHANGED_REFRESH_SECONDS = 5
+# The most frames per second the Play page's stream sends.
+MAX_STREAM_FPS = 30
 
 
 def live_view_directory(profile_name: str) -> Path:
@@ -76,6 +87,8 @@ class LiveViewWriter:
         self._temporary_path = self._directory / f"frame.{os.getpid()}.tmp"
         self._interval = 1 / fps
         self._next_check = 0.0
+        self._last_pixels: bytes | None = None
+        self._last_write = 0.0
 
     def is_watched(self, now: float) -> bool:
         try:
@@ -93,8 +106,18 @@ class LiveViewWriter:
             return
         try:
             # `get_screenshot()` also works with video output turned off (e.g. `--no-video`.)
-            emulator.get_screenshot().save(self._temporary_path, format="PNG")
+            screenshot = emulator.get_screenshot()
+            pixels = screenshot.tobytes()
+            if pixels == self._last_pixels and self._frame_path.exists():
+                # Nothing changed: skip encoding, only show now and then that the bot is still there.
+                if now - self._last_write >= UNCHANGED_REFRESH_SECONDS:
+                    os.utime(self._frame_path)
+                    self._last_write = now
+                return
+            screenshot.save(self._temporary_path, format="PNG")
             os.replace(self._temporary_path, self._frame_path)
+            self._last_pixels = pixels
+            self._last_write = now
         except OSError:
             pass
 
@@ -112,3 +135,50 @@ def live_view_response(frame: tuple[bytes, float] | None):
         content_type="image/png",
         headers={"Cache-Control": "no-store", "X-Frame-Age": f"{age:.2f}"},
     )
+
+
+async def live_view_stream(request, reader: LiveViewReader, fps: float):
+    """
+    Streams frames to the browser as `multipart/x-mixed-replace` over one connection, and only
+    when the picture has changed. Each part has a `Content-Length`, so the page can read the
+    stream with `fetch()` and draw the frames on a canvas. Ends when the browser goes away.
+    """
+    from aiohttp import web
+
+    fps = max(1.0, min(float(fps), MAX_STREAM_FPS))
+    response = web.StreamResponse(
+        headers={
+            "Content-Type": "multipart/x-mixed-replace; boundary=frame",
+            "Cache-Control": "no-store",
+            # Asks a reverse proxy (such as nginx) in front of the dashboard not to buffer the stream.
+            "X-Accel-Buffering": "no",
+        }
+    )
+    await response.prepare(request)
+    last_sent = None
+    last_keepalive = time.monotonic()
+    try:
+        while True:
+            frame = await asyncio.to_thread(reader.get_frame)
+            now = time.monotonic()
+            if frame is not None and frame[0] != last_sent:
+                png_data, age = frame
+                header = (
+                    "--frame\r\nContent-Type: image/png\r\n"
+                    f"Content-Length: {len(png_data)}\r\nX-Frame-Age: {age:.2f}\r\n\r\n"
+                )
+                await response.write(header.encode() + png_data + b"\r\n")
+                last_sent = png_data
+                last_keepalive = now
+            elif now - last_keepalive >= 5:
+                # An empty part now and then: lets the page tell a still picture from a lost connection,
+                # and makes the server notice a browser that went away.
+                status = "waiting" if frame is None else "unchanged"
+                await response.write(
+                    f"--frame\r\nContent-Type: text/plain\r\nContent-Length: {len(status)}\r\n\r\n{status}\r\n".encode()
+                )
+                last_keepalive = now
+            await asyncio.sleep(1 / fps)
+    except ConnectionResetError:
+        pass
+    return response

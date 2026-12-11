@@ -1148,6 +1148,41 @@ def http_server(host: str, port: int) -> web.AppRunner:
     async def http_dashboard_about(request: web.Request):
         raise web.HTTPFound(location=f"/static/dashboard-about.html{_query(request)}")
 
+    @route.get("/dashboard/play")
+    async def http_dashboard_play(request: web.Request):
+        raise web.HTTPFound(location=f"/static/dashboard-play.html{_query(request)}")
+
+    play_live_view_reader = None
+
+    @route.get("/play/stream")
+    async def http_play_stream(request: web.Request):
+        from modules.web.live_view import LiveViewReader, live_view_stream
+
+        nonlocal play_live_view_reader
+        if play_live_view_reader is None:
+            play_live_view_reader = LiveViewReader(context.profile.path.name)
+        try:
+            fps = float(request.query.get("fps", "15"))
+        except ValueError:
+            fps = 15
+        return await live_view_stream(request, play_live_view_reader, fps)
+
+    @route.get("/play/settings")
+    async def http_play_settings(request: web.Request):
+        return web.json_response(
+            {
+                "keys": context.config.keys.gba.model_dump(),
+                "live_view": {"enable": context.config.http.live_view.enable, "fps": context.config.http.live_view.fps},
+                "bot_api": True,
+            }
+        )
+
+    @route.route("*", "/bot/{tail:.*}")
+    async def http_dashboard_bot(request: web.Request):
+        # The dashboard pages reach the bot's API under /bot/ (dashboard.py passes those on). Here,
+        # in the bot itself, the same calls are simply the bot's own routes.
+        raise web.HTTPTemporaryRedirect(location=f"/{request.match_info['tail']}{_query(request)}")
+
     @route.get("/control/{tail:.*}")
     async def http_dashboard_control(request: web.Request):
         # Editing settings goes through dashboard.py and its control helper (control.py), not the bot.
