@@ -13,9 +13,11 @@ WorkingDirectory=/home/pi/pokebot-gen2
 # The profile comes from the dashboard's Settings page (profiles/_service.env), like the bot's.
 Environment=POKEBOT_PROFILE=testing
 EnvironmentFile=-/home/pi/pokebot-gen2/profiles/_service.env
+# Play page: only users with the portal role pokebot_play (or admin) may watch and press buttons.
+# Their roles come from the portal in the X-Portal-Roles header (see raspi-portal's README).
 # The dashboard never changes anything itself. The Settings page's changes are passed on to the
 # control helper (pokebot-control.service) through its Unix socket, which only this user can open.
-ExecStart=/home/pi/pokebot-gen2/.venv/bin/python dashboard.py ${POKEBOT_PROFILE} --host 127.0.0.1 --port 251 --no-browser --control unix:/run/pokebot-control/control.sock
+ExecStart=/home/pi/pokebot-gen2/.venv/bin/python dashboard.py ${POKEBOT_PROFILE} --host 127.0.0.1 --port 251 --no-browser --play-roles pokebot_play,admin --control unix:/run/pokebot-control/control.sock
 Environment=PYTHONDONTWRITEBYTECODE=1
 # 251 is below 1024, so the (non-root) user needs this capability to listen on it.
 AmbientCapabilities=CAP_NET_BIND_SERVICE
