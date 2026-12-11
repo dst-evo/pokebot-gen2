@@ -36,17 +36,20 @@ which the bot doesn't install. Off by default.
 
 With the server on, these pages are available:
 
-- Encounter dashboard: [http://127.0.0.1:8888/dashboard](http://127.0.0.1:8888/dashboard) and
-  [http://127.0.0.1:8888/dashboard/history](http://127.0.0.1:8888/dashboard/history)
+- Encounter dashboard: [http://127.0.0.1:8888/dashboard](http://127.0.0.1:8888/dashboard),
+  [http://127.0.0.1:8888/dashboard/history](http://127.0.0.1:8888/dashboard/history), `/dashboard/settings`
+  (read-only here: only the [standalone dashboard](Encounter%20Dashboard.md#settings-page-dashboardsettings) with
+  the control helper can change settings) and `/dashboard/about`
 - API documentation (Swagger UI): [http://127.0.0.1:8888/docs/](http://127.0.0.1:8888/docs/)
-- Test page: [http://127.0.0.1:8888/](http://127.0.0.1:8888/)
+- Test page: [http://127.0.0.1:8888/](http://127.0.0.1:8888/), in the dashboard's dark palette, with a link to
+  the dashboard
 
 What works in the Game Boy games:
 
 | Endpoints | State |
 |-----------|-------|
 | `/party`, `/opponent`, `/stream_events` | ✅ Work |
-| `/stats`, `/encounter_log`, `/shiny_log`, `/encounter_rate`, `/dashboard_data`, `/dashboard_history`, `/dashboard_frame` | ✅ Work (from the stats database) |
+| `/stats`, `/encounter_log`, `/shiny_log`, `/encounter_rate`, `/dashboard_data`, `/dashboard_history`, `/dashboard_frame`, `/dashboard_about` | ✅ Work (from the stats database) |
 | `/emulator`, `/input`, `/fps`, `/bot_modes`, `/custom_state` | ✅ Work (emulator and bot control) |
 | `/player`, `/map`, `/pokedex` | ⚠️ Return `null` |
 | `/items`, `/pokemon_storage`, `/daycare`, `/event_flags`, `/map_encounters`, `/map/{group}/{number}` | ❌ Read Gen 3 memory or map data; not ported |

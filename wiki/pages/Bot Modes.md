@@ -5,8 +5,8 @@
 Pick a mode from the mode menu below the game screen, or start with `--bot-mode "<name>"`. The modes can only be
 picked once a save is loaded.
 
-| Mode            | Crystal | Yellow, Red, Blue |
-|-----------------|:-------:|:-----------------:|
+| Mode            | Crystal, Gold, Silver | Yellow, Red, Blue |
+|-----------------|:---------------------:|:-----------------:|
 | Manual          | ✅ | ✅ |
 | Spin            | ✅ | ✅ |
 | Training        | ✅ | ✅ |
@@ -86,10 +86,11 @@ party (or the PC box, if the party is full). It checks the Pokémon and resets a
 | Game       | Gifts                                    | Stationary Pokémon                                     |
 |------------|------------------------------------------|--------------------------------------------------------|
 | Crystal    | Starters, Odd Egg, Eevee, ...            | Sudowoodo, Lapras, Snorlax, Suicune, Ho-Oh, Lugia, ... |
+| Gold / Silver | Starters, Togepi Egg, Eevee, ...      | Sudowoodo, Lapras, Snorlax, Ho-Oh, Lugia, ...          |
 | Yellow     | Pikachu, Bulbasaur, Charmander, Squirtle | Articuno, Zapdos, Moltres, Mewtwo, Snorlax, ...        |
 | Red / Blue | Starters                                 | Articuno, Zapdos, Moltres, Mewtwo, Snorlax, ...        |
 
-**Varied resets.** Crystal's random number generator has only two bytes of state and is mixed with a hardware
+**Varied resets.** The Gen 2 random number generator has only two bytes of state and is mixed with a hardware
 counter, so plain resets with the same timing give the same few hundred DV spreads over and over. After each reset
 the bot waits a random 1 to 6 seconds on the title screen, then a random 0 to 255 frames in the overworld, and then
 waits until the RNG is in a state that no earlier reset has used. The used states are kept in the profile's
@@ -106,20 +107,20 @@ starter takes about 50 seconds), so the bot waits longer there before it gives u
 
 **Setup:** stand facing water, with at least one Pokémon in the party and a rod in the bag.
 
-- **Crystal:** the bot uses the rod registered to Select. If none is registered, it registers the best rod you own.
+- **Gen 2:** the bot uses the rod registered to Select. If none is registered, it registers the best rod you own.
 - **Gen 1:** items can't be registered, so the bot moves the best rod to the top of the bag and casts it through
   the START menu each time.
 
 Wild Pokémon are handled like in Spin.
 
-## 🌳 Headbutt (Crystal)
+## 🌳 Headbutt (Gen 2)
 
 **Setup:** stand facing a tree that can be headbutted. A Pokémon in the party must know Headbutt.
 
 The bot headbutts the tree over and over. Whether a tree drops Pokémon at all (10%, 50% or 80% of the time) depends
 on the tree and your Trainer ID, so try another tree if nothing falls out. The bot stops after 100 headbutts in a row without a Pokémon.
 
-## 🪨 Rock Smash (Crystal)
+## 🪨 Rock Smash (Gen 2)
 
 **Setup:** save the game facing a breakable rock on a map with Rock Smash encounters: Cianwood City, Route 40, the
 Violet City entrance of Dark Cave, or Slowpoke Well B1F.
@@ -129,6 +130,6 @@ with the same RNG handling as Soft Resets. It stops if no Pokémon appears after
 
 ## 🕐 Time of day
 
-Some Crystal Pokémon only appear in the morning, during the day or at night. Set `gen2_time_of_day` in
+Some Gen 2 Pokémon only appear in the morning, during the day or at night. Set `gen2_time_of_day` in
 [`clock.yml`](Configuration%20-%20Clock.md) to fix the game's clock to one time of day, so you can hunt them at any
 hour.

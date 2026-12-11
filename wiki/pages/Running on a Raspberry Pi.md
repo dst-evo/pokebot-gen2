@@ -3,7 +3,8 @@
 # 🍓 Running on a Raspberry Pi
 
 The bot can run 24/7 on a Raspberry Pi as a headless service, with the
-[encounter dashboard](Encounter%20Dashboard.md) as a second service that you open from any device on your network.
+[encounter dashboard](Encounter%20Dashboard.md), whose Settings page can change the bot's configs, its profile, mode
+and speed, and restart it.
 
 Tested on a Raspberry Pi 3 (about 1 GB RAM) with 64-bit Raspberry Pi OS / Debian 13 and Python 3.13.
 
@@ -41,48 +42,34 @@ use `sudo` for the last step.
    ./pi/update.sh
    ```
 
-   It pulls the newest version, installs Tk (and polkit) if they're missing, creates `.venv` with the bot's
-   packages, installs the three systemd services and the polkit rule (with your user and folder filled in) and
+   It pulls the newest version, installs Tk if it's missing, creates `.venv` with the bot's
+   packages, installs the systemd services (with your user and folder filled in) and
    restarts them.
 
-Run `./pi/update.sh` again after every update, and after you edit a service file.
+Run `./pi/update.sh` again after you edit a service file.
 
-## The three services
+## Updating
 
-| Service                     | What it runs |
-|-----------------------------|--------------|
-| `pokebot.service`           | The bot, headless, without audio or video. It restarts if it crashes. |
-| `pokebot-dashboard.service` | The standalone dashboard on **127.0.0.1:251**, opened through the login portal at `https://pk2db.dst-evo.ch` (sandboxed, read-only) |
-| `pokebot-control.service`   | The control helper behind the dashboard's Settings page (no network, only a Unix socket) |
+```
+cd pokebot-gen2
+git pull
+./pi/update.sh
+```
 
-### How the Settings page stays safe
+`update.sh` pulls too, but it runs the version of itself that was there when it started. Pulling first makes sure
+the newest script installs the newest service files. It then restarts the services.
 
-The dashboard is the part that can be reached from the internet (through the login portal), so it
-stays sandboxed and read-only: it can't write a file or run a command. Changes go to the control
-helper instead, which:
+## The bot service
 
-- is not on the network at all (`PrivateNetwork=`); it listens on `/run/pokebot-control/control.sock`,
-  which only your user can open,
-- can write only in `profiles/` (the code is read-only for it too, and the rest of `/home` is hidden),
-- only writes YAML config files that pass the bot's own checks, keeps a backup of each old version, and
-  refuses a file that changed since you opened it,
-- never runs anything from a request: no Python files, no free-form commands, and service names and
-  actions come from a fixed list,
-- may start, stop and restart `pokebot`, and restart `pokebot-dashboard` and itself, without `sudo`.
-  The polkit rule `pi/update.sh` installs (`/etc/polkit-1/rules.d/50-pokebot-control.rules`) allows
-  exactly that for your user, and nothing else.
+`pokebot.service` runs the bot, headless, without audio or video. It restarts if it crashes.
 
-The dashboard also refuses changes that don't come from its own page (another website can't make a
-logged-in browser change settings). The login portal stays the door: anyone who can log in there can
-change settings and restart the bot.
-
-The log buttons need your user in the `adm` or `systemd-journal` group (the first user on Raspberry Pi
+The Settings page's log buttons need your user in the `adm` or `systemd-journal` group (the first user on Raspberry Pi
 OS is).
 
 Useful commands:
 
 ```
-systemctl status pokebot pokebot-dashboard pokebot-control
+systemctl status pokebot
 journalctl -u pokebot -f        # the bot's console output
 sudo systemctl stop pokebot     # stop hunting
 ```
