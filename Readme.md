@@ -26,7 +26,7 @@ Python and runs the games in `libmgba`, the mGBA emulator library. It's built on
 ## ✨ Highlights
 
 - 🎮 **Crystal, Gold, Silver, Yellow, Red and Blue.** Use the Gen 1 games for the Kanto starters and legendaries that Crystal doesn't have.
-- 🔎 **Six bot modes:** Spin, Soft Resets, Fishing, Headbutt, Rock Smash and Manual.
+- 🔎 **Seven bot modes:** Spin, Training, Soft Resets, Fishing, Headbutt, Rock Smash and Manual.
 - 🎲 **Varied soft resets.** Each reset gets a fresh RNG state, so DVs don't repeat.
 - 🕐 **Time-of-day lock.** Hunt morning-only or night-only Pokémon at any hour.
 - 📊 **Live dashboard.** A dark-themed web page with live stats, history charts and optional live video.
@@ -60,6 +60,7 @@ Python and runs the games in `libmgba`, the mGBA emulator library. It's built on
 | Mode            | Gen 2   | Gen 1 | How to set it up | What the bot does |
 |-----------------|:-------:|:-----:|------------------|-------------------|
 | **Spin**        | ✅ | ✅ | Stand in grass or a cave. | Walks back and forth between two encounter tiles and runs from non-shinies. |
+| **Training**    | ✅ | ✅ | Stand in grass near a Pokémon Center, with the Pokémon to train first in the party. | Walks back and forth and fights wild Pokémon with the lead. When it's low on HP (`hp_threshold`), fainted or out of PP, walks to the closest Pokémon Center, heals and walks back. Shinies still stop the bot. |
 | **Soft Resets** | ✅ | ✅ | Save facing a gift Pokémon, the person giving it, or a stationary Pokémon. | Loads the save, presses A until a battle starts or a Pokémon joins the party, checks it, then resets. |
 | **Fishing**     | ✅ | ✅ | Stand facing water. | Casts the best rod you own over and over. |
 | **Headbutt**    | ✅ | ❌ | Stand facing a tree. | Headbutts the tree over and over. |
@@ -90,8 +91,14 @@ Python and runs the games in `libmgba`, the mGBA emulator library. It's built on
   register items, so the bot moves the best rod to the top of the bag.
 - **Gen 1 Soft Resets:** Gen 1 turns the player to face down when loading, so the bot turns back to the saved
   direction.
-- **Space check:** every mode checks that the party or the current PC box has room, and stops with a message if not.
-- **Trainers:** the bot doesn't fight trainer battles. Walk to the hunting spot yourself.
+- **Space check:** every mode checks that the party or the current PC box has room. If both are full, Spin and
+  Training walk to the closest Pokémon Center PC, switch to the first box with space (the game saves, as it does
+  on any box change) and walk back. The other modes stop with a message.
+- **Training settings** live in `battle.yml`: `hp_threshold`, `faint_action`, `lead_cannot_battle_action`,
+  `new_move` (`stop`, `cancel` or `learn_best`; the default `stop` pauses at every fifth move), `stop_evolution`
+  and `banned_moves`. Only the lead is trained.
+- **Trainers:** the bot doesn't fight trainer battles. Walk to the hunting spot yourself, and for Training pick a
+  spot where no trainer sees the path to the Pokémon Center.
 
 ## 🌟 How shinies work in Gen 1 and Gen 2
 
@@ -266,6 +273,7 @@ Profile settings live in `profiles/*.yml`. These are the ones added or changed f
 | `logging.yml` | `shared_stats_database`             | a profile name, or `""`           | Write into another profile's `stats.db`, for example a Yellow profile writing into the Crystal one. Each game keeps its own phase. |
 | `http.yml`    | `http_server.enable`                | `true` / `false`                  | The bot's HTTP server and `/dashboard` (port 8888) |
 | `http.yml`    | `live_view.enable`, `live_view.fps` | `false`, `2`                      | Live video on the dashboard |
+| `battle.yml`  | `hp_threshold`, `new_move`, `faint_action`, ... | `20`, `stop`, `flee`, ...         | Training mode: when to heal, what to do with new moves, fainting and evolution |
 | `discord.yml` | (webhooks)                          |                                   | Shiny notifications show a DV table instead of nature and IVs |
 | `_service.env` | `POKEBOT_PROFILE`, `POKEBOT_MODE`, `POKEBOT_SPEED` | profile, mode, speed  | Raspberry Pi only. Written by the dashboard's Settings page; the services start the bot with these. |
 
@@ -286,6 +294,7 @@ the [wiki](wiki/Readme.md).
 | `test_stats_database.py`, `test_stats_shared.py` | Stats database with Gen 2 encounters, and shared databases |
 | `test_dashboard.py`, `test_http_dashboard.py`    | Dashboard data, history and both web servers |
 | `test_control.py`                                | Control helper: config validation and backups, run options, service allowlist, and the dashboard-to-helper path |
+| `test_gb_pathfinding.py`                         | Path finding across maps (walls, connections, doors, ledges, grass avoidance) for Training and box switching |
 | `test_smoke.py`                                  | Every module imports, and `--help` runs for both entry points |
 
 - **Sprites:** [`utility/generate_crystal_sprites.py`](utility/generate_crystal_sprites.py) regenerates all Pokémon
