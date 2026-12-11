@@ -115,6 +115,12 @@
         </div>
     </section>
 
+    <section class="card" style="margin-bottom: 12px">
+        <h2>All-time records</h2>
+        <div class="records" id="records" style="grid-template-columns: repeat(auto-fit, minmax(220px, 1fr))"></div>
+        <div class="note" id="records-note"></div>
+    </section>
+
     <section class="card">
         <h2>Shiny phases</h2>
         <div class="table-wrap">
@@ -361,6 +367,18 @@
         }).join("");
     }
 
+    function renderRecords(data) {
+        const records = data.records;
+        if (!records || !records.logged_encounters) {
+            $("records").innerHTML = `<div class="empty">No logged encounters yet.</div>`;
+            $("records-note").textContent = "";
+            return;
+        }
+        $("records").innerHTML = recordsHtml(records);
+        $("records-note").textContent =
+            `From all ${numberFormat.format(records.logged_encounters)} logged encounters. DVs shown as HP/Atk/Def/Spe/Spc.`;
+    }
+
     function renderStatus() {
         const dot = $("status-dot");
         const text = $("status-text");
@@ -386,6 +404,7 @@
         renderPhaseChart(data);
         renderHeatmap(data);
         renderDvStats(data);
+        renderRecords(data);
         renderPhaseTable(data);
         renderStatus();
     }
