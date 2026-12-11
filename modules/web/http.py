@@ -404,6 +404,28 @@ def http_server(host: str, port: int) -> web.AppRunner:
 
         return web.json_response(await _run_via_work_queue(get_map_dict))
 
+    @route.get("/guide")
+    async def http_get_guide(request: web.Request):
+        """
+        ---
+        get:
+          description: >
+            Where the player is in the dashboard's walkthrough guide (`/dashboard/guide`, Mewlax's
+            Professor Oak Challenge for Pokémon Crystal): badges, owned Pokémon, the event flags the
+            guide looks at, the current map, and from those the current part and step. The guide's
+            text is `/static/guides/crystal-oak-challenge.json`. Gen 2 games only; otherwise
+            `available` is false.
+          responses:
+            200:
+              content:
+                application/json: {}
+          tags:
+            - map
+        """
+        from modules.guide import guide_response
+
+        return web.json_response(await _run_via_work_queue(lambda: guide_response(context.rom)))
+
     @route.get("/map_encounters")
     async def http_get_map_encounters(request: web.Request):
         """
@@ -1248,6 +1270,10 @@ def http_server(host: str, port: int) -> web.AppRunner:
     @route.get("/dashboard/about")
     async def http_dashboard_about(request: web.Request):
         raise web.HTTPFound(location=f"/static/dashboard-about.html{_query(request)}")
+
+    @route.get("/dashboard/guide")
+    async def http_dashboard_guide(request: web.Request):
+        raise web.HTTPFound(location=f"/static/dashboard-guide.html{_query(request)}")
 
     @route.get("/dashboard/play")
     async def http_dashboard_play(request: web.Request):

@@ -141,7 +141,7 @@ class Forwarder:
 # the emulator's state, and the two calls the Play and Settings pages need to change something:
 # `emulator` (bot mode, speed) and `input` (which buttons are held; the bot only takes them in
 # Manual mode). Everything else in the bot's API (memory, RTC, WebRTC, ...) stays unreachable.
-BOT_API_GET = {"emulator", "input", "bot_modes", "fps", "party", "opponent", "game_state", "encounter_rate"}
+BOT_API_GET = {"emulator", "input", "bot_modes", "fps", "party", "opponent", "game_state", "encounter_rate", "guide"}
 BOT_API_POST = {"emulator", "input"}
 
 
@@ -293,6 +293,10 @@ def main() -> None:
     @routes.get("/dashboard/settings")
     async def settings_page(request: web.Request):
         raise web.HTTPFound(location=f"/static/dashboard-settings.html{_query(request)}")
+
+    @routes.get("/dashboard/guide")
+    async def guide_page(request: web.Request):
+        raise web.HTTPFound(location=f"/static/dashboard-guide.html{_query(request)}")
 
     @routes.get("/dashboard/play")
     async def play_page(request: web.Request):
