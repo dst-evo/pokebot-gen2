@@ -21,16 +21,18 @@ def get_gen2_bot_modes() -> list[Type["BotMode"]]:
     from .rock_smash import Gen2RockSmashMode
     from .soft_resets import Gen2SoftResetsMode
     from .spin import Gen2SpinMode
+    from .training import Gen2TrainingMode
 
-    return [Gen2SpinMode, Gen2SoftResetsMode, Gen2FishingMode, Gen2HeadbuttMode, Gen2RockSmashMode]
+    return [Gen2SpinMode, Gen2TrainingMode, Gen2SoftResetsMode, Gen2FishingMode, Gen2HeadbuttMode, Gen2RockSmashMode]
 
 
 def get_gen1_bot_modes() -> list[Type["BotMode"]]:
     from .fishing_gen1 import Gen1FishingMode
     from .soft_resets import Gen2SoftResetsMode
     from .spin import Gen2SpinMode
+    from .training import Gen2TrainingMode
 
-    return [Gen2SpinMode, Gen2SoftResetsMode, Gen1FishingMode]
+    return [Gen2SpinMode, Gen2TrainingMode, Gen2SoftResetsMode, Gen1FishingMode]
 
 
 def get_gb_bot_modes(rom: "ROM") -> list[Type["BotMode"]]:

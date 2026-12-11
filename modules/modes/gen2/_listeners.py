@@ -73,7 +73,11 @@ class Gen2BattleListener(BotListener):
                 outcome = get_last_battle_outcome(ran_away=self._action == BattleAction.RunAway)
                 context.stats.log_end_of_battle(outcome, self._encounter)
                 bot_mode.on_battle_ended(outcome)
-                if context.bot_mode != "Manual" and not has_space_for_pokemon():
+                if (
+                    context.bot_mode != "Manual"
+                    and not has_space_for_pokemon()
+                    and not getattr(bot_mode, "handles_full_box", False)
+                ):
                     context.message = (
                         "The party and the current PC box are full, so the next shiny could not be caught. "
                         "Switch to a box with space and start the bot again."
@@ -119,8 +123,12 @@ class Gen2BattleListener(BotListener):
             return
         elif action == BattleAction.RunAway:
             context.controller_stack.append(run_away_from_wild_battle())
+        elif action == BattleAction.Fight:
+            from ._battle import fight_wild_battle
+
+            context.controller_stack.append(fight_wild_battle())
         else:
-            # Catching and fighting are not implemented for Gen 2 yet.
+            # Catching is not implemented for Gen 1/2 yet.
             context.message = f"{opponent.species_name_for_stats} should be caught or fought, please do it manually."
             context.set_manual_mode()
 

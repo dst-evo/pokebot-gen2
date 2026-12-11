@@ -35,6 +35,7 @@ class Battle(BaseConfig):
         "Razor Wind",
         "Doom Desire",
         "Solar Beam",
+        "Skull Bash",
         # Inconsistent
         "Fake Out",
         "False Swipe",
@@ -59,6 +60,7 @@ class Battle(BaseConfig):
         "Focus Punch",
         "Eruption",
         "Flail",
+        "Dream Eater",
         # Ends battle
         "Roar",
         "Whirlwind",

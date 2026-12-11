@@ -59,4 +59,4 @@ while the bot runs. `customcatchfilters.py` needs a restart.
 | `cheats.yml`            | [Cheats](Configuration%20-%20Cheats.md) |
 | `http.yml`              | [HTTP Server](Configuration%20-%20HTTP%20Server.md) |
 | `obs.yml`               | [OBS](Configuration%20-%20OBS.md) |
-| `battle.yml`            | Left over from the Gen 3 bot. The Game Boy modes don't battle, catch or use Pickup, so none of its settings have an effect. |
+| `battle.yml`            | Used by the [Training mode](Bot%20Modes.md#%EF%B8%8F-training) (`hp_threshold`, `new_move`, `stop_evolution`, `faint_action`, `lead_cannot_battle_action`, `banned_moves`). The catching and Pickup settings are left over from the Gen 3 bot and have no effect. |

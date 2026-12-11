@@ -1,0 +1,111 @@
+"""
+Training (level grinding) for Gen 1 and Gen 2, the counterpart of the Gen 3 bot's 'Level Grind'
+mode.
+
+Stand in grass (or a cave) and start the mode. The bot walks back and forth there and fights the
+wild Pokémon it meets with the first Pokémon in the party. When that Pokémon is low on HP (below
+`hp_threshold` in `battle.yml`), has fainted or has run out of PP for its attacking moves, the
+bot walks to the closest Pokémon Center, heals the party and walks back to the spot where the
+mode was started.
+
+Shiny Pokémon and Pokémon matching a custom catch filter are not fought: the bot switches to
+manual mode for them, as in the other modes.
+
+If the party and the active PC box are both full (so a shiny could not be caught), the bot
+switches to a PC box with space at the Pokémon Center's PC (which saves the game) before
+going back.
+"""
+
+from typing import Generator
+
+from modules.console import console
+from modules.context import context
+from modules.encounter import EncounterInfo, handle_encounter
+from modules.map_gb import get_current_position, get_gb_map
+from modules.memory import game_has_started
+from modules.modes._interface import BattleAction, BotMode, BotModeError
+from ._navigation import assert_pokemon_center_is_reachable, navigate_to_location, wait_until_player_can_move
+from ._party import get_lead, get_party
+from ._pokecenter import change_box_at_pc, heal_in_pokemon_center
+from ._storage import has_space_for_pokemon
+from ._util import get_surrounding_collisions, tile_can_have_encounters
+from .spin import walk_back_and_forth
+
+
+def lead_needs_healing() -> bool:
+    lead = get_lead()
+    if lead is None:
+        return True
+    if lead.has_fainted or not lead.has_usable_damaging_move():
+        return True
+    return lead.hp_percentage < context.config.battle.hp_threshold
+
+
+class Gen2TrainingMode(BotMode):
+    # When the party and the PC box are full, this mode walks to a PC to switch boxes.
+    handles_full_box = True
+
+    @staticmethod
+    def name() -> str:
+        return "Training"
+
+    @staticmethod
+    def is_selectable() -> bool:
+        return game_has_started()
+
+    def __init__(self):
+        super().__init__()
+        self._needs_healing = False
+
+    def on_battle_started(self, encounter: EncounterInfo | None) -> BattleAction | None:
+        if encounter is None:
+            return None
+        action = handle_encounter(encounter, enable_auto_battle=True)
+        if action is BattleAction.Fight and lead_needs_healing():
+            # On the way to the Pokémon Center, or the lead cannot fight anyway.
+            return BattleAction.RunAway
+        return action
+
+    def on_battle_ended(self, outcome) -> None:
+        if lead_needs_healing():
+            self._needs_healing = True
+
+    def run(self) -> Generator:
+        party = [mon for mon in get_party() if not mon.is_egg]
+        if len(party) == 0:
+            raise BotModeError("You need at least one Pokémon in your party to train.")
+        if not party[0].has_usable_damaging_move() and party[0].current_hp > 0:
+            raise BotModeError(
+                "The first Pokémon in your party has no attacking move that the bot may use "
+                "(see `banned_moves` in `battle.yml`.)"
+            )
+
+        yield from wait_until_player_can_move()
+        spot_map, spot_coordinates = get_current_position()
+        collisions = get_surrounding_collisions()
+        if not tile_can_have_encounters(collisions["Current"]):
+            raise BotModeError("Please stand in tall grass (or inside a cave) before starting this mode.")
+        candidates = [
+            direction
+            for direction in ("Left", "Right", "Up", "Down")
+            if tile_can_have_encounters(collisions[direction])
+        ]
+        if len(candidates) == 0:
+            raise BotModeError("There is no other grass tile next to the player to walk back and forth on.")
+        assert_pokemon_center_is_reachable()
+
+        console.print(f"[cyan]Training at {get_gb_map(spot_map).name} {spot_coordinates}.[/]")
+        self._needs_healing = lead_needs_healing()
+
+        while True:
+            if self._needs_healing or lead_needs_healing():
+                yield from heal_in_pokemon_center()
+                self._needs_healing = False
+            if not has_space_for_pokemon():
+                yield from change_box_at_pc()
+
+            yield from navigate_to_location(spot_map, spot_coordinates)
+            yield from walk_back_and_forth(candidates, stop_condition=self._should_leave_spot)
+
+    def _should_leave_spot(self) -> bool:
+        return self._needs_healing or not has_space_for_pokemon()
