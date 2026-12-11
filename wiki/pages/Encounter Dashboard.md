@@ -56,6 +56,9 @@ The detailed hourly data covers the last 120 days; older encounters still count 
   bot from starting. The old version goes to `profiles/_config-backups/` (the newest 20 per file),
   and any backup can be loaded back into the editor. Python files (`customcatchfilters.py`) can't
   be edited here, on purpose.
+  A file copied from an older version of the bot can lack newer settings (such as `live_view` in
+  `http.yml`); the bot then uses their defaults. The editor says which ones are missing and can add
+  them, with their comments and defaults from the current template.
 
 The bot reads its config when it starts, so restart it after saving.
 
@@ -104,7 +107,9 @@ The buttons, and the mode and speed, need the bot's [HTTP server](Configuration%
 
 ### Video
 
-Turn it on in the bot's `http.yml` and restart the bot:
+Turn it on in the **Video** box on the Play page: it saves `live_view` to the `http.yml` the bot uses
+(the profile's own, or the shared one), with a backup like any other save, and offers to restart the
+bot, which is when the change takes effect. Or set it in `http.yml` yourself:
 
 ```yaml
 live_view:
@@ -128,7 +133,7 @@ It is built to send as little as possible:
 - If something between the browser and the dashboard holds the stream back, the page notices and
   asks for single frames instead.
 
-The drop-down on the page sets how often to look for a new frame; the bot's `fps` is the upper limit.
+The page looks for new frames as often as the bot writes them (`fps`).
 
 **Why not WebRTC?** The bot's HTTP server can stream with [WebRTC](Configuration%20-%20HTTP%20Server.md#webrtc),
 but that needs the extra `aiortc` package, encodes video all the time, and sends it over its own UDP

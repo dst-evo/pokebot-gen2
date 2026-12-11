@@ -138,14 +138,35 @@ class ConfigFiles:
                 starting_point = self._read_text(self.profiles_path / file.name)
             if starting_point is None:
                 starting_point = self._read_text(self.template_path / file.name)
+        shown = content if content is not None else (starting_point or "")
         return {
             **self._describe(file),
             "scope": file.scope,
             "name": file.name,
-            "content": content if content is not None else (starting_point or ""),
+            "content": shown,
             "sha": _sha(content),
             "backups": self.backups(file),
+            "missing": self.missing_sections(file.name, shown),
         }
+
+    def missing_sections(self, name: str, content: str) -> list[dict]:
+        """
+        Top-level settings that the current template has and `content` doesn't, each with the
+        template's text for it (its comments and default values). Files copied from an older
+        version of the bot lack newer settings; the bot then quietly uses their defaults.
+        """
+        from ruamel.yaml import YAML
+
+        template = self._read_text(self.template_path / name)
+        if template is None:
+            return []
+        try:
+            data = YAML(typ="safe").load(content) or {}
+        except Exception:
+            return []
+        if not isinstance(data, dict):
+            return []
+        return [section for section in template_sections(template) if section["key"] not in data]
 
     @staticmethod
     def _read_text(path: Path) -> str | None:
@@ -210,6 +231,45 @@ class ConfigFiles:
         _write_atomically(file.path, content)
         return {"sha": _sha(content), "backup": backup, "warnings": warnings}
 
+    def update_section(self, name: str, section: str, values: dict) -> dict:
+        """
+        Sets `values` in one section of the config file the bot uses (the profile's own, else the
+        shared one), keeping the rest of the file and its comments. A missing file is started from
+        the template, and a missing section is first added from the template. Checked and backed
+        up like any other save.
+        """
+        import io
+
+        from ruamel.yaml import YAML
+
+        file_id = self.in_use_id(name)
+        file = self.get(file_id)
+        current = self._read_text(file.path)
+        content = current if current is not None else (self._read_text(self.template_path / name) or "")
+        yaml = YAML()
+        yaml.preserve_quotes = True
+        data = yaml.load(content)
+        if data is None or not isinstance(data, dict):
+            raise ConfigError(f"{name} does not contain settings that can be changed here.")
+        if section not in data:
+            template = {
+                s["key"]: s["text"] for s in template_sections(self._read_text(self.template_path / name) or "")
+            }
+            content = content.rstrip("\n") + "\n\n" + template.get(section, f"{section}: {{}}\n")
+            data = yaml.load(content)
+        if not isinstance(data.get(section), dict):
+            raise ConfigError(f"'{section}' in {name} is not a section with settings.")
+        for key, value in values.items():
+            data[section][key] = value
+        output = io.StringIO()
+        yaml.dump(data, output)
+        result = self.write(file_id, output.getvalue(), _sha(current))
+        return {"id": file_id, "path": file.path.relative_to(self.profiles_path.parent).as_posix(), **result}
+
+    def in_use_id(self, name: str) -> str:
+        """The file the bot reads for `name`: the profile's own if there is one, else the shared one."""
+        return f"profile/{name}" if self.get(f"profile/{name}").path.is_file() else f"shared/{name}"
+
     def delete(self, file_id: str, base_sha: str) -> dict:
         """Removes a profile's own file, so the bot uses the shared one again. Kept as a backup."""
         file = self.get(file_id)
@@ -258,6 +318,32 @@ class ConfigFiles:
         for old in self.backups(file)[BACKUPS_TO_KEEP:]:
             (self.backup_path / old["name"]).unlink(missing_ok=True)
         return name
+
+
+_TOP_LEVEL_KEY = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\s*:")
+
+
+def template_sections(template: str) -> list[dict]:
+    """
+    Splits a config template into its top-level settings: each with the comment lines right
+    above it, its own line and everything indented below it.
+    """
+    lines = template.splitlines()
+    sections = []
+    for index, line in enumerate(lines):
+        match = _TOP_LEVEL_KEY.match(line)
+        if not match:
+            continue
+        start = index
+        while start > 0 and lines[start - 1].startswith("#"):
+            start -= 1
+        end = index + 1
+        while end < len(lines) and (lines[end].startswith((" ", "\t")) or lines[end].strip() == ""):
+            end += 1
+        while end > index + 1 and lines[end - 1].strip() == "":
+            end -= 1
+        sections.append({"key": match.group(1), "text": "\n".join(lines[start:end]) + "\n"})
+    return sections
 
 
 def _write_atomically(path: Path, content: str) -> None:
@@ -520,6 +606,15 @@ def build_control_app(config_files: ConfigFiles, run_options: RunOptions, servic
     async def read_backup(request: web.Request):
         content = config_files.read_backup(request.query.get("id", ""), request.query.get("name", ""))
         return web.json_response({"content": content})
+
+    @routes.post("/live_view")
+    async def write_live_view(request: web.Request):
+        body = await json_body(request)
+        enable, fps = body.get("enable"), body.get("fps")
+        if not isinstance(enable, bool) or not isinstance(fps, (int, float)) or isinstance(fps, bool):
+            raise ConfigError("'enable' must be true or false, and 'fps' a number.")
+        result = config_files.update_section("http.yml", "live_view", {"enable": enable, "fps": fps})
+        return web.json_response({"ok": True, **result})
 
     @routes.post("/run_options")
     async def write_run_options(request: web.Request):

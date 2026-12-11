@@ -5,8 +5,8 @@ http_server:
   ip: 127.0.0.1
   port: 8888
 
-# Live video of the game screen on the encounter dashboard (`/dashboard` or `dashboard.py`).
-# The bot only takes screenshots while a dashboard page has the video turned on, and at most
+# Live video of the game screen on the dashboard's Play page.
+# The bot only takes screenshots while a Play page is open, and at most
 # `fps` per second (1-2 is plenty to watch; 10-15 for playing on the dashboard's Play page, up to 30).
 # It only encodes a frame when the screen changed. Works without the HTTP server above.
 # The Play page's buttons and the Settings page's "apply now" need the HTTP server above
