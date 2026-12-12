@@ -128,11 +128,13 @@ Gen 2 has no personality value. Shininess comes from the four DVs alone:
 ## 📊 Encounter dashboard
 
 A web page that shows the bot's stats as they happen. It only reads `stats.db` and never writes to it.
+Changes (Settings, Profiles) go through a small separate helper, `control.py`.
 The menu button (☰, top left) opens the pages. All pages, and the bot's own web UI at `/`, use the same dark
 palette.
 
 | Menu         | Page         | URL                   | What it shows |
 |--------------|--------------|-----------------------|---------------|
+| **Profiles** | **Profiles** | `/dashboard/profiles` | All profiles (game, last played, save backups, states, size): make one active (restarts the bot), download saves and states, load an earlier save backup, state or uploaded file, duplicate, rename, delete (moved to `profiles/_trash/`, can be restored), and create a new profile from a ROM, a `.sav` or a save state |
 | **Data**     | **Live**     | `/dashboard`          | Encounters per hour (with a 24 h chart), the current phase and the odds a shiny would have shown up by now, totals per species, DV records and near misses **for the current phase**, the last 25 encounters, and the shiny log |
 | **Data**     | **History**  | `/dashboard/history`  | Shinies found vs. expected (luck), phase lengths, activity heatmap (weekday × hour), DV distributions vs. random, Hidden Power types, **all-time DV records**, and a table of all shiny phases |
 | **Data**     | **Shinies**  | `/dashboard/shinies`  | A shiny Pokédex of all 251 Pokémon (greyed out until caught shiny): first caught, where, DVs, and every shiny with a `.pk1`/`.pk2` export |
@@ -275,7 +277,7 @@ Profile settings live in `profiles/*.yml`. These are the ones added or changed f
 | `logging.yml` | `shared_stats_database`             | a profile name, or `""`           | Write into another profile's `stats.db`, for example a Yellow profile writing into the Crystal one. Each game keeps its own phase. |
 | `http.yml`    | `http_server.enable`                | `true` / `false`                  | The bot's HTTP server and `/dashboard` (port 8888) |
 | `http.yml`    | `live_view.enable`, `live_view.fps` | `false`, `2`                      | Live video on the dashboard |
-| `battle.yml`  | `shiny_action`                      | `stop` / `continue`               | On a shiny: switch to Manual (default), or keep it in a save state and keep hunting. Also on the dashboard's Settings page |
+| `battle.yml`  | `auto_catch`, `save_after_catching` | `true`, `false`                   | Catch a shiny with Poké Balls and keep hunting (and save the game after), or stop in Manual mode. Also on the dashboard's Settings page |
 | `battle.yml`  | `hp_threshold`, `new_move`, `faint_action`, ... | `20`, `stop`, `flee`, ...         | Training mode: when to heal, what to do with new moves, fainting and evolution |
 | `discord.yml` | (webhooks)                          |                                   | Shiny notifications show a DV table instead of nature and IVs |
 | `_service.env` | `POKEBOT_PROFILE`, `POKEBOT_MODE`, `POKEBOT_SPEED` | profile, mode, speed  | Raspberry Pi only. Written by the dashboard's Settings page; the bot service starts with these. |

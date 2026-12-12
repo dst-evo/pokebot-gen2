@@ -37,7 +37,8 @@ BACKUP_DIRECTORY_NAME = "_config-backups"
 RUN_OPTIONS_FILE_NAME = "_service.env"
 EMULATION_SPEEDS = ["0", "1", "2", "3", "4", "8", "16", "32"]
 SERVICE_ACTIONS = ("start", "stop", "restart")
-SHINY_ACTIONS = ("stop", "continue")
+# The battle.yml settings the Settings page's "When the bot finds a shiny" card changes.
+CATCHING_SETTINGS = ["auto_catch", "save_after_catching"]
 
 
 def _sha(content: str | None) -> str:
@@ -266,7 +267,7 @@ class ConfigFiles:
 
     def update_top_level(self, name: str, values: dict) -> dict:
         """
-        Like `update_section()`, for settings at the top of a file (such as `shiny_action` in
+        Like `update_section()`, for settings at the top of a file (such as `auto_catch` in
         battle.yml). A setting the file doesn't have yet is added with the template's comments.
         """
         from ruamel.yaml import YAML
@@ -675,17 +676,17 @@ def build_control_app(config_files: ConfigFiles, run_options: RunOptions, servic
         result = config_files.update_section("http.yml", "live_view", {"enable": enable, "fps": fps})
         return web.json_response({"ok": True, **result})
 
-    @routes.get("/shiny_action")
-    async def read_shiny_action(request: web.Request):
-        return web.json_response(config_files.setting_values("battle.yml", ["shiny_action"]))
+    @routes.get("/catching")
+    async def read_catching(request: web.Request):
+        return web.json_response(config_files.setting_values("battle.yml", CATCHING_SETTINGS))
 
-    @routes.post("/shiny_action")
-    async def write_shiny_action(request: web.Request):
+    @routes.post("/catching")
+    async def write_catching(request: web.Request):
         body = await json_body(request)
-        action = body.get("shiny_action")
-        if action not in SHINY_ACTIONS:
-            raise ConfigError(f"'shiny_action' must be one of {', '.join(SHINY_ACTIONS)}.")
-        result = config_files.update_top_level("battle.yml", {"shiny_action": action})
+        values = {key: body[key] for key in CATCHING_SETTINGS if key in body}
+        if not values or any(not isinstance(value, bool) for value in values.values()):
+            raise ConfigError(f"Send {' and/or '.join(CATCHING_SETTINGS)}, each true or false.")
+        result = config_files.update_top_level("battle.yml", values)
         return web.json_response({"ok": True, **result})
 
     @routes.post("/run_options")

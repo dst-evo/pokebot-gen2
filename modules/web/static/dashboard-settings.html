@@ -60,15 +60,18 @@
         <section class="card">
             <h2>When the bot finds a shiny</h2>
             <div class="stack" style="gap: 10px">
+                <label class="check" style="align-items: flex-start"><input type="radio" name="shiny-action" value="catch" id="shiny-catch">
+                    <span><strong>Catch it</strong> and keep hunting: the bot throws Poké Balls (the best it has, never a
+                        Master Ball) until it is caught. If it runs out of balls, it stops.</span></label>
                 <label class="check" style="align-items: flex-start"><input type="radio" name="shiny-action" value="stop" id="shiny-stop">
                     <span><strong>Stop</strong> and switch to Manual mode, so you can catch it yourself.</span></label>
-                <label class="check" style="align-items: flex-start"><input type="radio" name="shiny-action" value="continue" id="shiny-continue">
-                    <span><strong>Keep hunting</strong>: make a save state of the shiny, then run from it (or reset) and go on.
-                        The shiny is only kept in that save state, in the profile's <code>states/</code> folder.</span></label>
+                <label class="check" style="margin-left: 26px"><input type="checkbox" id="shiny-save-game">
+                    Save the game after catching it</label>
             </div>
-            <p class="note">Either way the shiny is logged and the usual notifications go out. Catching it automatically
-                isn't possible yet in Gen 1/2. Saved as <code>shiny_action</code> in <code id="shiny-path">battle.yml</code>,
-                with a backup of the old file; the bot uses it from the next shiny on, without a restart.</p>
+            <p class="note">The same goes for Pokémon that match a custom catch filter. Soft Resets and Rock Smash always
+                stop, since the next reset would lose the Pokémon. Saved as <code>auto_catch</code> and
+                <code>save_after_catching</code> in <code id="shiny-path">battle.yml</code>, with a backup of the old file;
+                the bot uses them from the next shiny on, without a restart.</p>
             <div class="actions">
                 <button class="action primary" id="shiny-save" type="button" disabled>Save</button>
             </div>
@@ -328,44 +331,51 @@
         }
     }
 
-    // --- Shiny action (shiny_action in battle.yml) -----------------------------------------
+    // --- Catching (auto_catch and save_after_catching in battle.yml) -----------------------
 
-    let shinyAction = null;     // the answer of /control/shiny_action
+    let catching = null;     // the answer of /control/catching
 
-    function selectedShinyAction() {
-        const checked = document.querySelector('input[name="shiny-action"]:checked');
-        return checked ? checked.value : null;
+    function chosenCatching() {
+        return {auto_catch: $("shiny-catch").checked, save_after_catching: $("shiny-save-game").checked};
     }
 
-    async function refreshShinyAction() {
+    function catchingChanged() {
+        if (!catching) return false;
+        const chosen = chosenCatching();
+        return chosen.auto_catch !== catching.values.auto_catch
+            || chosen.save_after_catching !== catching.values.save_after_catching;
+    }
+
+    async function refreshCatching() {
         try {
-            shinyAction = await controlRequest("shiny_action");
+            catching = await controlRequest("catching");
         } catch (error) {
             showMessage("shiny-message", "error", error.message);
             return;
         }
-        const value = shinyAction.values.shiny_action;
-        $(value === "continue" ? "shiny-continue" : "shiny-stop").checked = true;
-        $("shiny-path").textContent = shinyAction.path;
-        updateShinyButton();
+        $(catching.values.auto_catch ? "shiny-catch" : "shiny-stop").checked = true;
+        $("shiny-save-game").checked = catching.values.save_after_catching;
+        $("shiny-path").textContent = catching.path;
+        updateCatchingControls();
     }
 
-    function updateShinyButton() {
-        $("shiny-save").disabled = !shinyAction || selectedShinyAction() === shinyAction.values.shiny_action;
+    function updateCatchingControls() {
+        $("shiny-save-game").disabled = !$("shiny-catch").checked;
+        $("shiny-save").disabled = !catchingChanged();
     }
 
-    async function saveShinyAction() {
+    async function saveCatching() {
         clearMessage("shiny-message");
-        const value = selectedShinyAction();
+        const chosen = chosenCatching();
         try {
-            const data = await controlRequest("shiny_action", {shiny_action: value});
-            showMessage("shiny-message", "ok", value === "continue"
-                ? `Saved in ${data.path}. From the next shiny on, the bot keeps it in a save state and hunts on.`
+            const data = await controlRequest("catching", chosen);
+            showMessage("shiny-message", "ok", chosen.auto_catch
+                ? `Saved in ${data.path}. From the next shiny on, the bot catches it and keeps hunting.`
                 : `Saved in ${data.path}. The bot stops at the next shiny.`);
         } catch (error) {
             showMessage("shiny-message", "error", error.message);
         }
-        await refreshShinyAction();
+        await refreshCatching();
         // The file changed: the editor below shows the new version when it is opened again.
         if (currentName === "battle.yml" && $("editor").value === savedContent) openFile(currentName, currentScope);
     }
@@ -549,12 +559,12 @@
         if (!document.activeElement || !document.activeElement.closest(".fields")) renderRunOptions();
         renderFileList();
         // Again after each refresh (a save in the editor below can change it), unless a choice is waiting to be saved.
-        if (shinyAction === null || selectedShinyAction() === shinyAction.values.shiny_action) refreshShinyAction();
+        if (catching === null || !catchingChanged()) refreshCatching();
     }
 
     $("refresh-services").addEventListener("click", refreshStatus);
-    document.querySelectorAll('input[name="shiny-action"]').forEach(input => input.addEventListener("change", updateShinyButton));
-    $("shiny-save").addEventListener("click", saveShinyAction);
+    document.querySelectorAll('input[name="shiny-action"], #shiny-save-game').forEach(input => input.addEventListener("change", updateCatchingControls));
+    $("shiny-save").addEventListener("click", saveCatching);
     ["run-profile", "run-mode", "run-speed"].forEach(id => $(id).addEventListener("change", updateRunButtons));
     $("run-save").addEventListener("click", () => saveRunOptions(false));
     $("run-apply").addEventListener("click", applyRunOptionsNow);

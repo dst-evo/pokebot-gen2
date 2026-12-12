@@ -15,7 +15,6 @@ class Battle(BaseConfig):
     filename: ClassVar = "battle.yml"
     auto_catch: bool = True
     save_after_catching: bool = False
-    shiny_action: Literal["stop", "continue"] = "stop"
     pickup: bool = True
     pickup_threshold: Annotated[int, Field(gt=0, lt=7)] = 1
     pickup_check_frequency: Annotated[int, Field(gt=0)] = 5

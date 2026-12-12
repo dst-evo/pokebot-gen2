@@ -16,7 +16,7 @@ from modules.encounter import EncounterInfo, handle_encounter, log_encounter
 from modules.memory import GameState, read_symbol
 from modules.modes._interface import BattleAction, BotListener, BotMode, FrameInfo
 from modules.pokemon_gen2 import BATTLE_TYPE_FORCE_SHINY, get_battle_type, get_wild_opponent
-from ._storage import has_space_for_pokemon
+from ._storage import get_current_box_count, get_party_count, has_space_for_pokemon
 from ._util import get_battle_menu_cursor, get_battle_mode, press_and_wait, screen_contains_text, wait_frames
 
 BATTLE_MODE_WILD = 1
@@ -56,6 +56,7 @@ class Gen2BattleListener(BotListener):
         self._handled_start_of_battle = False
         self._encounter: EncounterInfo | None = None
         self._action: BattleAction | None = None
+        self._caught_before = 0
 
     def handle_frame(self, bot_mode: BotMode, frame: FrameInfo):
         battle_mode = get_battle_mode()
@@ -71,6 +72,11 @@ class Gen2BattleListener(BotListener):
             self._handled_start_of_battle = False
             if self._encounter is not None:
                 outcome = get_last_battle_outcome(ran_away=self._action == BattleAction.RunAway)
+                if (
+                    self._action == BattleAction.Catch
+                    and get_party_count() + get_current_box_count() > self._caught_before
+                ):
+                    outcome = BattleOutcome.Caught
                 context.stats.log_end_of_battle(outcome, self._encounter)
                 bot_mode.on_battle_ended(outcome)
                 if (
@@ -127,9 +133,13 @@ class Gen2BattleListener(BotListener):
             from ._battle import fight_wild_battle
 
             context.controller_stack.append(fight_wild_battle())
+        elif action == BattleAction.Catch:
+            from ._catch import catch_wild_battle
+
+            self._caught_before = get_party_count() + get_current_box_count()
+            context.controller_stack.append(catch_wild_battle())
         else:
-            # Catching is not implemented for Gen 1/2 yet.
-            context.message = f"{opponent.species_name_for_stats} should be caught or fought, please do it manually."
+            context.message = f"{opponent.species_name_for_stats} should be fought, please do it manually."
             context.set_manual_mode()
 
 

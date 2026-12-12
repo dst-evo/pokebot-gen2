@@ -77,7 +77,9 @@ The default keys are on the [key mappings](Configuration%20-%20Key%20Mappings.md
   escape gives the wild Pokémon a free attack, so lead with a Pokémon that is faster than anything on the route.
 - The bot doesn't fight trainer battles. If one starts, it switches to Manual mode. Walk to your hunting spot
   yourself.
-- When it finds a shiny, it switches to Manual mode and leaves the catching to you. It can't throw Poké Balls yet.
+- When it finds a shiny in a wild battle, it throws Poké Balls until it is caught and keeps hunting. Bring
+  enough balls: without any, it switches to Manual mode. To catch shinies yourself, set `auto_catch: false` in
+  `battle.yml` or pick **Stop** on the dashboard's Settings page.
 - Keep room in your party or the current PC box. Every mode checks this and stops if both are full.
 
 ## Import a save

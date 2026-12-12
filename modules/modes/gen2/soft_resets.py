@@ -53,12 +53,7 @@ class Gen2SoftResetsMode(BotMode):
     def on_battle_started(self, encounter: EncounterInfo | None) -> BattleAction | None:
         self._battle_encounter_handled = True
         if encounter is not None and encounter.is_of_interest:
-            action = handle_encounter(encounter, disable_auto_catch=True)
-            if context.bot_mode == "Manual":
-                return action
-            # A shiny kept in a save state (`shiny_action: continue`): no need to run from it,
-            # the mode resets the game next. (Some stationary battles can't be run from.)
-            return BattleAction.CustomAction
+            return handle_encounter(encounter, disable_auto_catch=True)
         # The battle listener logs the encounter. Doing nothing here leaves the battle alone
         # until the mode resets the game.
         return BattleAction.CustomAction
@@ -154,6 +149,5 @@ class Gen2SoftResetsMode(BotMode):
             return
         encounter = EncounterInfo.create(gift, EncounterType.Gift)
         # This logs the encounter and, if it is shiny (or matches a custom filter), creates a
-        # save state and switches to manual mode, which ends this mode (unless battle.yml's
-        # `shiny_action` is `continue`: then the mode resets and goes on.)
+        # save state and switches to manual mode, which ends this mode.
         handle_encounter(encounter, disable_auto_catch=True, do_not_log_battle_action=True)
