@@ -34,6 +34,40 @@ class ManualBotMode(BotMode):
         yield
 
 
+def prepare_bot_mode() -> None:
+    """
+    Makes the running bot mode match `context.bot_mode`, before the next frame is emulated.
+
+    The mode can be changed at any time (bot window, HTTP API, dashboard), including straight from
+    one mode to another without going through Manual. In that case the old mode's generators (and
+    any battle handler it had started) are dropped, so that the new mode starts on this frame instead
+    of the old one carrying on under the new name.
+    """
+    if context.bot_mode == "Manual":
+        if not isinstance(context.bot_mode_instance, ManualBotMode):
+            context.emulator.reset_held_buttons()
+        context.bot_mode_instance = ManualBotMode()
+        return
+
+    if len(context.controller_stack) > 0 and (
+        context.bot_mode_instance is None or context.bot_mode_instance.name() != context.bot_mode
+    ):
+        context.controller_stack = []
+        context.emulator.reset_held_buttons()
+
+    if len(context.controller_stack) == 0:
+        bot_mode_class = get_bot_mode_by_name(context.bot_mode)
+        if bot_mode_class is None:
+            # Such as a Gen 2 mode (Headbutt) for a Gen 1 game, from last_run.json or the API.
+            context.message = f"{context.rom.game_name} has no '{context.bot_mode}' mode."
+            console.print(f"[yellow]{context.message} Switched to Manual mode.[/]")
+            context.set_manual_mode()
+            context.bot_mode_instance = ManualBotMode()
+        else:
+            context.bot_mode_instance = bot_mode_class()
+            context.controller_stack.append(context.bot_mode_instance.run())
+
+
 def main_loop() -> None:
     """
     This function is run after the user has selected a profile and the emulator has been started.
@@ -117,21 +151,7 @@ def main_loop() -> None:
                 context.state_cache.reset()
                 context.bot_listeners = get_bot_listeners(context.rom)
 
-            if context.bot_mode == "Manual":
-                if not isinstance(context.bot_mode_instance, ManualBotMode):
-                    context.emulator.reset_held_buttons()
-                context.bot_mode_instance = ManualBotMode()
-            elif len(context.controller_stack) == 0:
-                bot_mode_class = get_bot_mode_by_name(context.bot_mode)
-                if bot_mode_class is None:
-                    # Such as a Gen 2 mode (Headbutt) for a Gen 1 game, from last_run.json or the API.
-                    context.message = f"{context.rom.game_name} has no '{context.bot_mode}' mode."
-                    console.print(f"[yellow]{context.message} Switched to Manual mode.[/]")
-                    context.set_manual_mode()
-                    context.bot_mode_instance = ManualBotMode()
-                else:
-                    context.bot_mode_instance = bot_mode_class()
-                    context.controller_stack.append(context.bot_mode_instance.run())
+            prepare_bot_mode()
 
             try:
                 for listener in context.bot_listeners.copy():
