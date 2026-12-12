@@ -3,8 +3,8 @@ Optional live view of the game screen for the encounter dashboard.
 
 The dashboard often runs as its own process (`dashboard.py`, e.g. as a separate service on a
 Raspberry Pi), so it cannot read the emulator's screen directly. Instead, the two sides
-talk through two small files in the system's temporary directory (a RAM disk on most Linux
-systems, so this does not wear out an SD card):
+talk through two small files in a folder only this user can open (`live_view_base_directory()`;
+a RAM disk on most Linux systems, so this does not wear out an SD card):
 
 - The dashboard touches `viewer` whenever a browser asks it for a frame.
 - The bot, if `live_view.enable` is set in `http.yml`, checks that file's age a few times per
@@ -24,6 +24,7 @@ import asyncio
 
 import os
 import re
+import stat
 import tempfile
 import time
 from pathlib import Path
@@ -40,33 +41,94 @@ UNCHANGED_REFRESH_SECONDS = 5
 MAX_STREAM_FPS = 30
 
 
+# Set by the systemd services (a `RuntimeDirectory=` both of them share.)
+DIRECTORY_ENVIRONMENT_VARIABLE = "POKEBOT_LIVE_VIEW_DIRECTORY"
+
+
+class LiveViewDirectoryError(OSError):
+    """The live-view folder exists but others could reach it, so it is not used."""
+
+
+def _check_private_directory(path: Path) -> None:
+    """
+    Creates `path` (only for this user) if needed, and makes sure that nobody else could have put
+    it there for us: it must be a real folder (not a symlink) that belongs to this user, which
+    no other user can write to.
+    """
+    try:
+        path.mkdir(mode=0o700, parents=True)
+    except FileExistsError:
+        pass
+    info = path.lstat()
+    if not stat.S_ISDIR(info.st_mode):
+        raise LiveViewDirectoryError(f"The live view folder {path} is not a folder (or is a symlink).")
+    if hasattr(os, "getuid"):
+        if info.st_uid != os.getuid():
+            raise LiveViewDirectoryError(f"The live view folder {path} belongs to another user.")
+        if info.st_mode & 0o022:
+            raise LiveViewDirectoryError(f"Other users can write to the live view folder {path}.")
+
+
+def live_view_base_directory() -> Path:
+    """
+    The folder that holds one sub-folder per profile, in this order:
+    `$POKEBOT_LIVE_VIEW_DIRECTORY` (the Pi's services set it to `/run/pokebot-live-view`),
+    `$XDG_RUNTIME_DIR/pokebot-live-view` (Linux desktops), or a folder named after this user in
+    the system's temporary directory. Raises `LiveViewDirectoryError` if the folder is unsafe.
+    """
+    if os.environ.get(DIRECTORY_ENVIRONMENT_VARIABLE):
+        base = Path(os.environ[DIRECTORY_ENVIRONMENT_VARIABLE])
+    elif os.environ.get("XDG_RUNTIME_DIR"):
+        base = Path(os.environ["XDG_RUNTIME_DIR"]) / "pokebot-live-view"
+    elif hasattr(os, "getuid"):
+        base = Path(tempfile.gettempdir()) / f"pokebot-live-view-{os.getuid()}"
+    else:
+        # Windows: the temporary directory already belongs to this user only.
+        base = Path(tempfile.gettempdir()) / "pokebot-live-view"
+    _check_private_directory(base)
+    return base
+
+
 def live_view_directory(profile_name: str) -> Path:
     safe_name = re.sub(r"[^A-Za-z0-9_.-]", "_", profile_name) or "default"
-    return Path(tempfile.gettempdir()) / "pokebot-live-view" / safe_name
+    return live_view_base_directory() / safe_name
 
 
 class LiveViewReader:
     """The dashboard's side: asks for frames and reads the newest one."""
 
     def __init__(self, profile_name: str):
-        self._directory = live_view_directory(profile_name)
+        self._profile_name = profile_name
+        self._directory: Path | None = None
         self._last_touch = 0.0
+
+    def _get_directory(self) -> Path | None:
+        # Looked up (and checked) on first use, so an unsafe folder only turns off the video.
+        if self._directory is None:
+            try:
+                self._directory = live_view_directory(self._profile_name)
+            except OSError:
+                return None
+        return self._directory
 
     def get_frame(self) -> tuple[bytes, float] | None:
         """
         Marks that someone is watching, and returns the newest frame (PNG data) and its age in
         seconds, or `None` if there is no recent one.
         """
+        directory = self._get_directory()
+        if directory is None:
+            return None
         now = time.time()
         if now - self._last_touch >= TOUCH_INTERVAL_SECONDS:
             self._last_touch = now
             try:
-                self._directory.mkdir(parents=True, exist_ok=True)
-                (self._directory / "viewer").touch()
+                directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+                (directory / "viewer").touch()
             except OSError:
                 pass
 
-        frame_path = self._directory / "frame.png"
+        frame_path = directory / "frame.png"
         try:
             age = now - frame_path.stat().st_mtime
             if age > FRAME_MAX_AGE_SECONDS:
@@ -81,7 +143,7 @@ class LiveViewWriter:
 
     def __init__(self, profile_name: str, fps: float):
         self._directory = live_view_directory(profile_name)
-        self._directory.mkdir(parents=True, exist_ok=True)
+        self._directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         self._viewer_path = self._directory / "viewer"
         self._frame_path = self._directory / "frame.png"
         self._temporary_path = self._directory / f"frame.{os.getpid()}.tmp"

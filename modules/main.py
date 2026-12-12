@@ -71,7 +71,10 @@ def main_loop() -> None:
         if context.config.http.live_view.enable:
             from modules.web.live_view import LiveViewWriter
 
-            live_view_writer = LiveViewWriter(context.profile.path.name, context.config.http.live_view.fps)
+            try:
+                live_view_writer = LiveViewWriter(context.profile.path.name, context.config.http.live_view.fps)
+            except OSError as error:
+                console.print(f"[bold yellow]Live view is off: {error}[/]")
 
         context.bot_listeners = get_bot_listeners(context.rom)
         previous_frame_info: FrameInfo | None = None

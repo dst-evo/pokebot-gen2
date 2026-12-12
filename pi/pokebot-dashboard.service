@@ -49,9 +49,13 @@ RestartSec=5
 ProtectHome=tmpfs
 BindReadOnlyPaths=/home/pi/pokebot-gen2
 ProtectSystem=strict
-# The live view exchanges frames with the bot through /tmp/pokebot-live-view (a RAM disk),
-# so /tmp is shared with the bot instead of private.
-ReadWritePaths=/tmp
+# The live view exchanges frames with the bot through /run/pokebot-live-view (a RAM disk only
+# this user can open, the same RuntimeDirectory as pokebot.service; systemd makes it writable).
+Environment=POKEBOT_LIVE_VIEW_DIRECTORY=/run/pokebot-live-view
+RuntimeDirectory=pokebot-live-view
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+PrivateTmp=true
 # public-branch: remove-start
 # Network: it only answers on 127.0.0.1 and needs no outgoing connections
 # (no access to the internet or to other devices in your home network).

@@ -13,6 +13,13 @@ WorkingDirectory=/home/pi/pokebot-gen2
 # (profiles/<profile>/last_run.json, also changed live from the dashboard or the bot itself);
 # POKEBOT_MODE and POKEBOT_SPEED are then only used the first time.
 Environment=PYTHONIOENCODING=utf-8
+# Live video frames go to /run/pokebot-live-view (a RAM disk only this user can open), shared
+# with pokebot-dashboard.service. It is kept when either service stops, so neither removes it
+# from under the other.
+Environment=POKEBOT_LIVE_VIEW_DIRECTORY=/run/pokebot-live-view
+RuntimeDirectory=pokebot-live-view
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
 Environment=POKEBOT_PROFILE=testing "POKEBOT_MODE=Soft Resets" POKEBOT_SPEED=8
 EnvironmentFile=-/home/pi/pokebot-gen2/profiles/_service.env
 # ${VAR} (with braces) is passed as one argument, even with a space in it.
