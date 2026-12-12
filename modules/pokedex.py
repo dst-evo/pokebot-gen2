@@ -1,7 +1,6 @@
 from functools import cached_property
 
 from modules.context import context
-from modules.memory import get_save_block
 from modules.pokemon import Species, get_species_by_national_dex
 
 
@@ -73,25 +72,5 @@ def get_pokedex() -> Pokedex:
     if context.state_cache.pokedex.age_in_frames == 0:
         return context.state_cache.pokedex.value
 
-    if context.rom.is_gb:
-        # Not ported to Gen 1/2 yet.
-        return None
-
-    if context.rom.is_emerald:
-        seen1_offset = 0x988
-        seen2_offset = 0x3B24
-    elif context.rom.is_rs:
-        seen1_offset = 0x938
-        seen2_offset = 0x3A8C
-    else:
-        seen1_offset = 0x5F8
-        seen2_offset = 0x3A18
-
-    pokedex = Pokedex(
-        get_save_block(2, offset=0x18, size=0x78),
-        get_save_block(1, offset=seen1_offset, size=0x34),
-        get_save_block(1, offset=seen2_offset, size=0x34),
-    )
-
-    context.state_cache.pokedex = pokedex
-    return pokedex
+    # Not ported to Gen 1/2 yet (the Gen 3 save block reader has been removed.)
+    return None

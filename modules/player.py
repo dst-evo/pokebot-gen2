@@ -221,40 +221,16 @@ def get_player() -> Player:
     if context.state_cache.player.age_in_frames == 0:
         return context.state_cache.player.value
 
-    if context.rom.is_gb:
-        # Not ported to Gen 1/2 yet.
-        return None
-
-    if context.rom.is_rse:
-        save_block_1_offset = 0x490
-    else:
-        save_block_1_offset = 0x290
-
-    save_block_1 = get_save_block(1, offset=save_block_1_offset, size=0x08)
-    save_block_2 = get_save_block(2, size=0x0E)
-
-    player = Player(save_block_1, save_block_2)
-    context.state_cache.player = player
-    return player
+    # Not ported to Gen 1/2 yet (the Gen 3 save block reader has been removed.)
+    return None
 
 
 def get_player_avatar() -> PlayerAvatar:
     if context.state_cache.player_avatar.age_in_frames == 0:
         return context.state_cache.player_avatar.value
 
-    if context.rom.is_gb:
-        # Not ported to Gen 1/2 yet.
-        return None
-
-    player_avatar_data = read_symbol("gPlayerAvatar")
-    object_event_id = player_avatar_data[5]
-    object_event = ObjectEvent(read_symbol("gObjectEvents", object_event_id * 0x24, 0x24))
-    map_group_and_number = get_save_block(1, offset=4, size=2)
-
-    player_avatar = PlayerAvatar(object_event, player_avatar_data, map_group_and_number)
-    context.state_cache.player_avatar = player_avatar
-
-    return player_avatar
+    # Not ported to Gen 1/2 yet (the Gen 3 object event reader has been removed.)
+    return None
 
 
 def player_avatar_is_controllable() -> bool:

@@ -20,8 +20,7 @@ from modules.items import get_item_bag, get_item_storage
 from modules.last_run import EMULATION_SPEEDS
 from modules.libmgba import inputs_to_strings
 from modules.main import work_queue, submit_to_work_queue
-from modules.map import get_map_data, get_effective_encounter_rates_for_current_map
-from modules.map_data import MapFRLG, MapRSE
+from modules.map import get_effective_encounter_rates_for_current_map
 from modules.memory import GameState, get_event_flag, get_game_state
 from modules.modes import get_bot_mode_names
 from modules.player import get_player, get_player_avatar
@@ -480,25 +479,9 @@ def http_server(host: str, port: int) -> web.AppRunner:
 
         map_group = int(request.match_info["map_group"])
         map_number = int(request.match_info["map_number"])
-        if context.rom.is_gb:
-            if not await _run_via_work_queue(lambda: gb_info.map_exists(map_group, map_number)):
-                return web.Response(text=f"No such map: {map_group}, {map_number}", status=404)
-            return web.json_response(await _run_via_work_queue(lambda: gb_info.get_map_dict(map_group, map_number)))
-
-        maps_enum = MapRSE if context.rom.is_rse else MapFRLG
-        try:
-            maps_enum((map_group, map_number))
-        except ValueError:
+        if not await _run_via_work_queue(lambda: gb_info.map_exists(map_group, map_number)):
             return web.Response(text=f"No such map: {map_group}, {map_number}", status=404)
-
-        def get_map_dict():
-            map_data = get_map_data((map_group, map_number), local_position=(0, 0))
-            return {
-                "map": map_data.dict_for_map(),
-                "tiles": map_data.dicts_for_all_tiles(),
-            }
-
-        return web.json_response(await _run_via_work_queue(get_map_dict))
+        return web.json_response(await _run_via_work_queue(lambda: gb_info.get_map_dict(map_group, map_number)))
 
     @route.get("/game_state")
     async def http_get_game_state(request: web.Request):

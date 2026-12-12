@@ -5,21 +5,19 @@ from enum import Enum, auto
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from modules.battle_state import get_encounter_type, EncounterType, BattleOutcome
+from modules.battle_state import EncounterType, BattleOutcome
 from modules.console import console, print_stats, print_stats_gen2
 from modules.context import context
 from modules.files import save_pk1, save_pk2, save_pk3, make_string_safe_for_file_name
 from modules.gui.desktop_notification import desktop_notification
-from modules.map_data import get_map_enum
 from modules.memory import get_game_state, GameState
 from modules.modes import BattleAction
-from modules.player import get_player_avatar
 from modules.plugins import plugin_judge_encounter, plugin_logging_encounter
 from modules.pokedex import get_pokedex
 from modules.runtime import get_sprites_path
 
 if TYPE_CHECKING:
-    from modules.map_data import MapFRLG, MapRSE
+    from modules.map_gen2 import Gen2MapLocation
     from modules.pokemon import Pokemon
 
 
@@ -29,7 +27,7 @@ class EncounterInfo:
     encounter_time: "datetime"
     type: "EncounterType"
     value: "EncounterValue | None"
-    map: "MapRSE | MapFRLG | None"
+    map: "Gen2MapLocation | None"
     coordinates: tuple[int, int] | None
     bot_mode: str
     catch_filters_result: str | None
@@ -45,35 +43,20 @@ class EncounterInfo:
         if catch_filters_result is True:
             catch_filters_result = "Match"
 
-        if context.rom.is_gb:
-            if context.rom.is_gen1:
-                from modules.map_gen1 import get_current_map, get_player_coordinates
-                from modules.pokemon_gen1 import get_gen1_encounter_type as get_gb_encounter_type
-            else:
-                from modules.map_gen2 import get_current_map, get_player_coordinates
-                from modules.pokemon_gen2 import get_gen2_encounter_type as get_gb_encounter_type
+        if context.rom.is_gen1:
+            from modules.map_gen1 import get_current_map, get_player_coordinates
+            from modules.pokemon_gen1 import get_gen1_encounter_type as get_gb_encounter_type
+        else:
+            from modules.map_gen2 import get_current_map, get_player_coordinates
+            from modules.pokemon_gen2 import get_gen2_encounter_type as get_gb_encounter_type
 
-            return cls(
-                pokemon=pokemon,
-                encounter_time=datetime.now(timezone.utc),
-                type=type if type is not None else get_gb_encounter_type(),
-                value=judge_encounter(pokemon),
-                map=get_current_map(),
-                coordinates=get_player_coordinates(),
-                bot_mode=context.bot_mode,
-                catch_filters_result=catch_filters_result,
-            )
-
-        player_avatar = get_player_avatar()
-        map_enum = get_map_enum(player_avatar.map_group_and_number)
-        local_coordinates = player_avatar.local_coordinates
         return cls(
             pokemon=pokemon,
             encounter_time=datetime.now(timezone.utc),
-            type=type if type is not None else get_encounter_type(),
+            type=type if type is not None else get_gb_encounter_type(),
             value=judge_encounter(pokemon),
-            map=map_enum,
-            coordinates=local_coordinates,
+            map=get_current_map(),
+            coordinates=get_player_coordinates(),
             bot_mode=context.bot_mode,
             catch_filters_result=catch_filters_result,
         )
