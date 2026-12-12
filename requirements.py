@@ -1,7 +1,7 @@
 import platform
 import sys
 
-from modules.runtime import get_base_path, is_virtualenv
+from modules.runtime import get_base_path, is_interactive, is_virtualenv
 from modules.version import pokebot_name, pokebot_version
 
 recommended_python_version = "3.14"
@@ -86,10 +86,15 @@ def update_requirements(ask_for_confirmation: bool = True) -> bool:
             print("While this version MIGHT work, we have not tested that and so you might experience issues with it.")
             print(f"It is recommended that you install Python {recommended_python_version}.\n")
 
-            response = input(
-                "Do you want to risk it and proceed anyway? (Please do not ask for support if you do.) [y/N] "
-            )
-            print("")
+            if not is_interactive():
+                # Nobody can answer (headless, or a service): refusing would only make it restart over and over.
+                print("Not asking whether to proceed (no one can answer here): proceeding with this Python version.\n")
+                response = "y"
+            else:
+                response = input(
+                    "Do you want to risk it and proceed anyway? (Please do not ask for support if you do.) [y/N] "
+                )
+                print("")
             if response.lower() != "y":
                 print("Not proceeding with this version of Python.")
                 sys.exit(1)
@@ -113,8 +118,13 @@ def update_requirements(ask_for_confirmation: bool = True) -> bool:
         for module in required_modules:
             print(f"  * {module}")
         print("")
-        response = input("Install those modules? [y/N] ")
-        print("")
+        if not is_interactive():
+            print("Not asking whether to install them (no one can answer here, e.g. under --headless or systemd).")
+            print("Install them yourself, or run the bot once in a terminal and answer 'y'.\n")
+            response = "n"
+        else:
+            response = input("Install those modules? [y/N] ")
+            print("")
         if response.lower() != "y":
             print("Not installing any requirements -- the bot might not work this way!")
             return False
@@ -205,7 +215,10 @@ def update_requirements(ask_for_confirmation: bool = True) -> bool:
                         f'You are running an untested version of Linux ({linux_release["PRETTY_NAME"]}). '
                         f"Currently, only {supported_linux_releases} have been tested and confirmed working."
                     )
-                    input("Press enter to install libmgba-py anyway...")
+                    if is_interactive():
+                        input("Press enter to install libmgba-py anyway...")
+                    else:
+                        print("Installing libmgba-py anyway (no one can answer here).")
                 libmgba_url = (
                     f"https://github.com/hanzi/libmgba-py/releases/download/{libmgba_tag}/"
                     f"libmgba-py_{libmgba_ver}_ubuntu-lunar.zip"

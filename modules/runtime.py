@@ -9,6 +9,21 @@ def is_virtualenv() -> bool:
     return sys.prefix != sys.base_prefix
 
 
+def is_interactive() -> bool:
+    """
+    :return: Whether someone can answer questions on the console: stdin is a terminal and the bot
+             wasn't started with `--headless`. Under systemd, stdin is /dev/null, and `input()` would
+             raise EOFError (and the service would crash and restart over and over).
+             This only looks at `sys.argv`, so it works before the arguments are parsed.
+    """
+    if "--headless" in sys.argv[1:] or "-hl" in sys.argv[1:]:
+        return False
+    try:
+        return sys.stdin is not None and sys.stdin.isatty()
+    except (AttributeError, ValueError):
+        return False
+
+
 def get_base_path() -> Path:
     """
     :return: A `Path` object to the base directory of the bot (where `pokebot.py` is located.)

@@ -183,9 +183,13 @@ if __name__ == "__main__":
     console.print(f"Starting [bold cyan]{pokebot_name} {pokebot_version}![/]")
 
     if can_update_and_install_dependencies and not (get_base_path() / ".git").is_dir():
-        from updater import run_updater
+        from modules.runtime import is_interactive
 
-        run_updater()
+        # Headless (under systemd, stdin is /dev/null) nobody could answer "Download now?".
+        if is_interactive():
+            from updater import run_updater
+
+            run_updater()
 
     if startup_settings.headless:
         from modules.gui.headless import PokebotHeadless
