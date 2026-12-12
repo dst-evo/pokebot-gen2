@@ -9,6 +9,14 @@ supported_python_versions = ["3.11", "3.12", "3.13", "3.14", "3.15"]
 
 libmgba_tag = "0.2.0-2"
 libmgba_ver = "0.2.0"
+# SHA-256 of each libmgba-py release asset for `libmgba_tag`. A download that doesn't match is
+# refused. Update these together with the tag.
+libmgba_sha256 = {
+    "win64": "857280d7d952c03dea17ee148266a0ebb13e07985e446a8b0041bda728cd4513",
+    "ubuntu-lunar": "16f4426551ec3699f46ad450b89cda8841e51475526d4427b660883adf45fc10",
+    "macos-arm64": "abd90c6e4fd98d2a0bffbda16d5b94fa6944654b61353d4592af7b4b4a3484b7",
+    "macos-x86_64": "7e32cfe8e976632bebe390da2fbed38815585378c964e7619fe2f01ea4afae84",
+}
 
 # This is a list of requirements for `pip`, akin to `requirements.txt`.
 required_modules = [
@@ -36,6 +44,18 @@ required_modules = [
 
 if platform.system() == "Windows":
     required_modules.extend(["pywin32>=306", "psutil~=7.2"])
+
+
+def libmgba_download_is_genuine(url: str, content: bytes) -> bool:
+    """Checks a downloaded libmgba-py zip against `libmgba_sha256` (by the platform in its file name)."""
+    import hashlib
+
+    file_name = url.rsplit("/", 1)[-1]
+    prefix = f"libmgba-py_{libmgba_ver}_"
+    if not file_name.startswith(prefix) or not file_name.endswith(".zip"):
+        return False
+    expected = libmgba_sha256.get(file_name[len(prefix) : -len(".zip")])
+    return expected is not None and hashlib.sha256(content).hexdigest() == expected
 
 
 def get_requirements_hash() -> str:
@@ -251,6 +271,9 @@ def update_requirements(ask_for_confirmation: bool = True) -> bool:
 
         response = requests.get(libmgba_url)
         if response.status_code == 200:
+            if not libmgba_download_is_genuine(libmgba_url, response.content):
+                print(f"ERROR: The download of libmgba-py ({libmgba_url}) does not have the expected checksum.")
+                sys.exit(1)
             print("Unzipping libmgba into `./mgba`...")
             with zipfile.ZipFile(io.BytesIO(response.content)) as zip_handle:
                 zip_handle.extractall(get_base_path())

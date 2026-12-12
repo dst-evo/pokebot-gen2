@@ -9,7 +9,6 @@ from modules.battle_state import EncounterType, BattleOutcome
 from modules.console import console, print_stats, print_stats_gen2
 from modules.context import context
 from modules.files import save_pk1, save_pk2, save_pk3, make_string_safe_for_file_name
-from modules.gui.desktop_notification import desktop_notification
 from modules.memory import get_game_state, GameState
 from modules.modes import BattleAction
 from modules.plugins import plugin_judge_encounter, plugin_logging_encounter
@@ -290,6 +289,10 @@ def handle_encounter(
             / f"{'shiny' if pokemon.is_shiny else 'normal'}"
             / f"{make_string_safe_for_file_name(pokemon.species.name)}.png"
         )
+        # Imported here: `modules.gui` loads libmgba and sounddevice, which the stats and dashboard
+        # code (and their tests) should not need.
+        from modules.gui.desktop_notification import desktop_notification
+
         desktop_notification(title=alert[0], message=alert[1], icon=alert_icon)
 
     battle_is_active = get_game_state() in (GameState.BATTLE, GameState.BATTLE_STARTING, GameState.BATTLE_ENDING)
