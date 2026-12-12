@@ -196,7 +196,63 @@ class TestDashboardData(unittest.TestCase):
         with mock.patch.object(dashboard, "_connect", wraps=dashboard._connect) as connect:
             dashboard.snapshot()
         connect.assert_called()
-        self.assertIn(99, [row.encounter_id for row in dashboard._rows])
+        self.assertEqual(dashboard._last_encounter_id, 99)
+
+
+class TestPhaseRecords(unittest.TestCase):
+    """Phase records are added up as encounters come in; clearing the phase moves its start forward."""
+
+    setUp = TestDashboardData.setUp
+    tearDown = TestDashboardData.tearDown
+
+    def write(self, sql: str, *parameters):
+        import os
+
+        connection = sqlite3.connect(self.database_path)
+        connection.execute(sql, parameters)
+        connection.commit()
+        connection.close()
+        stat = self.database_path.stat()
+        os.utime(self.database_path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 10**9))
+
+    def add_encounter(self, encounter_id: int, time: datetime, dv_bytes: bytes):
+        self.write(
+            "INSERT INTO encounters VALUES (?, 1, ?, 'ELMS_LAB', 'Soft Resets', 'gift', NULL, ?)",
+            encounter_id,
+            str(time),
+            party_struct(CYNDAQUIL, dv_bytes),
+        )
+
+    def test_clearing_the_phase(self):
+        from unittest import mock
+
+        from modules.web import dashboard as dashboard_module
+
+        dashboard = DashboardData(self.database_path, "test")
+        records = dashboard.snapshot()["phase"]["records"]
+        self.assertEqual((records["logged_encounters"], records["best_dv_sum"]["dv_sum"]), (3, 75))
+
+        # Cleared after the first encounter: only the ones from the new start time on count.
+        self.write("UPDATE shiny_phases SET start_time = ?", str(self.start + timedelta(minutes=1, seconds=30)))
+        self.add_encounter(3, datetime.now(timezone.utc), bytes([0x55, 0x55]))
+        data = dashboard.snapshot()
+        records = data["phase"]["records"]
+        self.assertEqual(records["logged_encounters"], 3)
+        self.assertEqual(records["best_dv_sum"]["encounter_id"], 1)
+        self.assertEqual(records["best_dv_sum"]["dv_sum"], 40)
+        self.assertEqual(data["species"][0]["phase_best_dv_sum"], 40)
+        self.assertEqual(data["species"][0]["total_best_dv_sum"], 75)
+
+        # The phase is only read again once: later encounters are just added (and one from before
+        # the new start time, from a clock that went back, is left out as before.)
+        self.add_encounter(4, datetime.now(timezone.utc), bytes([0x11, 0x11]))
+        self.add_encounter(5, self.start, bytes([0xFF, 0xFE]))
+        with mock.patch.object(dashboard_module, "_row_from", wraps=dashboard_module._row_from) as row_from:
+            records = dashboard.snapshot()["phase"]["records"]
+        self.assertEqual(row_from.call_count, 2)
+        self.assertEqual(records["logged_encounters"], 4)
+        self.assertEqual(records["best_dv_sum"]["encounter_id"], 1)
+        self.assertEqual(dashboard.history()["records"]["best_dv_sum"]["encounter_id"], 0)
 
 
 if __name__ == "__main__":
