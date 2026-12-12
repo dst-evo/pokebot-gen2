@@ -16,7 +16,6 @@ from modules.modes import BattleAction
 from modules.player import get_player_avatar
 from modules.plugins import plugin_judge_encounter, plugin_logging_encounter
 from modules.pokedex import get_pokedex
-from modules.roamer import get_roamer
 from modules.runtime import get_sprites_path
 
 if TYPE_CHECKING:
@@ -170,20 +169,8 @@ def judge_encounter(pokemon: "Pokemon") -> EncounterValue:
     if run_custom_catch_filters(pokemon) is not False:
         return EncounterValue.CustomFilterMatch
 
-    # Gen 2 roamers (Raikou, Entei) are not tracked yet.
-    roamer = get_roamer() if not context.rom.is_gb else None
-    if (
-        roamer is not None
-        and roamer.personality_value == pokemon.personality_value
-        and roamer.species == pokemon.species
-    ):
-        context.config.reload_file("catch_block")
-        block_list = context.config.catch_block.block_list
-        if pokemon.species_name_for_stats in block_list or pokemon.species.name in block_list:
-            return EncounterValue.RoamerOnBlockList
-        else:
-            return EncounterValue.Roamer
-
+    # Gen 2 roamers (Raikou, Entei) are not recognised yet, so `Roamer` and `RoamerOnBlockList`
+    # are never chosen (the Gen 3 roamer code has been removed.)
     return EncounterValue.Trash
 
 

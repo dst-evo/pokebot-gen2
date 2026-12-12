@@ -536,24 +536,6 @@ class Nature:
         }
         return f"{self.name} (+{stat_name_map[increased_stat]}, -{stat_name_map[decreased_stat]})"
 
-    @property
-    def pokeblock_preferences(self) -> dict[str, str | None]:
-        flavour_map = {
-            "spicy": "attack",
-            "dry": "special_attack",
-            "sweet": "speed",
-            "bitter": "special_defence",
-            "sour": "defence",
-        }
-        liked = None
-        disliked = None
-        for flavour, stat_name in flavour_map.items():
-            if self.modifiers[stat_name] > 1:
-                liked = flavour
-            elif self.modifiers[stat_name] < 1:
-                disliked = flavour
-        return {"liked": liked, "disliked": disliked}
-
     @classmethod
     def from_dict(cls, index: int, data: dict) -> "Nature":
         return Nature(

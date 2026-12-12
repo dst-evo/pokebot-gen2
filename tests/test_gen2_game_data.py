@@ -203,6 +203,17 @@ class TestRomDetection(unittest.TestCase):
             with self.assertRaises(InvalidROMError):
                 load_rom_data(self.write("tetris.gb", gb_rom_bytes(b"TETRIS", b"\x00\x00\x00\x00")))
 
+    def test_gba_games_are_refused(self):
+        from modules.roms import InvalidROMError, load_rom_data
+
+        header = bytearray(0x200)
+        header[0xA0:0xAC] = b"POKEMON EMER"
+        header[0xAC:0xB0] = b"BPEE"
+        header[0xB2] = 0x96
+        with mock.patch("modules.roms._load_custom_rom_hashes", return_value={"*"}):
+            with self.assertRaisesRegex(InvalidROMError, "Game Boy Advance"):
+                load_rom_data(self.write("emerald.gba", bytes(header)))
+
     def test_files_that_are_not_roms(self):
         from modules.roms import InvalidROMError, load_rom_data
 

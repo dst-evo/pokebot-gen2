@@ -12,7 +12,6 @@ from apispec import APISpec
 from apispec.yaml_utils import load_operations_from_docstring
 
 from modules import gb_info
-from modules.daycare import get_daycare_data
 from modules.game import get_current_game_data
 
 from modules.console import console
@@ -342,14 +341,7 @@ def http_server(host: str, port: int) -> web.AppRunner:
             - pokemon
         """
 
-        if context.rom.is_gb:
-            return web.json_response(await _run_via_work_queue(gb_info.get_daycare_dict))
-
-        def get_daycare_dict():
-            daycare_data = get_daycare_data()
-            return daycare_data.to_dict() if daycare_data is not None else None
-
-        return web.json_response(await _run_via_work_queue(get_daycare_dict))
+        return web.json_response(await _run_via_work_queue(gb_info.get_daycare_dict))
 
     @route.get("/opponent")
     async def http_get_opponent(request: web.Request):
