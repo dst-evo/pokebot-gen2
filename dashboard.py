@@ -21,10 +21,12 @@ The Settings page can edit the config files and restart the bot, but this server
 itself: it only reads. It passes those requests on to the control helper (`control.py`), when it
 is started with `--control unix:/path/to/control.sock` (or `--control http://127.0.0.1:<port>`).
 Without `--control`, the Settings page says that changes are not possible from here.
+public-branch: remove-start
 
 Behind the login portal (raspi-portal), `--play-roles pokebot_play,admin` lets only users with one
 of these roles use the Play page (watch the video and press buttons); everyone else who may open
 the dashboard still sees the other pages, without Play in the menu.
+public-branch: remove-end
 """
 
 import argparse
@@ -163,6 +165,7 @@ PLAY_PATHS = ("/dashboard/play", "/play/", "/bot/input", "/bot/save_states")
 PLAY_PAGE_FILE = "dashboard-play.html"
 
 
+# public-branch: remove-start
 def play_allowed(request: web.Request, play_roles: set[str] | None) -> bool:
     """
     With `--play-roles`, only users with one of these roles may play. The roles come from the login
@@ -215,6 +218,7 @@ def play_guard(play_roles: set[str] | None):
     return middleware
 
 
+# public-branch: remove-end
 def bot_api_address(profile: str) -> str | None:
     """Where the bot's HTTP API listens, from the profile's `http.yml` (None if it is turned off)."""
     try:
@@ -265,11 +269,13 @@ def main() -> None:
         help="Where the bot's HTTP API listens (http://127.0.0.1:<port>), for the Play page and live changes on "
         "the Settings page. Default: from the profile's http.yml, if `http_server` is enabled there.",
     )
+    # public-branch: remove-start
     parser.add_argument(
         "--play-roles",
         help="Comma-separated roles that may use the Play page, from the login portal's X-Portal-Roles header "
         "(for example pokebot_play,admin). Without it, everyone who can open the dashboard may play.",
     )
+    # public-branch: remove-end
     parser.add_argument(
         "--control",
         help="Where the control helper (control.py) listens, as unix:/path/to/socket or http://127.0.0.1:<port>. "
@@ -291,6 +297,14 @@ def main() -> None:
 
     routes = web.RouteTableDef()
 
+    # public-branch: remove-start
+    play_roles = {r.strip() for r in args.play_roles.split(",") if r.strip()} if args.play_roles else None
+
+    @routes.get("/dashboard_access")
+    async def access(request: web.Request):
+        return web.json_response({"play": play_allowed(request, play_roles)})
+
+    # public-branch: remove-end
     @routes.get("/")
     @routes.get("/dashboard")
     async def index(request: web.Request):
@@ -362,12 +376,6 @@ def main() -> None:
             fps = 15
         return await live_view_stream(request, live_view, fps)
 
-    play_roles = {r.strip() for r in args.play_roles.split(",") if r.strip()} if args.play_roles else None
-
-    @routes.get("/dashboard_access")
-    async def access(request: web.Request):
-        return web.json_response({"play": play_allowed(request, play_roles)})
-
     @routes.get("/play/settings")
     async def play_config(request: web.Request):
         settings = await asyncio.to_thread(play_settings, args.profile)
@@ -416,7 +424,12 @@ def main() -> None:
 
     routes.static("/static", static_path)
 
+    # public-branch: remove-start
     app = web.Application(client_max_size=1024 * 1024, middlewares=[play_guard(play_roles)])
+    # public-branch: remove-end
+    # public-branch: public-only-start
+    # app = web.Application(client_max_size=1024 * 1024)
+    # public-branch: public-only-end
     app.add_routes(routes)
     for forwarder in (control, bot):
         if forwarder is not None:

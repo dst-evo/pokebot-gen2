@@ -5,8 +5,8 @@ After=network-online.target
 [Service]
 # Installed by pi/update.sh, which fills in the real user and folder.
 #
-# The dashboard (pokebot-dashboard.service) is reachable from the internet through the login
-# portal, so it runs sandboxed and read-only. This helper is the one part that may change things,
+# The dashboard (pokebot-dashboard.service) can be opened from other devices, so it runs
+# sandboxed and read-only. This helper is the one part that may change things,
 # and it is not reachable from the network at all: it only listens on a Unix socket in
 # /run/pokebot-control that only this user (the bot's, which the dashboard runs as too) can open.
 # What it does, and refuses, is in modules/web/control.py. In short:
