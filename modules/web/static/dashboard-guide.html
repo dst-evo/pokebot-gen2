@@ -454,7 +454,9 @@
         render();
     }
 
-    setInterval(refresh, POLL_INTERVAL_MS);
+    // Nothing is asked for while the tab is hidden; it catches up as soon as it is shown again.
+    setInterval(() => { if (!document.hidden) refresh(); }, POLL_INTERVAL_MS);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
     refresh();
 </script>
 </body>
