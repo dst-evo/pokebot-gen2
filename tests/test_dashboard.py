@@ -70,6 +70,16 @@ class TestDashboardData(unittest.TestCase):
     def tearDown(self):
         self._directory.cleanup()
 
+    def test_status(self):
+        data = DashboardData(self.database_path, "test").status()
+
+        self.assertEqual(data["last_encounter"]["encounter_id"], 2)
+        self.assertEqual(data["last_encounter"]["species_name"], "Cyndaquil")
+        self.assertEqual(data["last_encounter"]["bot_mode"], "Soft Resets")
+        self.assertEqual(data["last_encounter"]["dv_sum"], 0)
+        self.assertEqual(data["phase_encounters"], 3)
+        self.assertIsNone(data["game"])
+
     def test_snapshot(self):
         data = DashboardData(self.database_path, "test").snapshot()
 
@@ -207,6 +217,20 @@ class TestSharedDatabase(TestDashboardData):
 
     def test_picks_up_new_encounters(self):
         pass
+
+    def test_status(self):
+        dashboard = DashboardData(self.database_path, "test")
+
+        newest = dashboard.status()
+        self.assertEqual(newest["game"], "Yellow")
+        self.assertEqual(newest["last_encounter"]["species_name"], "Pikachu")
+        self.assertEqual(newest["last_encounter"]["map"], "VIRIDIAN_FOREST")
+        self.assertEqual(newest["phase_encounters"], 2)
+
+        crystal = dashboard.status("Crystal")
+        self.assertEqual(crystal["game"], "Crystal")
+        self.assertEqual(crystal["last_encounter"]["encounter_id"], 2)
+        self.assertEqual(crystal["phase_encounters"], 3)
 
     def test_history(self):
         dashboard = DashboardData(self.database_path, "test")

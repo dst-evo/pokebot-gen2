@@ -330,12 +330,14 @@
         const lastTime = latest.totals.last_encounter_time;
         const secondsSince = lastTime ? (Date.now() - new Date(lastTime).getTime()) / 1000 : Infinity;
         dot.className = secondsSince < IDLE_AFTER_SECONDS ? "dot live" : "dot idle";
-        const parts = [`Last encounter ${ago(lastTime)}`];
-        if (latest.bot && latest.bot.bot_mode) parts.push(`mode: ${latest.bot.bot_mode}`);
+        // The bot's mode and the newest encounter are in the status bar; this is the live page's own part.
+        const parts = [];
+        if (latest.phase) parts.push(`Phase: ${numberFormat.format(latest.phase.encounters)} encounters`);
+        const rate = latest.bot && latest.bot.encounter_rate ? latest.bot.encounter_rate : latest.rate.encounters_per_hour;
+        if (rate !== undefined && rate !== null) parts.push(`${numberFormat.format(Math.round(rate))}/h`);
         if (latest.game && latest.games && latest.games.length > 1) parts.push(latest.game);
-        if (!latest.bot) parts.push("standalone viewer");
         if (latest.stale) parts.push("database busy, showing previous data");
-        text.textContent = parts.join(" · ");
+        text.textContent = parts.join(" · ") || `Updated ${timeFormat.format(new Date(latest.generated_at))}`;
     }
 
     function render(data) {
