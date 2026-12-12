@@ -43,9 +43,8 @@ def load_plugins():
 
 def load_built_in_plugins():
     # This plugin needs to be loaded first so that is executed first. That's because it is supposed
-    # to set the `gif_path` and `tcg_card_path` properties on wild encounters so that other plugins
-    # can use them.
-    if context.config.logging.shiny_gifs or context.config.logging.tcg_cards:
+    # to set the `gif_path` property on wild encounters so that other plugins can use it.
+    if context.config.logging.shiny_gifs:
         from modules.built_in_plugins.generate_encounter_media import GenerateEncounterMediaPlugin
 
         plugins.insert(0, GenerateEncounterMediaPlugin())

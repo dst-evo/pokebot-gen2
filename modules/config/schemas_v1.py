@@ -115,7 +115,6 @@ class Discord(BaseConfig):
     anti_shiny_pokemon_encounter: DiscordWebhook = Field(default_factory=lambda: DiscordWebhook())
     custom_filter_pokemon_encounter: DiscordWebhook = Field(default_factory=lambda: DiscordWebhook())
     pickup: DiscordWebhook = Field(default_factory=lambda: DiscordWebhook(interval=10))
-    tcg_cards: DiscordWebhook = Field(default_factory=lambda: DiscordWebhook())
 
     def is_anything_enabled(self) -> bool:
         return (
@@ -204,7 +203,6 @@ class Logging(BaseConfig):
     log_encounters_to_console: bool = True
     desktop_notifications: bool = True
     shiny_gifs: bool = True
-    tcg_cards: bool = True
     shared_stats_database: str = ""
 
     @model_validator(mode="before")

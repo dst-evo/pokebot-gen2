@@ -11,7 +11,6 @@ from modules.encounter import EncounterValue
 from modules.main import work_queue
 from modules.modes import BotListener, BotMode, FrameInfo
 from modules.plugin_interface import BotPlugin
-from modules.tcg_card import get_tcg_card_file_name, generate_tcg_card
 
 if TYPE_CHECKING:
     from modules.battle_state import BattleOutcome
@@ -105,16 +104,6 @@ class GenerateEncounterMediaPlugin(BotPlugin):
             ).start()
             context.bot_listeners.remove(self._listener)
             self._listener = None
-
-        # Generate TCG card
-        if context.config.logging.tcg_cards and encounter.value is EncounterValue.Shiny:
-            cards_dir = context.profile.path / "screenshots" / "cards"
-            file_name = get_tcg_card_file_name(encounter.pokemon)
-
-            # Set the TCG card's path so that other plugins can use it.
-            encounter.tcg_card_path = cards_dir / file_name
-
-            Thread(target=generate_tcg_card, args=(encounter.pokemon.data, encounter.pokemon.location_met)).start()
 
         return None
 

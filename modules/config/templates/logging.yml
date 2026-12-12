@@ -41,8 +41,3 @@ save_pk2:
 # If you're using the Discord integration, these GIFs will then also
 # be added to Shiny notifications.
 shiny_gifs: true
-
-# Generate TCG card-style images whenever a Shiny is encountered,
-# containing information (stats, moves) about that Pokémon.
-# These are saved in `screenshots/cards/` in the profile directory.
-tcg_cards: true

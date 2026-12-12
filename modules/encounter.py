@@ -37,6 +37,7 @@ class EncounterInfo:
     battle_action: "BattleAction | None" = None
     battle_outcome: "BattleOutcome | None" = None
     gif_path: Path | None = None
+    # Always `None`: the Gen 3 trading cards are gone. Kept so that older plugins still work.
     tcg_card_path: Path | None = None
 
     @classmethod
