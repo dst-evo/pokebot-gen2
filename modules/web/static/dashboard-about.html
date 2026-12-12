@@ -12,6 +12,7 @@
         <div class="title-row">
             <h1>About <span class="profile" id="profile"></span></h1>
         </div>
+        <div class="status"><span class="dot" id="status-dot"></span><span id="status-text">Loading…</span></div>
     </header>
 
     <div class="banner" id="error-banner"></div>
@@ -68,6 +69,8 @@
         .then(info => {
             $("about-name").textContent = info.name;
             $("about-version").textContent = info.version;
+            $("status-dot").className = "dot live";
+            $("status-text").textContent = `Version ${info.version}`;
             $("about-profile").textContent = info.profile;
             $("profile").textContent = info.profile ? `· ${info.profile}` : "";
             $("about-served-by").textContent = info.served_by;
@@ -80,6 +83,8 @@
         .catch(error => {
             $("error-banner").style.display = "block";
             $("error-banner").textContent = `Could not load the details: ${error.message}`;
+            $("status-dot").className = "dot error";
+            $("status-text").textContent = "Details not loaded";
         });
 </script>
 </body>

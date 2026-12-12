@@ -109,6 +109,15 @@ class TestBotForwarding(unittest.IsolatedAsyncioTestCase):
         async def memory(request):
             return web.Response(text="should never be reached")
 
+        async def load(request):
+            self.received.append(("save_states/load", await request.json()))
+            return web.json_response({"loaded": {}})
+
+        async def preview(request):
+            return web.Response(body=f"preview {request.query['name']}".encode(), content_type="image/png")
+
+        bot.router.add_post("/save_states/load", load)
+        bot.router.add_get("/save_states/preview", preview)
         bot.router.add_route("*", "/emulator", emulator)
         bot.router.add_post("/input", input_)
         bot.router.add_get("/memory", memory)
@@ -139,6 +148,14 @@ class TestBotForwarding(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status, 204)
         self.assertEqual(self.received, [("input", ["A", "Up"])])
 
+    async def test_save_states_are_passed_on(self):
+        response = await self.client.post("/bot/save_states/load", json={"name": "a.ss1"}, headers=self.headers)
+        self.assertEqual(response.status, 200)
+        self.assertEqual(self.received, [("save_states/load", {"name": "a.ss1"})])
+        response = await self.client.get("/bot/save_states/preview", params={"name": "a.ss1"})
+        self.assertEqual(response.status, 200)
+        self.assertEqual(await response.read(), b"preview a.ss1")
+
     async def test_other_calls_are_refused(self):
         response = await self.client.get("/bot/memory")
         self.assertEqual(response.status, 403)
@@ -157,6 +174,7 @@ class TestBotForwarding(unittest.IsolatedAsyncioTestCase):
         response = await self.client.get("/bot/emulator")
         self.assertEqual(response.status, 502)
         self.assertIn("not reachable", (await response.json())["error"])
+        # public-branch: remove-start
 
 
 class TestPlayRoles(unittest.IsolatedAsyncioTestCase):
@@ -194,6 +212,9 @@ class TestPlayRoles(unittest.IsolatedAsyncioTestCase):
         "/static/./dashboard-play.html",
         "/bot/input",
         "/bot/./input",
+        "/bot/save_states",
+        "/bot/save_states/load",
+        "/bot/save_states/preview",
         "/play/../play/stream",
     ]
 
@@ -224,6 +245,128 @@ class TestPlayRoles(unittest.IsolatedAsyncioTestCase):
         client = await self.start(None)
         for path in self.PLAY:
             self.assertEqual((await client.get(path)).status, 200, path)
+        # public-branch: remove-end
+
+
+class TestSaveStates(unittest.TestCase):
+    def setUp(self):
+        self._directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self._directory.cleanup)
+        self.profile = Path(self._directory.name)
+        self.states = self.profile / "states"
+        self.states.mkdir()
+
+    def write(self, name, age):
+        file = self.states / name
+        file.write_bytes(b"\x89PNG state " + name.encode())
+        moment = time.time() - age
+        os.utime(file, (moment, moment))
+        return file
+
+    def test_no_states(self):
+        from modules.web.save_states import latest_save_states
+
+        self.assertEqual(latest_save_states(self.profile), {"latest": None, "latest_shiny": None})
+        self.states.rmdir()
+        self.assertEqual(latest_save_states(self.profile), {"latest": None, "latest_shiny": None})
+
+    def test_latest_and_latest_shiny(self):
+        from modules.web.save_states import latest_save_states
+
+        self.write("2026-12-01_10-00-00_Shiny_Wooper.ss1", 500)
+        self.write("2026-12-02_10-00-00_Shiny_Mr._Mime.ss1", 400)
+        self.write("2026-12-03_10-00-00_ShinyOnBlockList_Rattata.ss1", 300)
+        self.write("2026-12-04_10-00-00.ss1", 200)
+        self.write("2026-12-05_10-00-00_Manual.ss1", 100)
+        (self.states / "notes.txt").write_text("not a state")
+        result = latest_save_states(self.profile)
+        self.assertEqual(result["latest"]["name"], "2026-12-05_10-00-00_Manual.ss1")
+        self.assertEqual(result["latest"]["label"], "Manual")
+        self.assertIsNone(result["latest"]["shiny_species"])
+        self.assertEqual(result["latest_shiny"]["name"], "2026-12-02_10-00-00_Shiny_Mr._Mime.ss1")
+        self.assertEqual(result["latest_shiny"]["label"], "Shiny Mr. Mime")
+        self.write("2026-12-06_10-00-00.ss1", 50)
+        self.assertEqual(latest_save_states(self.profile)["latest"]["label"], "Made when the bot stopped")
+
+    def test_only_files_in_states_are_found(self):
+        from modules.web.save_states import find_save_state
+
+        file = self.write("2026-12-04_10-00-00.ss1", 0)
+        (self.profile / "current_state.ss1").write_bytes(b"x")
+        self.assertEqual(find_save_state(self.profile, file.name), file)
+        for name in ("../current_state.ss1", "current_state.ss1", "/etc/passwd", "..", ".ss1", "missing.ss1", None, 5):
+            self.assertIsNone(find_save_state(self.profile, name), name)
+
+
+class TestBotSaveStateApi(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        from modules.context import context
+        from modules.web import http
+
+        self._directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self._directory.cleanup)
+        profile = Path(self._directory.name)
+        (profile / "states").mkdir()
+        self.state = profile / "states" / "2026-12-01_10-00-00_Shiny_Wooper.ss1"
+        self.state.write_bytes(b"\x89PNG the state")
+        self.calls = []
+
+        test = self
+
+        class Emulator:
+            def reset_held_buttons(self):
+                test.calls.append("release")
+
+            def create_save_state(self, suffix=""):
+                test.calls.append(("save", suffix))
+
+            def load_save_state(self, state):
+                test.calls.append(("load", state))
+
+        async def run_now(callback):
+            return callback()
+
+        for patch in (
+            mock.patch.object(context, "profile", mock.Mock(path=profile), create=True),
+            mock.patch.object(context, "emulator", Emulator(), create=True),
+            mock.patch.object(context, "_current_bot_mode", "Soft Resets"),
+            mock.patch.object(type(context), "emulation_speed", mock.PropertyMock()),
+            mock.patch.object(context, "_update_gui", lambda: None),
+            mock.patch.object(http, "_run_via_work_queue", run_now),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.app = http.http_server("127.0.0.1", 0).app
+
+    async def asyncSetUp(self):
+        self.client = TestClient(TestServer(self.app))
+        await self.client.start_server()
+        self.addAsyncCleanup(self.client.close)
+
+    async def test_list_and_preview(self):
+        result = await (await self.client.get("/save_states")).json()
+        self.assertEqual(result["latest_shiny"]["name"], self.state.name)
+        response = await self.client.get("/save_states/preview", params={"name": self.state.name})
+        self.assertEqual(response.status, 200)
+        self.assertEqual(await response.read(), b"\x89PNG the state")
+        response = await self.client.get("/save_states/preview", params={"name": "../x.ss1"})
+        self.assertEqual(response.status, 404)
+
+    async def test_load_saves_first_and_switches_to_manual(self):
+        from modules.context import context
+
+        response = await self.client.post("/save_states/load", json={"name": self.state.name})
+        self.assertEqual(response.status, 200)
+        self.assertEqual((await response.json())["loaded"]["label"], "Shiny Wooper")
+        self.assertEqual(context.bot_mode, "Manual")
+        saves = [call for call in self.calls if call != "release"]
+        self.assertEqual(saves, [("save", "BeforeLoad"), ("load", b"\x89PNG the state")])
+        self.assertTrue(self.state.exists())
+
+    async def test_load_refuses_unknown_names(self):
+        response = await self.client.post("/save_states/load", json={"name": "../../stats.db"})
+        self.assertEqual(response.status, 404)
+        self.assertEqual(self.calls, [])
 
 
 if __name__ == "__main__":

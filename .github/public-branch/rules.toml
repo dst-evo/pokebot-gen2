@@ -1,0 +1,22 @@
+# What the `public` branch leaves out of `main`. Used by build.py, see README.md next to it.
+
+# Files and folders that are not in the public branch at all. A path ending in / is a folder.
+# Globs (*, ?) are allowed.
+remove = [
+    # this tool and its workflow
+    ".github/public-branch/",
+    ".github/workflows/public-branch.yml",
+]
+
+# The public branch must not contain any of these (regular expressions, case-insensitive). If a
+# change on main brings one in outside a remove block, the build fails and nothing is pushed,
+# so nothing of the private setup reaches the public branch by accident.
+forbidden = [
+    '\bportal\b',
+    'x-portal',
+    'play[-_]roles',
+    'pokebot_play',
+    'pk2db',
+    'dst-evo\.ch',
+    '--port 251\b',
+]

@@ -6,12 +6,26 @@ A web page that shows what the bot has encountered, and lets you watch and play 
 The menu button (☰, top left) opens the pages:
 
 - **Profiles**: [create, duplicate, rename, delete and switch profiles](#profiles-page-dashboardprofiles)
-- **Data**: the [Live](#live-page-dashboard), [History](#history-page-dashboardhistory) and
-  [Shinies](#shinies-page-dashboardshinies) pages
+- **Data**: the [Live](#live-page-dashboard), [History](#history-page-dashboardhistory),
+  [Shinies](#shinies-page-dashboardshinies) and [Guide](#guide-page-dashboardguide) pages
 - **Bot**: [Play](#play-page-dashboardplay) (live video, buttons and keyboard),
   [Settings](#settings-page-dashboardsettings) and About
 - **Settings**: edit the bot's config files, its run options, and restart it (see [Settings](#settings-page-dashboardsettings))
 - **About**: version, profile and credits
+
+## Status bar
+
+A bar at the top of every page (it stays there while you scroll) shows:
+
+- the bot's **mode** and **speed**, from the bot's HTTP API (`Not reachable` if the bot isn't running or
+  its `http_server` is off; hover it for the bot's current message)
+- the **last encounter**: Pokémon, level, how long ago and where (hover it for the encounter number,
+  DV sum and the length of the shiny phase). It turns yellow after 10 minutes without an encounter.
+- on the right, what the page itself has to say: the shiny phase and encounter rate on Live, when the
+  data was updated on History, how many shiny species you have on Shinies, whether you or the bot has
+  the buttons on Play, the helper's state on Settings, and the version on About
+
+It is updated every 5 seconds while the page is open.
 
 ## Live page (`/dashboard`)
 
@@ -67,6 +81,25 @@ A Gen 1 Pokémon counts as shiny if it is shiny once moved to Gen 2 (see
 Gen 1 games (or with a Gen 1 game picked), the count is out of 151, and #152–251 are hidden
 (a button shows them). The shinies come from the stats database, which always keeps shiny
 encounters, even with `log_encounters` off.
+
+## Guide page (`/dashboard/guide`)
+
+A walkthrough for a Professor Oak Challenge in Pokémon Crystal (catch and evolve everything you can
+before each badge), summarised from
+[Mewlax's guide](https://docs.google.com/document/d/1Np4qpfwQ_84w2jY5h8KPeIMJzxY-FOuV9SgSPexS70g/edit).
+It has 10 parts, one per badge (then the Elite Four and Kanto). Each part lists its places in order,
+with the Pokémon to catch there, how each one evolves, the time of day it appears and short notes.
+
+The top card shows the **current step**: the part comes from your badges, and the step is the first
+place in that part with something still to do: a Pokémon not yet owned in the Pokédex, or a story
+step not done yet (such as getting HM Surf). It lists what is left there. It also shows how many
+Pokémon you own against the guide's count for the end of the part, the map you're on and the time
+of day. Places from earlier parts that still have something to do are listed as **left behind**.
+
+The progress needs the bot's HTTP server (`http.yml`) and a Gen 2 game; Gold and Silver work too,
+but the guide follows Crystal. Without it, the page still shows the guide. The guide's text is
+`modules/web/static/guides/crystal-oak-challenge.json`, and the bot's `/guide` endpoint gives the
+progress.
 
 ## Settings page (`/dashboard/settings`)
 
@@ -157,15 +190,19 @@ Watch the game and play it yourself:
 - **Video** of the game screen, as large as fits in whole-pixel steps, so it stays sharp.
 - **On-screen buttons** (D-pad, A, B, Start, Select), which also work with touch on a phone, several at once.
 - **Keyboard**: the `gba:` keys from [`keys.yml`](Configuration%20-%20Key%20Mappings.md), the same as in the
-  bot's own window (by default arrow keys, X = A, Z = B, Enter = Start, Backspace = Select). The page lists them.
+  bot's own window (by default arrow keys, X = A, Z = B, Enter = Start, Backspace = Select).
+- **Play from savestate** offers the newest save state in the profile's `states/` directory and the newest one
+  the bot made for a shiny encounter, each with its picture and time. **Play** loads it and switches the bot to
+  Manual at 1× (**Hand back to the bot** returns to the mode it had). Where the game was is saved as a new save
+  state first (`..._BeforeLoad.ss1`), so it becomes the last savestate and nothing is lost; no save state is deleted.
 - **Take control** switches the bot to Manual at 1× speed (the bot only takes button presses in Manual mode).
   **Hand back to the bot** returns to the mode and speed it had before. The bot mode and speed can also be changed
   directly; that lasts until the bot restarts (the Settings page sets what it starts with).
 
 The buttons, and the mode and speed, need the bot's [HTTP server](Configuration%20-%20HTTP%20Server.md)
 (`http_server.enable: true`, on `127.0.0.1`). The standalone dashboard finds it through the profile's `http.yml`
-(or `--bot-api`), and passes only a few of its calls on: reading the bot's state, `/emulator` (mode and speed) and
-`/input` (buttons). The rest of the bot's API can't be reached through the dashboard.
+(or `--bot-api`), and passes only a few of its calls on: reading the bot's state, `/emulator` (mode and speed),
+`/input` (buttons) and `/save_states` (listing and loading the two save states above). The rest of the bot's API can't be reached through the dashboard.
 
 ### Video
 

@@ -40,8 +40,9 @@
 
         <section class="card">
             <h2>Run options</h2>
-            <p class="muted" style="margin-top: 0">What the bot starts with. They take effect when the bot restarts.
-                A different profile also needs the dashboard and its helper to restart.</p>
+            <p class="muted" style="margin-top: 0">What the bot starts with. After a restart the bot carries on with the mode and speed it last
+                ran with (also when they were changed live, or by the bot itself); saving here makes these the ones it
+                starts with. A different profile also needs the dashboard and its helper to restart.</p>
             <div class="fields">
                 <div class="field"><label for="run-profile">Profile</label><select class="input" id="run-profile"></select></div>
                 <div class="field"><label for="run-mode">Bot mode</label><select class="input" id="run-mode"></select></div>
@@ -50,10 +51,11 @@
             <div class="actions">
                 <button class="action primary" id="run-save" type="button" disabled>Save</button>
                 <button class="action" id="run-save-restart" type="button" disabled>Save and restart the bot</button>
-                <button class="action" id="run-apply" type="button" disabled title="Changes the running bot's mode and speed, without saving them for the next start">Apply now, without restart</button>
+                <button class="action" id="run-apply" type="button" disabled title="Changes the running bot's mode and speed right away. The bot keeps them after a restart.">Apply now, without restart</button>
                 <span class="muted" id="run-note"></span>
             </div>
             <div class="muted" id="run-live" style="font-size: 12px; margin-top: 8px"></div>
+            <div class="muted" id="run-resume" style="font-size: 12px; margin-top: 4px"></div>
             <div class="message" id="run-message"></div>
         </section>
 
@@ -261,6 +263,11 @@
         fillSelect($("run-mode"), options.modes, options.mode);
         fillSelect($("run-speed"), options.speeds, options.speed);
         $("run-note").textContent = options.file_exists ? "" : `Not saved yet: these are the defaults from the service file.`;
+        const last = options.last_run;
+        $("run-resume").textContent = last
+            ? `On restart it resumes: ${last.mode} at ${last.speed === "0" ? "max speed" : `${last.speed}×`}`
+                + (last.saved_at ? ` (last changed ${new Date(last.saved_at).toLocaleString()}).` : ".")
+            : "";
         updateRunButtons();
     }
 
@@ -298,11 +305,12 @@
         clearMessage("run-message");
         try {
             await botRequest("emulator", {bot_mode: $("run-mode").value, emulation_speed: Number($("run-speed").value)});
-            showMessage("run-message", "ok", "Applied to the running bot. Save as well to keep them after a restart.");
+            showMessage("run-message", "ok", "Applied to the running bot. It keeps them after a restart too.");
         } catch (error) {
             showMessage("run-message", "error", error.message);
         }
         await refreshLive();
+        refreshStatusBar();
     }
 
     async function saveRunOptions(restart) {

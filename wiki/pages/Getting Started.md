@@ -100,6 +100,7 @@ python pokebot.py [profile] [options]
   profile                   Start this profile directly, without the profile selection screen
   -m, --bot-mode MODE       Mode to start in, e.g. "Soft Resets" (default: Manual)
   -s, --emulation-speed N   0 (unthrottled), 1, 2, 3, 4, 8, 16 or 32 (default: 1)
+  -r, --resume              Start with the mode and speed this profile last ran with (if known)
   -hl, --headless           No window, console only
   -nv, --no-video           Start with video output off
   -na, --no-audio           Start with audio off
@@ -114,6 +115,10 @@ For example, a headless hunt at 8× speed:
 ```
 python pokebot.py crystal --headless --no-audio --no-video --bot-mode "Soft Resets" --emulation-speed 8
 ```
+
+The bot remembers the mode and speed it last ran with in each profile (`profiles/<profile>/last_run.json`,
+updated whenever either changes, also when the bot switches to Manual by itself). With `--resume` it starts
+with those again, and `--bot-mode` and `--emulation-speed` are only used when the profile has none yet.
 
 ## Debug mode
 

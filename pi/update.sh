@@ -5,7 +5,7 @@
 # Run it as your normal user:   ./pi/update.sh
 #
 #   pokebot.service            the bot itself, headless (profile, mode and speed: dashboard Settings page)
-#   pokebot-dashboard.service  the encounter dashboard on 127.0.0.1:251 (behind the login portal)
+#   pokebot-dashboard.service  the encounter dashboard (where it listens: see that file)
 #   pokebot-control.service    the helper the dashboard's Settings page uses to edit configs and
 #                              restart services (Unix socket only), plus its polkit rule
 #

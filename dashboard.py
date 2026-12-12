@@ -21,10 +21,12 @@ The Settings page can edit the config files and restart the bot, but this server
 itself: it only reads. It passes those requests on to the control helper (`control.py`), when it
 is started with `--control unix:/path/to/control.sock` (or `--control http://127.0.0.1:<port>`).
 Without `--control`, the Settings page says that changes are not possible from here.
+public-branch: remove-start
 
 Behind the login portal (raspi-portal), `--play-roles pokebot_play,admin` lets only users with one
 of these roles use the Play page (watch the video and press buttons); everyone else who may open
 the dashboard still sees the other pages, without Play in the menu.
+public-branch: remove-end
 """
 
 import argparse
@@ -138,18 +140,32 @@ class Forwarder:
 
 
 # What the dashboard passes on to the bot's own HTTP API (`/bot/...`): reading the game's and
-# the emulator's state, and the two calls the Play and Settings pages need to change something:
-# `emulator` (bot mode, speed) and `input` (which buttons are held; the bot only takes them in
-# Manual mode). Everything else in the bot's API (memory, RTC, WebRTC, ...) stays unreachable.
-BOT_API_GET = {"emulator", "input", "bot_modes", "fps", "party", "opponent", "game_state", "encounter_rate"}
-BOT_API_POST = {"emulator", "input"}
+# the emulator's state, and the calls the Play and Settings pages need to change something:
+# `emulator` (bot mode, speed), `input` (which buttons are held; the bot only takes them in
+# Manual mode) and `save_states/load` (play from the last or last shiny save state).
+# Everything else in the bot's API (memory, RTC, WebRTC, ...) stays unreachable.
+BOT_API_GET = {
+    "emulator",
+    "input",
+    "bot_modes",
+    "fps",
+    "party",
+    "opponent",
+    "game_state",
+    "encounter_rate",
+    "guide",
+    "save_states",
+    "save_states/preview",
+}
+BOT_API_POST = {"emulator", "input", "save_states/load"}
 
 
 # The Play page and what only it uses: the video, its settings, and sending buttons to the bot.
-PLAY_PATHS = ("/dashboard/play", "/play/", "/bot/input")
+PLAY_PATHS = ("/dashboard/play", "/play/", "/bot/input", "/bot/save_states")
 PLAY_PAGE_FILE = "dashboard-play.html"
 
 
+# public-branch: remove-start
 def play_allowed(request: web.Request, play_roles: set[str] | None) -> bool:
     """
     With `--play-roles`, only users with one of these roles may play. The roles come from the login
@@ -169,9 +185,10 @@ def is_play_request(request: web.Request) -> bool:
     if path.startswith("//"):
         path = path[1:]
     return (
-        path in ("/dashboard/play", "/bot/input", "/play")
+        path in ("/dashboard/play", "/bot/input", "/bot/save_states", "/play")
         or path.startswith("/play/")
         or path.startswith("/bot/input/")
+        or path.startswith("/bot/save_states/")
         or (path.startswith("/static/") and path.rsplit("/", 1)[-1].lower() == PLAY_PAGE_FILE)
     )
 
@@ -201,6 +218,7 @@ def play_guard(play_roles: set[str] | None):
     return middleware
 
 
+# public-branch: remove-end
 def bot_api_address(profile: str) -> str | None:
     """Where the bot's HTTP API listens, from the profile's `http.yml` (None if it is turned off)."""
     try:
@@ -251,11 +269,13 @@ def main() -> None:
         help="Where the bot's HTTP API listens (http://127.0.0.1:<port>), for the Play page and live changes on "
         "the Settings page. Default: from the profile's http.yml, if `http_server` is enabled there.",
     )
+    # public-branch: remove-start
     parser.add_argument(
         "--play-roles",
         help="Comma-separated roles that may use the Play page, from the login portal's X-Portal-Roles header "
         "(for example pokebot_play,admin). Without it, everyone who can open the dashboard may play.",
     )
+    # public-branch: remove-end
     parser.add_argument(
         "--control",
         help="Where the control helper (control.py) listens, as unix:/path/to/socket or http://127.0.0.1:<port>. "
@@ -277,6 +297,14 @@ def main() -> None:
 
     routes = web.RouteTableDef()
 
+    # public-branch: remove-start
+    play_roles = {r.strip() for r in args.play_roles.split(",") if r.strip()} if args.play_roles else None
+
+    @routes.get("/dashboard_access")
+    async def access(request: web.Request):
+        return web.json_response({"play": play_allowed(request, play_roles)})
+
+    # public-branch: remove-end
     @routes.get("/")
     @routes.get("/dashboard")
     async def index(request: web.Request):
@@ -286,6 +314,10 @@ def main() -> None:
     async def history_page(request: web.Request):
         raise web.HTTPFound(location=f"/static/dashboard-history.html{_query(request)}")
 
+    @routes.get("/dashboard/profiles")
+    async def profiles_page(request: web.Request):
+        raise web.HTTPFound(location=f"/static/dashboard-profiles.html{_query(request)}")
+
     @routes.get("/dashboard/shinies")
     async def shinies_page(request: web.Request):
         raise web.HTTPFound(location=f"/static/dashboard-shinies.html{_query(request)}")
@@ -293,6 +325,10 @@ def main() -> None:
     @routes.get("/dashboard/settings")
     async def settings_page(request: web.Request):
         raise web.HTTPFound(location=f"/static/dashboard-settings.html{_query(request)}")
+
+    @routes.get("/dashboard/guide")
+    async def guide_page(request: web.Request):
+        raise web.HTTPFound(location=f"/static/dashboard-guide.html{_query(request)}")
 
     @routes.get("/dashboard/play")
     async def play_page(request: web.Request):
@@ -311,6 +347,10 @@ def main() -> None:
         return web.json_response(
             await asyncio.to_thread(dashboard_data.snapshot, None, request.query.get("game") or None)
         )
+
+    @routes.get("/dashboard_status")
+    async def status(request: web.Request):
+        return web.json_response(await asyncio.to_thread(dashboard_data.status, request.query.get("game") or None))
 
     @routes.get("/dashboard_history")
     async def history(request: web.Request):
@@ -335,12 +375,6 @@ def main() -> None:
         except ValueError:
             fps = 15
         return await live_view_stream(request, live_view, fps)
-
-    play_roles = {r.strip() for r in args.play_roles.split(",") if r.strip()} if args.play_roles else None
-
-    @routes.get("/dashboard_access")
-    async def access(request: web.Request):
-        return web.json_response({"play": play_allowed(request, play_roles)})
 
     @routes.get("/play/settings")
     async def play_config(request: web.Request):
@@ -390,7 +424,12 @@ def main() -> None:
 
     routes.static("/static", static_path)
 
+    # public-branch: remove-start
     app = web.Application(client_max_size=1024 * 1024, middlewares=[play_guard(play_roles)])
+    # public-branch: remove-end
+    # public-branch: public-only-start
+    # app = web.Application(client_max_size=1024 * 1024)
+    # public-branch: public-only-end
     app.add_routes(routes)
     for forwarder in (control, bot):
         if forwarder is not None:
