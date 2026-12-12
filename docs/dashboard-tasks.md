@@ -72,10 +72,13 @@ Show only the game, for example `Pokémon Crystal`, instead of `Pokémon Crystal
 
 ## Security (from the first review)
 
+<!-- public-branch: remove-start -->
 ### 12. Apply the role check to Settings and Profiles too
 **Files:** `dashboard.py` (`play_guard`, `/control/{tail}`)
 
 With `--play-roles`, only Play is restricted. Every logged-in user can still edit configs, delete profiles and restart services through `/control/*`. Add a check for `/control/*` that writes anything, with its own flag (for example `--admin-roles`) or the Play roles.
+
+<!-- public-branch: remove-end -->
 
 ### 13. Stop other websites from controlling the bot through its HTTP API
 **Files:** `modules/web/http.py`
