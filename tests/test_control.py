@@ -87,6 +87,32 @@ class TestConfigFiles(unittest.TestCase):
         self.assertEqual(result["id"], "shared/http.yml")
         self.assertIn("http_server:", (self.profiles / "http.yml").read_text())
 
+    def test_update_top_level_adds_a_missing_setting_with_its_comments(self):
+        path = self.profiles / "battle.yml"
+        path.write_text("# mine\npickup: true  # keep\n")
+        self.assertEqual(self.files.setting_values("battle.yml", ["auto_catch"])["values"], {"auto_catch": True})
+        result = self.files.update_top_level("battle.yml", {"auto_catch": False})
+        self.assertEqual(result["id"], "shared/battle.yml")
+        self.assertIsNotNone(result["backup"])
+        content = path.read_text()
+        self.assertTrue(content.startswith("# mine\npickup: true  # keep\n"))
+        self.assertIn("# Auto Catching:", content)
+        self.assertIn("auto_catch: false\n", content)
+        self.assertEqual(self.files.setting_values("battle.yml", ["auto_catch"])["values"], {"auto_catch": False})
+        # An existing setting is changed in place.
+        self.files.update_top_level("battle.yml", {"auto_catch": True})
+        self.assertEqual(path.read_text().count("auto_catch:"), 1)
+        self.assertIn("auto_catch: true\n", path.read_text())
+        with self.assertRaises(ConfigError):
+            self.files.update_top_level("battle.yml", {"pickup_threshold": 99})
+
+    def test_update_top_level_uses_the_profile_file_if_there_is_one(self):
+        (self.profiles / "testing" / "battle.yml").write_text("pickup: false\n")
+        result = self.files.update_top_level("battle.yml", {"save_after_catching": True})
+        self.assertEqual(result["id"], "profile/battle.yml")
+        self.assertIn("save_after_catching: true", (self.profiles / "testing" / "battle.yml").read_text())
+        self.assertNotIn("save_after_catching", (self.profiles / "battle.yml").read_text())
+
     def test_unknown_or_sneaky_ids_are_refused(self):
         for file_id in ("shared/../../etc/passwd", "profile/customcatchfilters.py", "shared/metadata.yml", ""):
             with self.assertRaises(ConfigError):
@@ -261,6 +287,21 @@ class TestControlApp(unittest.IsolatedAsyncioTestCase):
         response = await self.client.post("/live_view", json={"enable": True, "fps": 10})
         self.assertEqual(response.status, 200)
         self.assertIn("fps: 10", (self.profiles / "testing" / "http.yml").read_text())
+
+    async def test_catching(self):
+        response = await self.client.get("/catching")
+        data = await response.json()
+        self.assertEqual(data["values"], {"auto_catch": True, "save_after_catching": False})
+        for bad in ({}, {"auto_catch": "yes"}, {"save_after_catching": 1}):
+            response = await self.client.post("/catching", json=bad)
+            self.assertEqual(response.status, 400)
+        response = await self.client.post("/catching", json={"auto_catch": False, "save_after_catching": True})
+        self.assertEqual(response.status, 200)
+        content = (self.profiles / "battle.yml").read_text()
+        self.assertIn("auto_catch: false", content)
+        self.assertIn("save_after_catching: true", content)
+        data = await (await self.client.get("/catching")).json()
+        self.assertEqual(data["values"], {"auto_catch": False, "save_after_catching": True})
 
     async def test_validate_reports_problems_without_failing(self):
         response = await self.client.post("/file/validate", json={"id": "shared/battle.yml", "content": "pickup: 5x"})

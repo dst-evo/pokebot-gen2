@@ -9,6 +9,8 @@ user can open. The helper can do exactly this and nothing else:
 - read and write the bot's YAML config files (the shared ones in `profiles/` and the
   profile's own overrides in `profiles/<profile>/`), after checking them against the same
   schemas the bot uses, with a backup of the old version;
+- change single settings that the Settings page has its own controls for (such as what
+  the bot does when it finds a shiny), the same way, keeping the rest of the file;
 - write the run options (profile, bot mode, emulation speed) that the systemd services
   read from `profiles/_service.env`, and the mode and speed the bot resumes with
   (`profiles/<profile>/last_run.json`);
@@ -36,6 +38,8 @@ BACKUP_DIRECTORY_NAME = "_config-backups"
 RUN_OPTIONS_FILE_NAME = "_service.env"
 EMULATION_SPEEDS = ["0", "1", "2", "3", "4", "8", "16", "32"]
 SERVICE_ACTIONS = ("start", "stop", "restart")
+# The battle.yml settings the Settings page's "When the bot finds a shiny" card changes.
+CATCHING_SETTINGS = ["auto_catch", "save_after_catching"]
 
 
 def _sha(content: str | None) -> str:
@@ -239,8 +243,6 @@ class ConfigFiles:
         the template, and a missing section is first added from the template. Checked and backed
         up like any other save.
         """
-        import io
-
         from ruamel.yaml import YAML
 
         file_id = self.in_use_id(name)
@@ -262,6 +264,64 @@ class ConfigFiles:
             raise ConfigError(f"'{section}' in {name} is not a section with settings.")
         for key, value in values.items():
             data[section][key] = value
+        return self._write_yaml(file_id, yaml, data, current)
+
+    def update_top_level(self, name: str, values: dict) -> dict:
+        """
+        Like `update_section()`, for settings at the top of a file (such as `auto_catch` in
+        battle.yml). A setting the file doesn't have yet is added with the template's comments.
+        """
+        from ruamel.yaml import YAML
+
+        file_id = self.in_use_id(name)
+        current = self._read_text(self.get(file_id).path)
+        content = current if current is not None else (self._read_text(self.template_path / name) or "")
+        yaml = YAML()
+        yaml.preserve_quotes = True
+        data = yaml.load(content)
+        if data is None:
+            data = {}
+        if not isinstance(data, dict):
+            raise ConfigError(f"{name} does not contain settings that can be changed here.")
+        missing = [key for key in values if key not in data]
+        if missing:
+            template = {
+                s["key"]: s["text"] for s in template_sections(self._read_text(self.template_path / name) or "")
+            }
+            for key in missing:
+                if key in template:
+                    content = content.rstrip("\n") + "\n\n" + template[key]
+            data = yaml.load(content) or data
+        for key, value in values.items():
+            data[key] = value
+        return self._write_yaml(file_id, yaml, data, current)
+
+    def setting_values(self, name: str, keys: list[str]) -> dict:
+        """The values the bot uses for `keys` of `name` (from the file in use, else the defaults)."""
+        from ruamel.yaml import YAML
+
+        file_id = self.in_use_id(name)
+        file = self.get(file_id)
+        content = self._read_text(file.path)
+        try:
+            data = YAML(typ="safe").load(content or "") or {}
+        except Exception:
+            data = {}
+        if not isinstance(data, dict):
+            data = {}
+        defaults = file.schema()
+        values = {key: data.get(key, getattr(defaults, key)) for key in keys}
+        return {
+            "values": values,
+            "id": file_id,
+            "path": file.path.relative_to(self.profiles_path.parent).as_posix(),
+            "exists": content is not None,
+        }
+
+    def _write_yaml(self, file_id: str, yaml, data, current: str | None) -> dict:
+        import io
+
+        file = self.get(file_id)
         output = io.StringIO()
         yaml.dump(data, output)
         result = self.write(file_id, output.getvalue(), _sha(current))
@@ -633,6 +693,19 @@ def build_control_app(config_files: ConfigFiles, run_options: RunOptions, servic
         if not isinstance(enable, bool) or not isinstance(fps, (int, float)) or isinstance(fps, bool):
             raise ConfigError("'enable' must be true or false, and 'fps' a number.")
         result = config_files.update_section("http.yml", "live_view", {"enable": enable, "fps": fps})
+        return web.json_response({"ok": True, **result})
+
+    @routes.get("/catching")
+    async def read_catching(request: web.Request):
+        return web.json_response(config_files.setting_values("battle.yml", CATCHING_SETTINGS))
+
+    @routes.post("/catching")
+    async def write_catching(request: web.Request):
+        body = await json_body(request)
+        values = {key: body[key] for key in CATCHING_SETTINGS if key in body}
+        if not values or any(not isinstance(value, bool) for value in values.values()):
+            raise ConfigError(f"Send {' and/or '.join(CATCHING_SETTINGS)}, each true or false.")
+        result = config_files.update_top_level("battle.yml", values)
         return web.json_response({"ok": True, **result})
 
     @routes.post("/run_options")
