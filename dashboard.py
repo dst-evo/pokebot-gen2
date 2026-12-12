@@ -286,6 +286,10 @@ def main() -> None:
     async def history_page(request: web.Request):
         raise web.HTTPFound(location=f"/static/dashboard-history.html{_query(request)}")
 
+    @routes.get("/dashboard/profiles")
+    async def profiles_page(request: web.Request):
+        raise web.HTTPFound(location=f"/static/dashboard-profiles.html{_query(request)}")
+
     @routes.get("/dashboard/shinies")
     async def shinies_page(request: web.Request):
         raise web.HTTPFound(location=f"/static/dashboard-shinies.html{_query(request)}")

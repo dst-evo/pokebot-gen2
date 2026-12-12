@@ -1,5 +1,5 @@
 [Unit]
-Description=Pokebot control helper (for the dashboard's Settings page)
+Description=Pokebot control helper (for the dashboard's Settings and Profiles pages)
 After=network-online.target
 
 [Service]
@@ -14,6 +14,8 @@ After=network-online.target
 #     own schemas first, with a backup of the old version in profiles/_config-backups/
 #     (never Python files such as customcatchfilters.py),
 #   - write the run options (profile, mode, speed) to profiles/_service.env,
+#   - create, duplicate and rename profiles, and "delete" them by moving them to profiles/_trash/
+#     (it never erases a profile, a save or a state; see modules/web/profiles_control.py),
 #   - start/stop/restart pokebot, and restart pokebot-dashboard and itself (allowed by the polkit
 #     rule pi/update.sh installs; nothing else), and show their logs.
 User=pi

@@ -5,6 +5,7 @@
 A web page that shows what the bot has encountered, and lets you watch and play the game. All its pages (and the bot's own web UI at `/`) use the same dark palette; there is no light theme.
 The menu button (☰, top left) opens the pages:
 
+- **Profiles**: [create, duplicate, rename, delete and switch profiles](#profiles-page-dashboardprofiles)
 - **Data**: the [Live](#live-page-dashboard), [History](#history-page-dashboardhistory) and
   [Shinies](#shinies-page-dashboardshinies) pages
 - **Bot**: [Play](#play-page-dashboardplay) (live video, buttons and keyboard),
@@ -97,6 +98,33 @@ python dashboard.py <profile> --control http://127.0.0.1:8890
 
 (Anything on that PC can reach a port, so use the Unix socket, `--socket`, for anything that runs
 for longer.) The bot's own `/dashboard` has the menu too, but its Settings page is read-only.
+
+## Profiles page (`/dashboard/profiles`)
+
+Every profile in `profiles/`, with its game, when it was last played, its save backups and states,
+and its size. **Active** marks the profile the bot starts with.
+
+- **Make active**: the bot starts with this profile from now on (its bot mode and speed stay as
+  they are). The bot, the dashboard and the control helper restart, and the page reloads once
+  the dashboard is back with the new profile.
+- **Files**: the current save game and save state, the save backups (the bot keeps the newest 25)
+  and the states, each to download.
+- **Duplicate**: a copy with the save, states, save backups and the profile's own config files,
+  with or without the stats database.
+- **Rename**.
+- **Delete**: moves the profile to `profiles/_trash/`, with everything in it. Nothing is erased:
+  **Deleted profiles** at the bottom of the page restores it. To free the space, remove the folder
+  in `profiles/_trash/` yourself. You have to type the profile's name to confirm.
+- **New profile**: a name and one of the ROMs in `roms/`. Start a new game, or upload a save game
+  (`.sav`) or an mGBA save state (`.ss0`–`.ss9`, or a `.ss1` from another profile). A save state
+  must belong to the chosen ROM.
+
+The active profile (and the one the bot runs right now) can't be renamed or deleted; make another
+one active first. The same goes for a profile whose stats database another profile writes into
+(`shared_stats_database` in `logging.yml`). Profile names have no spaces.
+
+Like the Settings page, this page changes things through the control helper (see
+[Settings](#settings-page-dashboardsettings)); without it, it only says so.
 
 ## Several games in one database
 

@@ -238,6 +238,13 @@ dialog.popup::backdrop { background: rgba(0, 0, 0, .55); }
 .shiny-info { flex: 1 1 260px; display: grid; gap: 3px; min-width: 0; }
 .shiny-export { flex: none; }
 
+/* Profiles page */
+.popup-sub { font-size: 12px; font-weight: 500; color: var(--text-secondary); margin: 14px 0 4px; }
+.popup-sub:first-child { margin-top: 0; }
+dialog.popup label.check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+dialog.popup p { margin: 0 0 10px; }
+.actions.row-actions { justify-content: flex-end; flex-wrap: nowrap; }
+
 /* Settings and About pages */
 .page-narrow { max-width: 1080px; }
 .stack { display: grid; gap: 12px; }
