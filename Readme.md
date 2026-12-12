@@ -134,7 +134,7 @@ palette.
 
 | Menu         | Page         | URL                   | What it shows |
 |--------------|--------------|-----------------------|---------------|
-| **Profiles** | **Profiles** | `/dashboard/profiles` | All profiles (game, last played, save backups, states, size): make one active (restarts the bot), download saves and states, duplicate, rename, delete (moved to `profiles/_trash/`, can be restored), and create a new profile from a ROM, a `.sav` or a save state |
+| **Profiles** | **Profiles** | `/dashboard/profiles` | All profiles (game, last played, save backups, states, size): make one active (restarts the bot), download saves and states, load an earlier save backup, state or uploaded file, duplicate, rename, delete (moved to `profiles/_trash/`, can be restored), and create a new profile from a ROM, a `.sav` or a save state |
 | **Data**     | **Live**     | `/dashboard`          | Encounters per hour (with a 24 h chart), the current phase and the odds a shiny would have shown up by now, totals per species, DV records and near misses **for the current phase**, the last 25 encounters, and the shiny log |
 | **Data**     | **History**  | `/dashboard/history`  | Shinies found vs. expected (luck), phase lengths, activity heatmap (weekday × hour), DV distributions vs. random, Hidden Power types, **all-time DV records**, and a table of all shiny phases |
 | **Data**     | **Shinies**  | `/dashboard/shinies`  | A shiny Pokédex of all 251 Pokémon (greyed out until caught shiny): first caught, where, DVs, and every shiny with a `.pk1`/`.pk2` export |
