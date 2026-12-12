@@ -15,13 +15,7 @@
         <div class="status"><span class="dot" id="status-dot"></span><span id="status-text">Loading…</span></div>
     </header>
 
-    <section class="card" id="unavailable-card" style="display: none; margin-bottom: 12px">
-        <h2>Profiles can't be changed from here</h2>
-        <p id="unavailable-reason" class="muted"></p>
-        <p class="muted">The dashboard itself only reads. Changes go through its control helper
-            (<code>control.py</code>). On a PC, start it with <code>python control.py &lt;profile&gt; --port 8890</code>
-            and the dashboard with <code>--control http://127.0.0.1:8890</code>.</p>
-    </section>
+    <section class="card" id="unavailable-card" style="display: none; margin-bottom: 12px"></section>
 
     <div class="stack" id="content" style="display: none">
         <section class="card">
@@ -59,7 +53,7 @@
             <div class="fields">
                 <div class="field"><label for="new-name">Name</label><input class="input" id="new-name" maxlength="40" placeholder="e.g. crystal-2" autocomplete="off"></div>
                 <div class="field"><label for="new-rom">ROM</label><select class="input" id="new-rom"></select></div>
-                <div class="field"><label for="new-file">Save game or save state (optional)</label><input class="input" id="new-file" type="file" accept=".sav,.ss0,.ss1,.ss2,.ss3,.ss4,.ss5,.ss6,.ss7,.ss8,.ss9,.png"></div>
+                <div class="field"><label for="new-file">Save game or save state (optional)</label><input class="input" id="new-file" type="file"></div>
             </div>
             <div class="actions">
                 <button class="action primary" id="create" type="button">Create profile</button>
@@ -83,36 +77,12 @@
     </div>
 </main>
 
-<dialog class="popup" id="popup" aria-labelledby="popup-title">
-    <div class="popup-head">
-        <h2 id="popup-title"></h2>
-        <button type="button" class="popup-close" aria-label="Close">×</button>
-    </div>
-    <div id="popup-body"></div>
-    <div class="actions" id="popup-actions" style="margin-top: 12px"></div>
-    <div class="message" id="popup-message"></div>
-</dialog>
-
 <script src="dashboard-common.js"></script>
 <script>
     initMenu("profiles");
 
     let overview = null;
-
-    function showMessage(id, kind, text) {
-        $(id).className = `message ${kind}`;
-        $(id).textContent = text;
-    }
-
-    function clearMessage(id) {
-        $(id).className = "message";
-        $(id).textContent = "";
-    }
-
-    function setStatus(kind, text) {
-        $("status-dot").className = `dot ${kind}`;
-        $("status-text").textContent = text;
-    }
+    $("new-file").accept = SAVE_FILE_ACCEPT;
 
     function formatSize(bytes) {
         if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
@@ -128,8 +98,7 @@
             overview = await controlRequest("profiles");
         } catch (error) {
             $("content").style.display = "none";
-            $("unavailable-card").style.display = "";
-            $("unavailable-reason").textContent = error.message;
+            renderUnavailableCard($("unavailable-card"), "Profiles", error.message);
             setStatus("error", "Control helper not available");
             return;
         }
@@ -173,11 +142,42 @@
         }));
     }
 
+    /**
+     * Short names for the ROMs: only the game (Pokémon Crystal). Where two ROMs would get the same name,
+     * what tells them apart is added: the revision (Rev 1), else the language. The file name is in the tooltip.
+     */
+    function romLabels(roms) {
+        const labels = new Map();
+        const byName = new Map();
+        for (const rom of roms) {
+            const name = rom.display_name || rom.game_name;
+            byName.set(name, [...(byName.get(name) || []), rom]);
+        }
+        for (const [name, group] of byName) {
+            const revisions = new Set(group.map(rom => rom.revision));
+            const languages = new Set(group.map(rom => rom.language));
+            for (const rom of group) {
+                const extra = [];
+                if (group.length > 1 && revisions.size > 1 && rom.revision) extra.push(`Rev ${rom.revision}`);
+                if (group.length > 1 && languages.size > 1) extra.push(rom.language);
+                labels.set(rom.id, extra.length ? `${name} (${extra.join(", ")})` : name);
+            }
+        }
+        // Still the same (two copies of one ROM): then the file name it is.
+        const counts = new Map();
+        for (const label of labels.values()) counts.set(label, (counts.get(label) || 0) + 1);
+        for (const rom of roms) {
+            if (counts.get(labels.get(rom.id)) > 1) labels.set(rom.id, `${labels.get(rom.id)} – ${rom.id}`);
+        }
+        return labels;
+    }
+
     function renderRoms() {
         const select = $("new-rom");
         const previous = select.value;
+        const labels = romLabels(overview.roms);
         select.innerHTML = overview.roms.map(rom =>
-            `<option value="${escapeHtml(rom.id)}">${escapeHtml(rom.game_name)} (${escapeHtml(rom.id)})</option>`).join("");
+            `<option value="${escapeHtml(rom.id)}" title="${escapeHtml(rom.id)}">${escapeHtml(labels.get(rom.id))}</option>`).join("");
         if (overview.roms.some(r => r.id === previous)) select.value = previous;
         $("create").disabled = overview.roms.length === 0;
         $("create-note").textContent = overview.roms.length ? "" : "There is no supported ROM in roms/.";
@@ -197,43 +197,8 @@
         }));
     }
 
-    // --- The popup: one question at a time ---------------------------------------------------
-
-    function openPopup(title, bodyHtml, buttons) {
-        $("popup-title").textContent = title;
-        $("popup-body").innerHTML = bodyHtml;
-        clearMessage("popup-message");
-        $("popup-actions").innerHTML = "";
-        for (const {label, kind, action} of buttons) {
-            const button = document.createElement("button");
-            button.type = "button";
-            button.className = `action ${kind || ""}`;
-            button.textContent = label;
-            button.addEventListener("click", async () => {
-                const all = $("popup-actions").querySelectorAll("button");
-                all.forEach(b => b.disabled = true);
-                try {
-                    await action();
-                } catch (error) {
-                    showMessage("popup-message", "error", error.message);
-                } finally {
-                    all.forEach(b => b.disabled = false);
-                }
-            });
-            $("popup-actions").append(button);
-        }
-        const cancel = document.createElement("button");
-        cancel.type = "button";
-        cancel.className = "action";
-        cancel.textContent = buttons.length ? "Cancel" : "Close";
-        cancel.addEventListener("click", () => $("popup").close());
-        $("popup-actions").append(cancel);
-        $("popup").showModal();
-        $("popup-body").querySelector("input")?.focus();
-    }
-
     async function done(message) {
-        $("popup").close();
+        closePopup();
         await load();
         showMessage("profiles-message", "ok", message);
     }
@@ -241,39 +206,20 @@
     function askActivate(profile) {
         const restart = overview.systemd;
         openPopup(`Make ${profile.name} active`, `
-            <p>The bot will start with <strong>${escapeHtml(profile.name)}</strong> (${escapeHtml(profile.game)}),
-               keeping its current bot mode and speed.</p>
+            <p>The bot will start with <strong>${escapeHtml(profile.name)}</strong> (${escapeHtml(profile.game)}).
+               ${profile.last_run
+                    ? `It carries on where it left off: ${escapeHtml(profile.last_run.mode)} at ${escapeHtml(speedText(profile.last_run.speed))}.`
+                    : "It starts with the bot mode and speed the bot has now (Manual, if its game doesn't have that mode)."}</p>
             ${restart
-                ? "<p>The bot, the dashboard and the control helper restart now. The bot saves its state when it stops. This page reloads once the dashboard is back.</p>"
+                ? "<p>The bot, the dashboard and the control helper restart now. The bot saves its state when it stops. This page reloads once all three are back.</p>"
                 : "<p class=\"muted\">There is no systemd here: restart the bot and the dashboard yourself afterwards.</p>"}
             ${profile.rom_available ? "" : '<p class="message warn" style="display: block">This profile\'s ROM is not in roms/, so the bot cannot start with it.</p>'}`,
             [{label: restart ? "Make active and restart" : "Make active", kind: "primary", action: async () => {
-                const result = await controlRequest("profiles/activate", {name: profile.name, restart});
-                if (result.restarting.length) {
-                    showMessage("popup-message", "ok", "Restarting… This page reloads when the dashboard is back.");
-                    waitForProfile(profile.name);
-                } else {
+                const result = await restartAll(profile.name, restart, "popup-message");
+                if (!result.restarting.length) {
                     await done(`${profile.name} is the active profile now. It is used from the next start.`);
                 }
             }}]);
-    }
-
-    async function waitForProfile(name) {
-        const started = Date.now();
-        await new Promise(resolve => setTimeout(resolve, 3000));
-        while (Date.now() - started < 120000) {
-            try {
-                const about = await (await fetch("/dashboard_about", {cache: "no-store"})).json();
-                if (about.profile === name) {
-                    location.reload();
-                    return;
-                }
-            } catch (error) {
-                // The dashboard is restarting.
-            }
-            await new Promise(resolve => setTimeout(resolve, 2000));
-        }
-        showMessage("popup-message", "warn", "The dashboard has not come back with the new profile yet. Check the services on the Settings page.");
     }
 
     async function showFiles(profile) {
@@ -302,7 +248,7 @@
                 Edit config files on the Settings page of the active profile.</p>
             <h3 class="popup-sub">Load a file from your computer</h3>
             <div class="actions">
-                <input class="input" id="load-file" type="file" accept=".sav,.ss0,.ss1,.ss2,.ss3,.ss4,.ss5,.ss6,.ss7,.ss8,.ss9,.png">
+                <input class="input" id="load-file" type="file" accept="${SAVE_FILE_ACCEPT}">
                 <button class="action" type="button" id="load-upload">Load file</button>
             </div>
             <p class="muted">A save game (<code>.sav</code>) or an mGBA save state for this profile's ROM becomes its current
@@ -317,7 +263,7 @@
                 return;
             }
             try {
-                const upload = {name: file.name, content: await readFile(file)};
+                const upload = {name: file.name, content: await readFileAsBase64(file)};
                 askLoad(profile, {upload}, file.name, /\.sav$/i.test(file.name) ? "save" : "state");
             } catch (error) {
                 showMessage("popup-message", "error", error.message);
@@ -406,22 +352,13 @@
 
     // --- New profile -------------------------------------------------------------------------
 
-    function readFile(file) {
-        return new Promise((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(reader.result.split(",", 2)[1] || "");
-            reader.onerror = () => reject(new Error(`Could not read ${file.name}.`));
-            reader.readAsDataURL(file);
-        });
-    }
-
     $("create").addEventListener("click", async () => {
         clearMessage("create-message");
         $("create").disabled = true;
         try {
             const file = $("new-file").files[0];
             const body = {name: $("new-name").value, rom: $("new-rom").value};
-            if (file) body.upload = {name: file.name, content: await readFile(file)};
+            if (file) body.upload = {name: file.name, content: await readFileAsBase64(file)};
             const result = await controlRequest("profiles/create", body);
             $("new-name").value = "";
             $("new-file").value = "";
@@ -435,7 +372,6 @@
     });
 
     $("refresh").addEventListener("click", load);
-    $("popup").querySelector(".popup-close").addEventListener("click", () => $("popup").close());
     load();
 </script>
 </body>

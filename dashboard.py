@@ -247,9 +247,12 @@ def play_settings(profile: str) -> dict:
     profile_path = get_base_path() / "profiles" / profile
     if profile_path.is_dir():
         config.load(profile_path, strict=False)
+    from modules.last_run import EMULATION_SPEEDS
+
     return {
         "keys": config.keys.gba.model_dump(),
         "live_view": {"enable": config.http.live_view.enable, "fps": config.http.live_view.fps},
+        "speeds": list(EMULATION_SPEEDS),
     }
 
 
@@ -340,7 +343,13 @@ def main() -> None:
 
     @routes.get("/dashboard_about")
     async def about(request: web.Request):
-        return web.json_response(about_info(args.profile, "dashboard.py", control is not None))
+        from modules.web.control import active_profile
+
+        info = about_info(args.profile, "dashboard.py", control is not None)
+        # The profile the services start with (profiles/_service.env): the Profiles page checks it
+        # when its request to switch profiles got no answer.
+        info["active_profile"] = active_profile(get_base_path() / "profiles")
+        return web.json_response(info)
 
     @routes.get("/dashboard_data")
     async def data(request: web.Request):

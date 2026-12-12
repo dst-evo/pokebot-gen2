@@ -7,8 +7,8 @@ Wants=network-online.target
 # Installed by pi/update.sh, which fills in the real user and folder.
 User=pi
 WorkingDirectory=/home/pi/pokebot-gen2
-# The profile, mode and speed (1-32, 0 = unthrottled) are set on the dashboard's Settings page,
-# which writes them to profiles/_service.env. Until that file exists, these defaults are used.
+# The profile (dashboard's Profiles page), mode and speed (Play page; 1-32, 0 = unthrottled) are
+# written to profiles/_service.env. Until that file exists, these defaults are used.
 # With --resume the bot starts with the mode and speed it last ran with in this profile
 # (profiles/<profile>/last_run.json, also changed live from the dashboard or the bot itself);
 # POKEBOT_MODE and POKEBOT_SPEED are then only used the first time.

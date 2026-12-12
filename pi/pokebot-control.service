@@ -13,7 +13,7 @@ After=network-online.target
 #   - edit the YAML config files in profiles/ and profiles/<profile>/, checked against the bot's
 #     own schemas first, with a backup of the old version in profiles/_config-backups/
 #     (never Python files such as customcatchfilters.py),
-#   - write the run options (profile, mode, speed) to profiles/_service.env,
+#   - write the profile, mode and speed the services start with to profiles/_service.env,
 #   - create, duplicate and rename profiles, and "delete" them by moving them to profiles/_trash/
 #     (it never erases a profile, a save or a state; see modules/web/profiles_control.py),
 #   - start/stop/restart pokebot, and restart pokebot-dashboard and itself (allowed by the polkit

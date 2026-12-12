@@ -369,5 +369,73 @@ class TestBotSaveStateApi(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.calls, [])
 
 
+class TestHandBack(unittest.IsolatedAsyncioTestCase):
+    """The mode to hand back to is kept in the bot, so "Hand back" works from any device."""
+
+    def setUp(self):
+        from modules.context import context
+        from modules.web import http
+
+        speed = {"value": 8}
+        emulator = mock.Mock()
+        emulator.get_throttle = lambda: speed["value"] != 0
+        emulator.get_speed_factor = lambda: speed["value"]
+        emulator.set_throttle = lambda on: speed.update(value=speed["value"] if on else 0)
+        emulator.set_speed_factor = lambda factor: speed.update(value=factor)
+        emulator.get_frame_count.return_value = 0
+        emulator.get_current_fps.return_value = 0
+        emulator.get_current_time_spent_in_bot_fraction.return_value = 0
+        emulator.get_video_enabled.return_value = True
+        emulator.get_audio_enabled.return_value = False
+
+        rom = mock.Mock(is_gen1=False, game_title="PM_CRYSTAL", game_name="Crystal", language="E", revision=0)
+
+        async def run_now(callback):
+            return callback()
+
+        for patch in (
+            mock.patch.object(context, "profile", mock.Mock(path=Path("testing"), rom=rom), create=True),
+            mock.patch.object(context, "emulator", emulator, create=True),
+            mock.patch.object(context, "_current_bot_mode", "Spin"),
+            mock.patch.object(context, "_update_gui", lambda: None),
+            mock.patch.object(http, "_run_via_work_queue", run_now),
+            mock.patch.object(http, "hand_back_to", None),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.app = http.http_server("127.0.0.1", 0).app
+
+    async def asyncSetUp(self):
+        self.client = TestClient(TestServer(self.app))
+        await self.client.start_server()
+        self.addAsyncCleanup(self.client.close)
+
+    async def post(self, body):
+        return await self.client.post("/emulator", json=body)
+
+    async def test_take_control_and_hand_back(self):
+        response = await self.post({"take_control": True})
+        self.assertEqual(response.status, 200)
+        state = await response.json()
+        self.assertEqual((state["bot_mode"], state["emulation_speed"]), ("Manual", 1))
+        self.assertEqual(state["hand_back"], {"bot_mode": "Spin", "emulation_speed": 8})
+        # Another device (another client) can hand back.
+        response = await self.post({"hand_back": True})
+        self.assertEqual(response.status, 200)
+        state = await response.json()
+        self.assertEqual((state["bot_mode"], state["emulation_speed"]), ("Spin", 8))
+        self.assertIsNone(state["hand_back"])
+        # Nothing to hand back now.
+        self.assertEqual((await self.post({"hand_back": True})).status, 409)
+
+    async def test_nothing_to_hand_back_without_take_control(self):
+        await self.post({"bot_mode": "Manual"})
+        self.assertEqual((await self.post({"hand_back": True})).status, 409)
+
+    async def test_shortcuts_are_sent_alone(self):
+        self.assertEqual((await self.post({"take_control": True, "bot_mode": "Spin"})).status, 422)
+        self.assertEqual((await self.post({"hand_back": False})).status, 422)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -57,7 +57,7 @@ class TestProfiles(unittest.TestCase):
 
         self.rom_file = root / "crystal.gbc"
         self.rom_file.write_bytes(b"not really a ROM")
-        self.rom = RomInfo(self.rom_file, "Pokémon Crystal", "BYT", 0, "E")
+        self.rom = RomInfo(self.rom_file, "Pokémon Crystal (E)", "BYT", 0, "E")
         self.run_options = RunOptions(
             self.profiles_path,
             MODE_FOLDERS,
@@ -80,6 +80,8 @@ class TestProfiles(unittest.TestCase):
         self.assertEqual(1, by_name["spare"]["save_backups"])
         self.assertEqual("crystal", by_name["yellow"]["shared_stats_database"])
         self.assertEqual(["crystal.gbc"], [rom["id"] for rom in overview["roms"]])
+        self.assertEqual("Pokémon Crystal", overview["roms"][0]["display_name"])
+        self.assertIsNone(by_name["spare"]["last_run"])
 
     def test_create_a_new_game(self):
         self.profiles.create("new", "crystal.gbc", None)

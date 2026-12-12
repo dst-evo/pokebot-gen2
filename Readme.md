@@ -176,18 +176,20 @@ Options for `dashboard.py`:
   checked against the bot's own rules before saving, so a typo can't stop the bot from starting. The old version
   goes to `profiles/_config-backups/` (newest 20 per file), and any backup can be loaded back.
   `customcatchfilters.py` can't be edited there, on purpose.
-- **Run options** are saved to `profiles/_service.env`, which the Raspberry Pi service reads on start.
+- **Profiles** are switched on the Profiles page, and the **bot mode and speed** on the Play page. Both are saved to
+  `profiles/_service.env`, which the Raspberry Pi services read on start.
 - The bot reads its config when it starts, so restart it after saving.
 
 **Play page**
 
-- **Video:** turn it on in the Play page's **Video** box (it saves `live_view` to `http.yml`), or set
+- **Video:** turn it on in the Settings page's **Video** card (it saves `live_view` to `http.yml`), or set
   `live_view.enable: true` in `profiles/http.yml` yourself, and restart the bot. The bot only takes screenshots
   while the Play page is open, at up to `live_view.fps` frames per second (default 2, up to 30; 10-15 feels good for
   playing), and only sends a frame when the picture changed. This works headless and without the HTTP server.
 - **Buttons and keyboard:** need the bot's HTTP server (`http_server.enable: true`, on `127.0.0.1`). **Take control**
   switches the bot to Manual at 1× (the buttons only work in Manual mode), **Hand back** returns to the mode and speed
-  it had before. The keyboard uses the `gba:` keys from `keys.yml`, as in the bot's own window.
+  it had before (the bot remembers them, so it works from any device). **Bot mode and speed** change the running bot,
+  or, while it is off, what it starts with. The keyboard uses the `gba:` keys from `keys.yml`, as in the bot's own window.
 - The dashboard only passes a few of the bot's API calls on (reading the state, `/emulator` and `/input`).
 
 **Extras**

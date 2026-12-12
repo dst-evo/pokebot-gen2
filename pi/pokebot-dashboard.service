@@ -17,7 +17,7 @@ WorkingDirectory=/home/pi/pokebot-gen2
 # # There is no login: everyone in your home network can open it, including the Settings
 # # and Play pages. Don't forward this port to the internet.
 # public-branch: public-only-end
-# The profile comes from the dashboard's Settings page (profiles/_service.env), like the bot's.
+# The profile comes from the dashboard's Profiles page (profiles/_service.env), like the bot's.
 Environment=POKEBOT_PROFILE=testing
 EnvironmentFile=-/home/pi/pokebot-gen2/profiles/_service.env
 # public-branch: remove-start

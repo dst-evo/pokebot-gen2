@@ -62,10 +62,16 @@ class RomInfo:
     def id(self) -> str:
         return self.file.name
 
+    @property
+    def display_name(self) -> str:
+        """The game's name without the language that `game_name` ends with: "Pokémon Crystal"."""
+        return re.sub(r"\s*\([A-Z]\)$", "", self.game_name)
+
     def to_dict(self) -> dict:
         return {
             "id": self.id,
             "game_name": self.game_name,
+            "display_name": self.display_name,
             "game_code": self.game_code,
             "revision": self.revision,
             "language": self.language,
@@ -249,6 +255,7 @@ class Profiles:
                     "running": name == self.served_profile,
                     "protected": protected.get(name),
                     "shared_stats_database": shared.get(name),
+                    "last_run": self.run_options.last_run(name),
                 }
             )
         return {

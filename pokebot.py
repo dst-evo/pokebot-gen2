@@ -9,6 +9,7 @@ import signal
 import sys
 from dataclasses import dataclass
 
+from modules.last_run import EMULATION_SPEEDS
 from modules.runtime import get_base_path
 from modules.version import pokebot_name, pokebot_version
 
@@ -78,7 +79,7 @@ def parse_arguments(bot_mode_names: list[str]) -> StartupSettings:
     parser.add_argument(
         "-s",
         "--emulation-speed",
-        choices=["0", "1", "2", "3", "4", "8", "16", "32"],
+        choices=[str(speed) for speed in EMULATION_SPEEDS],
         help="Initial emulation speed (0 for unthrottled; default: 1)",
     )
     parser.add_argument(

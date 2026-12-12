@@ -18,6 +18,7 @@ from modules.game import get_current_game_data
 from modules.console import console
 from modules.context import context
 from modules.items import get_item_bag, get_item_storage
+from modules.last_run import EMULATION_SPEEDS
 from modules.libmgba import inputs_to_strings
 from modules.main import work_queue, submit_to_work_queue
 from modules.map import get_map_data, get_effective_encounter_rates_for_current_map
@@ -43,6 +44,10 @@ except ModuleNotFoundError as error:
     webrtc = None
 
 custom_state: dict = {}
+
+# The mode and speed the bot had before the Play page took control (`take_control` on POST /emulator,
+# or loading a save state), so "Hand back" (`hand_back`) works from any device. Kept while the bot runs.
+hand_back_to: dict | None = None
 
 T = TypeVar("T")
 
@@ -891,6 +896,7 @@ def http_server(host: str, port: int) -> web.AppRunner:
                     "current_fps": context.emulator.get_current_fps(),
                     "current_time_spent_in_bot_fraction": context.emulator.get_current_time_spent_in_bot_fraction(),
                     "profile": {"name": context.profile.path.name},
+                    "hand_back": hand_back_to if context.bot_mode == "Manual" else None,
                     "game": {
                         "title": context.rom.game_title,
                         "name": context.rom.game_name,
@@ -924,6 +930,12 @@ def http_server(host: str, port: int) -> web.AppRunner:
                   audio_enabled:
                     summary: Disable audio
                     value: {"audio_enabled": false}
+                  take_control:
+                    summary: Switch to Manual at 1x, and remember the mode and speed for hand_back
+                    value: {"take_control": true}
+                  hand_back:
+                    summary: Switch back to the mode and speed from before take_control (409 if there is none)
+                    value: {"hand_back": true}
           responses:
             200:
               content:
@@ -932,15 +944,37 @@ def http_server(host: str, port: int) -> web.AppRunner:
             - emulator
         """
 
+        global hand_back_to
+
         new_settings = await request.json()
         if not isinstance(new_settings, dict):
             return web.Response(text="This endpoint expects a JSON object as its payload.", status=422)
+
+        # Taking control and handing back are shortcuts that can't be combined with other settings.
+        for shortcut in ("take_control", "hand_back"):
+            if shortcut in new_settings:
+                if new_settings != {shortcut: True}:
+                    return web.Response(text=f"`{shortcut}` must be `true`, and sent on its own.", status=422)
+        if new_settings.get("take_control"):
+            if context.bot_mode != "Manual":
+                hand_back_to = {"bot_mode": context.bot_mode, "emulation_speed": context.emulation_speed}
+            new_settings = {"bot_mode": "Manual", "emulation_speed": 1}
+        elif new_settings.get("hand_back"):
+            if context.bot_mode != "Manual":
+                return web.Response(text="The bot isn't in Manual mode, so there is nothing to hand back.", status=409)
+            if hand_back_to is None or hand_back_to["bot_mode"] not in get_bot_mode_names():
+                return web.Response(
+                    text="There is no mode to hand back to (control wasn't taken on the Play page since the bot "
+                    "started). Pick a bot mode instead.",
+                    status=409,
+                )
+            new_settings = dict(hand_back_to)
 
         # All settings are validated before any of them is applied, so that an invalid
         # request does not leave the settings half-changed.
         for key in new_settings:
             if key == "emulation_speed":
-                if new_settings["emulation_speed"] not in [0, 1, 2, 3, 4, 8, 16, 32]:
+                if new_settings["emulation_speed"] not in EMULATION_SPEEDS:
                     return web.Response(
                         text=f"Setting `emulation_speed` contains an invalid value ('{new_settings['emulation_speed']}')",
                         status=422,
@@ -980,6 +1014,9 @@ def http_server(host: str, port: int) -> web.AppRunner:
 
         # If the client goes away while waiting, the settings should still be applied.
         await asyncio.shield(_run_via_work_queue(apply_settings))
+        if new_settings.get("bot_mode", "Manual") != "Manual":
+            # The bot plays again: there is nothing to hand back until control is taken again.
+            hand_back_to = None
 
         return await http_get_emulator(request)
 
@@ -1106,6 +1143,10 @@ def http_server(host: str, port: int) -> web.AppRunner:
             return web.Response(text="There is no such save state.", status=404)
         state = await asyncio.to_thread(file.read_bytes)
         loaded = describe_state(file)
+
+        global hand_back_to
+        if context.bot_mode != "Manual":
+            hand_back_to = {"bot_mode": context.bot_mode, "emulation_speed": context.emulation_speed}
 
         def load_state():
             context.set_manual_mode(enable_video_and_slow_down=False)
@@ -1418,6 +1459,7 @@ def http_server(host: str, port: int) -> web.AppRunner:
             {
                 "keys": context.config.keys.gba.model_dump(),
                 "live_view": {"enable": context.config.http.live_view.enable, "fps": context.config.http.live_view.fps},
+                "speeds": list(EMULATION_SPEEDS),
                 "bot_api": True,
                 "control": False,
             }
