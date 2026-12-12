@@ -151,6 +151,7 @@ BOT_API_GET = {
     "opponent",
     "game_state",
     "encounter_rate",
+    "guide",
     "save_states",
     "save_states/preview",
 }
@@ -310,6 +311,10 @@ def main() -> None:
     @routes.get("/dashboard/settings")
     async def settings_page(request: web.Request):
         raise web.HTTPFound(location=f"/static/dashboard-settings.html{_query(request)}")
+
+    @routes.get("/dashboard/guide")
+    async def guide_page(request: web.Request):
+        raise web.HTTPFound(location=f"/static/dashboard-guide.html{_query(request)}")
 
     @routes.get("/dashboard/play")
     async def play_page(request: web.Request):

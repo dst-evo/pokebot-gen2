@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Guide · Encounter dashboard</title>
+    <link rel="stylesheet" href="dashboard-common.css">
+    <style>
+        /* Guide page (kept here so that it doesn't touch the shared stylesheet.) */
+        .guide-now { display: grid; grid-template-columns: minmax(0, 2fr) minmax(220px, 1fr); gap: 16px; margin-bottom: 12px; }
+        @media (max-width: 800px) { .guide-now { grid-template-columns: minmax(0, 1fr); } }
+        .guide-now .eyebrow { color: var(--text-secondary); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
+        .guide-now .step-title { font-size: 22px; font-weight: 600; margin: 2px 0 6px; line-height: 1.25; }
+        .guide-now .step-title a { color: inherit; text-decoration: none; }
+        .guide-now .step-title a:hover { text-decoration: underline; }
+        .guide-now .facts { display: grid; gap: 10px; align-content: start; }
+        .todo { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+        .todo .mon { display: inline-flex; align-items: center; gap: 2px; background: var(--surface-2); border-radius: 6px; padding: 2px 8px 2px 2px; font-size: 13px; }
+        .todo .mon img { width: 32px; height: 32px; image-rendering: pixelated; filter: grayscale(1); opacity: .6; }
+        .todo .task { background: var(--surface-2); border-radius: 6px; padding: 6px 10px; font-size: 13px; }
+        .pill { display: inline-block; border-radius: 999px; padding: 1px 8px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+        .pill.here { background: color-mix(in srgb, var(--good) 18%, transparent); color: var(--good); }
+        .pill.current { background: var(--accent); color: #fff; }
+        .pill.done { background: color-mix(in srgb, var(--good) 14%, transparent); color: var(--good); }
+        .pill.behind { background: color-mix(in srgb, var(--hot) 16%, transparent); color: var(--hot); }
+        .pill.info { background: var(--surface-2); color: var(--text-secondary); font-weight: 500; }
+        .behind-list { margin-top: 10px; font-size: 13px; }
+        .behind-list a { color: var(--hot); }
+
+        .stepper { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 6px; margin-bottom: 12px; }
+        @media (max-width: 700px) { .stepper { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+        .stepper button {
+            border: 1px solid var(--border); background: var(--surface-1); color: var(--text-secondary); border-radius: 8px;
+            padding: 6px 4px 7px; font: inherit; font-size: 12px; cursor: pointer; text-align: center; line-height: 1.25; min-width: 0;
+        }
+        .stepper button .n { display: block; font-size: 15px; font-weight: 600; color: var(--text-primary); }
+        .stepper button .t { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .stepper button.done .n { color: var(--good); }
+        .stepper button.current { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, var(--card)); }
+        .stepper button.viewing { outline: 2px solid var(--text-secondary); outline-offset: 1px; }
+        .stepper button:hover { border-color: var(--text-secondary); }
+
+        .part-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px 16px; flex-wrap: wrap; margin-bottom: 8px; }
+        .part-head h2 { font-size: 17px; margin: 0; }
+        .part-head .goal { color: var(--text-secondary); margin-top: 2px; }
+        .intro p { margin: 6px 0; }
+        .sections { display: grid; gap: 10px; margin-top: 12px; }
+        .section { border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; background: color-mix(in srgb, var(--surface-2) 35%, var(--card)); scroll-margin-top: 12px; }
+        .section.current { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+        .section.done { opacity: .72; }
+        .section.done:hover { opacity: 1; }
+        .section-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+        .section-head h3 { font-size: 15px; margin: 0; font-weight: 600; }
+        .section-head .count { color: var(--text-secondary); font-size: 12px; margin-left: auto; }
+        .section .where { color: var(--text-secondary); font-size: 12px; margin-top: 2px; }
+        .section ul.notes { margin: 8px 0 0; padding-left: 18px; color: var(--text-primary); }
+        .section ul.notes li { margin: 3px 0; }
+        .flags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+        .flags span { font-size: 12px; border-radius: 6px; padding: 2px 8px; background: var(--surface-2); color: var(--text-secondary); }
+        .flags span.set { color: var(--good); }
+        .group { margin-top: 10px; }
+        .group-label { font-size: 12px; color: var(--text-secondary); margin-bottom: 4px; }
+        .group-label strong { color: var(--text-primary); }
+        .line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; padding: 4px 0; border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
+        .group .line:first-of-type { border-top: 0; }
+        .line .chain { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; }
+        .line .mon { display: inline-flex; align-items: center; gap: 1px; font-weight: 500; }
+        .line .mon img { width: 32px; height: 32px; image-rendering: pixelated; margin: -4px 0; }
+        .line .mon.missing { color: var(--text-secondary); font-weight: 400; }
+        .line .mon.missing img { filter: grayscale(1); opacity: .35; }
+        .line .mon.ref { font-style: italic; font-weight: 400; color: var(--text-secondary); }
+        .line .mon .tick { color: var(--good); font-size: 12px; margin-left: 2px; }
+        .line .how { color: var(--text-secondary); font-size: 12px; white-space: nowrap; }
+        .line .how::before { content: "→ "; }
+        .line .how::after { content: " →"; }
+        .line .extra { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-left: auto; }
+        .line.optional { opacity: .8; }
+        .line.chosen { background: color-mix(in srgb, var(--good) 7%, transparent); border-radius: 6px; }
+        .time { font-size: 11px; border-radius: 4px; padding: 0 6px; background: var(--surface-2); color: var(--text-secondary); }
+        .time.now { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--text-primary); }
+        .line .note { color: var(--text-secondary); font-size: 12px; }
+        .moms { margin-top: 8px; max-width: 360px; }
+        .moms .progress { margin-top: 4px; }
+        .tip { margin-top: 12px; color: var(--text-secondary); font-size: 13px; }
+        .tip strong { color: var(--text-primary); font-weight: 600; }
+        .credits { color: var(--text-secondary); font-size: 12px; margin-top: 12px; }
+        .credits ul { margin: 4px 0; padding-left: 18px; }
+    </style>
+</head>
+<body>
+<main>
+    <header>
+        <div class="title-row">
+            <h1>Guide <span class="profile" id="guide-name"></span></h1>
+        </div>
+        <div class="status"><span class="dot" id="status-dot"></span><span id="status-text">Loading…</span></div>
+    </header>
+
+    <div class="banner" id="error-banner"></div>
+
+    <section class="card guide-now" id="now">
+        <div>
+            <div class="eyebrow" id="now-eyebrow">Current step</div>
+            <div class="step-title" id="now-title">–</div>
+            <div class="muted" id="now-sub"></div>
+            <div class="todo" id="now-todo"></div>
+            <div class="behind-list" id="now-behind"></div>
+        </div>
+        <div class="facts">
+            <div class="kpi">
+                <div class="label">Pokédex (owned)</div>
+                <div class="value" id="kpi-owned">–</div>
+                <div class="progress"><div id="kpi-owned-bar" style="width: 0"></div></div>
+                <div class="sub" id="kpi-owned-sub"></div>
+            </div>
+            <div class="kpi">
+                <div class="label">Where the player is</div>
+                <div class="value" style="font-size: 18px" id="kpi-map">–</div>
+                <div class="sub" id="kpi-map-sub"></div>
+            </div>
+        </div>
+    </section>
+
+    <nav class="stepper" id="stepper" aria-label="Parts of the guide"></nav>
+
+    <section class="card" id="part"></section>
+
+    <div class="credits" id="credits"></div>
+</main>
+
+<script src="dashboard-common.js"></script>
+<script>
+    initMenu("guide");
+
+    const GUIDE_URL = "/static/guides/crystal-oak-challenge.json";
+    const POLL_INTERVAL_MS = 15000;
+    const VIEW_STORAGE_KEY = "dashboard.guide.part";
+    const TIME_LABEL = {morning: "Morning", day: "Day", night: "Night"};
+
+    let guide = null;
+    let status = null;        // the bot's /guide answer, or null if it could not be reached
+    let viewing = null;       // ID of the part on screen
+    let followCurrent = true; // jump along when the current part changes
+    let scrolledToStep = false;
+
+    function findSection(sectionId) {
+        for (const part of guide.parts) {
+            const section = part.sections.find(s => s.id === sectionId);
+            if (section) return {part, section};
+        }
+        return null;
+    }
+
+    function progress() {
+        return status && status.available ? status.progress : null;
+    }
+
+    function ownedSet() {
+        return new Set(status && status.available ? status.state.owned : []);
+    }
+
+    function prettyMap(name) {
+        return name ? name.replace(/([a-z])([A-Z0-9])/g, "$1 $2").replace(/([A-Za-z])(\d)/g, "$1 $2") : "";
+    }
+
+    function lineDone(line, owned) {
+        return line.steps.every(step => step.ref || owned.has(step.name));
+    }
+
+    function missingInSection(section, owned) {
+        const missing = [];
+        for (const group of section.groups || []) {
+            if (group.pick) {
+                const doneCount = group.lines.filter(line => lineDone(line, owned)).length;
+                if (doneCount >= group.pick) continue;
+                missing.push({choice: group.label, left: group.pick - doneCount,
+                    names: group.lines.flatMap(line => line.steps.filter(s => !s.ref && !owned.has(s.name)).map(s => s.name))});
+                continue;
+            }
+            for (const line of group.lines) {
+                if (line.optional) continue;
+                for (const step of line.steps) {
+                    if (!step.ref && !owned.has(step.name) && !missing.includes(step.name)) missing.push(step.name);
+                }
+            }
+        }
+        return missing;
+    }
+
+    function monSprite(name) {
+        // The sprites have one file per Unown letter.
+        return sprite(name === "Unown" ? "Unown (A)" : name);
+    }
+
+    function monChip(name) {
+        return `<span class="mon">${monSprite(name)}${escapeHtml(name)}</span>`;
+    }
+
+    // --- The "current step" card -----------------------------------------------------------
+
+    function renderNow() {
+        const p = progress();
+        const owned = ownedSet();
+        if (!p) {
+            $("now-eyebrow").textContent = "Current step";
+            $("now-title").textContent = status && status.reason ? "Not available for this game" : "Waiting for the bot";
+            $("now-sub").textContent = status && status.reason
+                ? status.reason
+                : "The guide shows where you are once the dashboard can reach the bot (its HTTP server in http.yml). You can still read the guide below.";
+            $("now-todo").innerHTML = "";
+            $("now-behind").innerHTML = "";
+            $("kpi-owned").textContent = "–";
+            $("kpi-owned-bar").style.width = "0";
+            $("kpi-owned-sub").textContent = "";
+            $("kpi-map").textContent = "–";
+            $("kpi-map-sub").textContent = "";
+            return;
+        }
+
+        const part = guide.parts.find(x => x.id === p.part);
+        $("now-eyebrow").textContent = `Part ${part.number} of ${guide.parts.length} · ${part.title}`;
+        if (p.step) {
+            const {section} = findSection(p.step);
+            $("now-title").innerHTML = `<a href="#${escapeHtml(section.id)}" data-part="${escapeHtml(part.id)}">${escapeHtml(section.title)}</a>`;
+            const sp = p.sections[section.id];
+            const here = sp.here ? ` · <span class="pill here">You are here</span>` : "";
+            $("now-sub").innerHTML = `Step ${part.sections.filter(s => p.sections[s.id].trackable).findIndex(s => s.id === section.id) + 1} of ${part.sections.filter(s => p.sections[s.id].trackable).length} in this part`
+                + (sp.lines_total ? ` · ${sp.lines_done} of ${sp.lines_total} done` : "") + here;
+            const todo = [];
+            for (const entry of missingInSection(section, owned)) {
+                if (typeof entry === "string") todo.push(monChip(entry));
+                else todo.push(`<span class="task">${escapeHtml(entry.choice)}: ${entry.left} left</span>`);
+            }
+            for (const flag of section.flags || []) {
+                if (flag.flag in sp.flags && !sp.flags[flag.flag]) todo.push(`<span class="task">☐ ${escapeHtml(flag.label)}</span>`);
+            }
+            $("now-todo").innerHTML = todo.join("");
+        } else {
+            $("now-title").textContent = part.goal.label;
+            $("now-sub").textContent = part.number === guide.parts.length
+                ? "Everything in the guide is done."
+                : "Everything in this part is caught and evolved: time for the next badge.";
+            $("now-todo").innerHTML = "";
+        }
+        $("now-title").querySelectorAll("a[data-part]").forEach(link => link.addEventListener("click", event => {
+            event.preventDefault();
+            showPart(link.dataset.part, true);
+            scrollToSection(p.step);
+        }));
+
+        if (p.behind.length) {
+            const links = p.behind.map(id => {
+                const found = findSection(id);
+                return `<a href="#${escapeHtml(id)}" data-part="${escapeHtml(found.part.id)}" data-section="${escapeHtml(id)}">${escapeHtml(found.section.title)}</a> <span class="muted">(part ${found.part.number})</span>`;
+            });
+            $("now-behind").innerHTML = `<span class="pill behind">Left behind</span> ${links.join(", ")}`;
+            $("now-behind").querySelectorAll("a").forEach(link => link.addEventListener("click", event => {
+                event.preventDefault();
+                showPart(link.dataset.part, false);
+                scrollToSection(link.dataset.section);
+            }));
+        } else {
+            $("now-behind").innerHTML = "";
+        }
+
+        $("kpi-owned").textContent = `${p.owned_count} / ${part.caught_at_end}`;
+        $("kpi-owned-bar").style.width = `${Math.min(100, 100 * p.owned_count / part.caught_at_end)}%`;
+        $("kpi-owned-sub").textContent = `The guide has ${part.caught_at_end} caught by the end of part ${part.number}`;
+        const state = status.state;
+        $("kpi-map").textContent = prettyMap(state.map) || "–";
+        const hereTitles = p.here.map(id => findSection(id).section.title);
+        $("kpi-map-sub").innerHTML = [
+            state.time_of_day ? `<span class="time now">${TIME_LABEL[state.time_of_day]}</span>` : "",
+            hereTitles.length ? `In the guide: ${hereTitles.map(escapeHtml).join(", ")}` : "Not a place the guide names",
+        ].filter(Boolean).join(" ");
+    }
+
+    // --- Part stepper --------------------------------------------------------------------
+
+    function renderStepper() {
+        const p = progress();
+        const currentIndex = p ? guide.parts.findIndex(x => x.id === p.part) : -1;
+        $("stepper").innerHTML = guide.parts.map((part, index) => {
+            const classes = [];
+            if (index < currentIndex) classes.push("done");
+            if (index === currentIndex) classes.push("current");
+            if (part.id === viewing) classes.push("viewing");
+            const mark = index < currentIndex ? "✓ " : "";
+            return `<button type="button" class="${classes.join(" ")}" data-part="${escapeHtml(part.id)}" title="${escapeHtml(part.goal.label)}"${index === currentIndex ? ' aria-current="step"' : ""}>
+                <span class="n">${mark}${part.number}</span><span class="t">${escapeHtml(part.title)}</span></button>`;
+        }).join("");
+        $("stepper").querySelectorAll("button").forEach(button => button.addEventListener("click", () => {
+            const isCurrent = p && button.dataset.part === p.part;
+            showPart(button.dataset.part, isCurrent);
+        }));
+    }
+
+    // --- One part ------------------------------------------------------------------------
+
+    function timesHtml(when) {
+        if (!when) return "";
+        const now = status && status.available ? status.state.time_of_day : null;
+        return when.map(time => `<span class="time${time === now ? " now" : ""}">${TIME_LABEL[time]}</span>`).join("");
+    }
+
+    function lineHtml(line, owned, chosen) {
+        const chain = line.steps.map((step, index) => {
+            const has = owned.has(step.name);
+            const classes = ["mon", step.ref ? "ref" : (has ? "owned" : "missing")];
+            const how = index > 0 ? `<span class="how">${escapeHtml(step.how)}</span>` : "";
+            const tick = has && !step.ref ? '<span class="tick" title="Owned">✓</span>' : "";
+            return `${how}<span class="${classes.join(" ")}">${monSprite(step.name)}${escapeHtml(step.name)}${tick}</span>`;
+        }).join("");
+        const extra = [
+            timesHtml(line.when),
+            line.count ? `<span class="time" title="Catch this many">×${line.count}</span>` : "",
+            line.note ? `<span class="note">${escapeHtml(line.note)}</span>` : "",
+        ].join("");
+        const classes = ["line", line.optional ? "optional" : "", chosen ? "chosen" : ""].join(" ");
+        return `<div class="${classes}"><span class="chain">${chain}</span><span class="extra">${extra}</span></div>`;
+    }
+
+    function sectionHtml(section, owned) {
+        const p = progress();
+        const sp = p ? p.sections[section.id] : null;
+        const isCurrent = p && p.step === section.id;
+        const isBehind = p && p.behind.includes(section.id);
+        const classes = ["section", isCurrent ? "current" : "", sp && sp.done ? "done" : ""].join(" ");
+        const pills = [];
+        if (isCurrent) pills.push('<span class="pill current">▶ Current step</span>');
+        if (sp && sp.done) pills.push('<span class="pill done">✓ Done</span>');
+        if (isBehind) pills.push('<span class="pill behind">Left behind</span>');
+        if (sp && !sp.trackable && !section.groups) pills.push('<span class="pill info">Info</span>');
+        if (sp && sp.here) pills.push('<span class="pill here">You are here</span>');
+        const count = sp && sp.lines_total ? `<span class="count">${sp.lines_done} / ${sp.lines_total}</span>` : "";
+
+        let body = "";
+        if (section.where) body += `<div class="where">${escapeHtml(section.where)}</div>`;
+        if (section.notes) body += `<ul class="notes">${section.notes.map(n => `<li>${escapeHtml(n)}</li>`).join("")}</ul>`;
+        if (section.show === "moms_money") {
+            const money = status && status.available ? status.state.moms_money : null;
+            if (money !== null && money !== undefined) {
+                body += `<div class="moms"><div class="muted">Mom's savings: <strong style="color: var(--text-primary)">₽${numberFormat.format(money)}</strong> (the Moon Stone comes at ₽15,000)</div>
+                    <div class="progress"><div style="width: ${Math.min(100, 100 * money / 15000)}%"></div></div></div>`;
+            }
+        }
+        if (section.flags) {
+            body += `<div class="flags">${section.flags.filter(f => !sp || f.flag in sp.flags).map(f => {
+                const set = sp && sp.flags[f.flag];
+                return `<span class="${set ? "set" : ""}">${set ? "✓" : "☐"} ${escapeHtml(f.label)}</span>`;
+            }).join("")}</div>`;
+        }
+        for (const group of section.groups || []) {
+            let label = "";
+            if (group.pick) {
+                const doneCount = group.lines.filter(line => lineDone(line, owned)).length;
+                label = `<div class="group-label"><strong>${escapeHtml(group.label)}</strong> · ${Math.min(doneCount, group.pick)} of ${group.pick}</div>`;
+            }
+            body += `<div class="group">${label}${group.lines.map(line =>
+                lineHtml(line, owned, group.pick && lineDone(line, owned))).join("")}</div>`;
+        }
+
+        return `<article class="${classes}" id="${escapeHtml(section.id)}">
+            <div class="section-head"><h3>${escapeHtml(section.title)}</h3>${pills.join("")}${count}</div>
+            ${body}
+        </article>`;
+    }
+
+    function renderPart() {
+        const part = guide.parts.find(x => x.id === viewing) || guide.parts[0];
+        const owned = ownedSet();
+        const p = progress();
+        const isCurrent = p && p.part === part.id;
+        const goalPill = isCurrent && p.goal_next ? ' <span class="pill current">▶ Next</span>' : "";
+        $("part").innerHTML = `
+            <div class="part-head">
+                <div>
+                    <h2>Part ${part.number}: ${escapeHtml(part.title)}</h2>
+                    <div class="goal">Goal: ${escapeHtml(part.goal.label)}${goalPill}</div>
+                </div>
+                <div class="muted">${part.caught_at_end} caught by the end of this part${isCurrent ? "" : (p ? ` · <a href="#" id="back-to-current">Back to the current step</a>` : "")}</div>
+            </div>
+            <div class="intro">${part.intro.map(text => `<p>${escapeHtml(text)}</p>`).join("")}</div>
+            <div class="sections">${part.sections.map(section => sectionHtml(section, owned)).join("")}</div>
+            ${part.levelling ? `<div class="tip"><strong>Levelling tips:</strong> ${escapeHtml(part.levelling)}</div>` : ""}
+            ${part.number === guide.parts.length ? `<div class="tip"><strong>What's left:</strong> ${escapeHtml(guide.missing_at_end)}</div>` : ""}`;
+        const back = $("back-to-current");
+        if (back) back.addEventListener("click", event => {
+            event.preventDefault();
+            showPart(p.part, true);
+            if (p.step) scrollToSection(p.step);
+        });
+    }
+
+    function showPart(partId, follow) {
+        viewing = partId;
+        followCurrent = follow;
+        localStorage.setItem(VIEW_STORAGE_KEY, partId);
+        renderStepper();
+        renderPart();
+    }
+
+    function scrollToSection(sectionId) {
+        const element = document.getElementById(sectionId);
+        if (element) element.scrollIntoView({behavior: "smooth", block: "start"});
+    }
+
+    function renderCredits() {
+        $("guide-name").textContent = `· ${guide.title}, ${guide.game}`;
+        const times = Object.entries(guide.times_of_day).map(([key, range]) => `${TIME_LABEL[key]} ${range}`).join(" · ");
+        $("credits").innerHTML = `
+            Based on <a href="${escapeHtml(guide.source)}" target="_blank" rel="noopener" style="color: var(--accent)">${escapeHtml(guide.author)}'s Professor Oak Challenge guide</a>, summarised.
+            <ul>${guide.rules.map(rule => `<li>${escapeHtml(rule)}</li>`).join("")}</ul>
+            Times of day: ${escapeHtml(times)}. The step is worked out from the badges, the Pokédex's owned Pokémon and a few story flags.`;
+    }
+
+    function render() {
+        const p = progress();
+        if (p && (followCurrent || viewing === null)) viewing = p.part;
+        if (viewing === null) viewing = localStorage.getItem(VIEW_STORAGE_KEY) || guide.parts[0].id;
+        renderNow();
+        renderStepper();
+        renderPart();
+        if (p && p.step && !scrolledToStep && viewing === p.part) {
+            scrolledToStep = true;
+            if (p.sections[p.step]) setTimeout(() => scrollToSection(p.step), 50);
+        }
+    }
+
+    async function refresh() {
+        try {
+            if (!guide) {
+                const response = await fetch(GUIDE_URL, {cache: "no-store"});
+                if (!response.ok) throw new Error(`could not load the guide (HTTP ${response.status})`);
+                guide = await response.json();
+                renderCredits();
+            }
+        } catch (error) {
+            $("status-dot").className = "dot error";
+            $("status-text").textContent = `Error: ${error.message}`;
+            return;
+        }
+        try {
+            status = await botRequest("guide");
+            $("status-dot").className = status.available ? "dot live" : "dot idle";
+            $("status-text").textContent = status.available
+                ? `${status.state.game} · updated ${timeFormat.format(new Date())}`
+                : "Guide only (no Gen 2 game)";
+        } catch (error) {
+            status = null;
+            $("status-dot").className = "dot idle";
+            $("status-text").textContent = `Bot not reachable: ${error.message}`;
+        }
+        render();
+    }
+
+    setInterval(refresh, POLL_INTERVAL_MS);
+    refresh();
+</script>
+</body>
+</html>

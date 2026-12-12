@@ -6,8 +6,8 @@ A web page that shows what the bot has encountered, and lets you watch and play 
 The menu button (☰, top left) opens the pages:
 
 - **Profiles**: [create, duplicate, rename, delete and switch profiles](#profiles-page-dashboardprofiles)
-- **Data**: the [Live](#live-page-dashboard), [History](#history-page-dashboardhistory) and
-  [Shinies](#shinies-page-dashboardshinies) pages
+- **Data**: the [Live](#live-page-dashboard), [History](#history-page-dashboardhistory),
+  [Shinies](#shinies-page-dashboardshinies) and [Guide](#guide-page-dashboardguide) pages
 - **Bot**: [Play](#play-page-dashboardplay) (live video, buttons and keyboard),
   [Settings](#settings-page-dashboardsettings) and About
 - **Settings**: edit the bot's config files, its run options, and restart it (see [Settings](#settings-page-dashboardsettings))
@@ -81,6 +81,25 @@ A Gen 1 Pokémon counts as shiny if it is shiny once moved to Gen 2 (see
 Gen 1 games (or with a Gen 1 game picked), the count is out of 151, and #152–251 are hidden
 (a button shows them). The shinies come from the stats database, which always keeps shiny
 encounters, even with `log_encounters` off.
+
+## Guide page (`/dashboard/guide`)
+
+A walkthrough for a Professor Oak Challenge in Pokémon Crystal (catch and evolve everything you can
+before each badge), summarised from
+[Mewlax's guide](https://docs.google.com/document/d/1Np4qpfwQ_84w2jY5h8KPeIMJzxY-FOuV9SgSPexS70g/edit).
+It has 10 parts, one per badge (then the Elite Four and Kanto). Each part lists its places in order,
+with the Pokémon to catch there, how each one evolves, the time of day it appears and short notes.
+
+The top card shows the **current step**: the part comes from your badges, and the step is the first
+place in that part with something still to do: a Pokémon not yet owned in the Pokédex, or a story
+step not done yet (such as getting HM Surf). It lists what is left there. It also shows how many
+Pokémon you own against the guide's count for the end of the part, the map you're on and the time
+of day. Places from earlier parts that still have something to do are listed as **left behind**.
+
+The progress needs the bot's HTTP server (`http.yml`) and a Gen 2 game; Gold and Silver work too,
+but the guide follows Crystal. Without it, the page still shows the guide. The guide's text is
+`modules/web/static/guides/crystal-oak-challenge.json`, and the bot's `/guide` endpoint gives the
+progress.
 
 ## Settings page (`/dashboard/settings`)
 

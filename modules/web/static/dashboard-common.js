@@ -189,7 +189,7 @@ function renderGamePicker(data, emptyLabel, onChange) {
 /**
  * The burger menu: a button at the start of the header's title row, and a drawer with the pages.
  *
- * @param activePage  "profiles", "live", "history", "shinies", "play", "settings" or "about"
+ * @param activePage  "profiles", "live", "history", "shinies", "guide", "play", "settings" or "about"
  */
 const MENU_PAGES = [
     {section: "Profiles"},
@@ -198,6 +198,7 @@ const MENU_PAGES = [
     {page: "live", href: "/dashboard", label: "Live", icon: "●", keepGame: true},
     {page: "history", href: "/dashboard/history", label: "History", icon: "▤", keepGame: true},
     {page: "shinies", href: "/dashboard/shinies", label: "Shinies", icon: "★", keepGame: true},
+    {page: "guide", href: "/dashboard/guide", label: "Guide", icon: "⚑"},
     {section: "Bot"},
     {page: "play", href: "/dashboard/play", label: "Play", icon: "▶"},
     {page: "settings", href: "/dashboard/settings", label: "Settings", icon: "⚙"},
