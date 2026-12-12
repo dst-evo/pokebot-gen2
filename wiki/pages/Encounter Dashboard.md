@@ -5,6 +5,7 @@
 A web page that shows what the bot has encountered, and lets you watch and play the game. All its pages (and the bot's own web UI at `/`) use the same dark palette; there is no light theme.
 The menu button (☰, top left) opens the pages:
 
+- **Profiles**: [create, duplicate, rename, delete and switch profiles](#profiles-page-dashboardprofiles)
 - **Data**: the [Live](#live-page-dashboard), [History](#history-page-dashboardhistory) and
   [Shinies](#shinies-page-dashboardshinies) pages
 - **Bot**: [Play](#play-page-dashboardplay) (live video, buttons and keyboard),
@@ -112,6 +113,40 @@ python dashboard.py <profile> --control http://127.0.0.1:8890
 (Anything on that PC can reach a port, so use the Unix socket, `--socket`, for anything that runs
 for longer.) The bot's own `/dashboard` has the menu too, but its Settings page is read-only.
 
+## Profiles page (`/dashboard/profiles`)
+
+Every profile in `profiles/`, with its game, when it was last played, its save backups and states,
+and its size. **Active** marks the profile the bot starts with.
+
+- **Make active**: the bot starts with this profile from now on (its bot mode and speed stay as
+  they are). The bot, the dashboard and the control helper restart, and the page reloads once
+  the dashboard is back with the new profile.
+- **Files**: the current save game and save state, the save backups (the bot keeps the newest 25)
+  and the states, each to download.
+  - **Load** a save backup or a state, or a `.sav` or mGBA save state from your computer, to make it
+    the profile's current save game or state (for example to go back to an earlier save). What it
+    replaces is kept: the save game as `saves/<time>_before-load.sav` and the state as
+    `states/before-load_<time>.ss1`. A save game only counts when there is no state, so loading one
+    also moves the current state there; the bot then starts on the title screen of that save.
+    A save state must belong to the profile's ROM. Not possible while the bot runs that profile,
+    because the bot writes its state when it stops: stop it on the Settings page first.
+- **Duplicate**: a copy with the save, states, save backups and the profile's own config files,
+  with or without the stats database.
+- **Rename**.
+- **Delete**: moves the profile to `profiles/_trash/`, with everything in it. Nothing is erased:
+  **Deleted profiles** at the bottom of the page restores it. To free the space, remove the folder
+  in `profiles/_trash/` yourself. You have to type the profile's name to confirm.
+- **New profile**: a name and one of the ROMs in `roms/`. Start a new game, or upload a save game
+  (`.sav`) or an mGBA save state (`.ss0`–`.ss9`, or a `.ss1` from another profile). A save state
+  must belong to the chosen ROM.
+
+The active profile (and the one the bot runs right now) can't be renamed or deleted; make another
+one active first. The same goes for a profile whose stats database another profile writes into
+(`shared_stats_database` in `logging.yml`). Profile names have no spaces.
+
+Like the Settings page, this page changes things through the control helper (see
+[Settings](#settings-page-dashboardsettings)); without it, it only says so.
+
 ## Several games in one database
 
 A Gen 1 profile (e.g. Yellow) can write into a Crystal profile's `stats.db`
@@ -132,15 +167,19 @@ Watch the game and play it yourself:
 - **Video** of the game screen, as large as fits in whole-pixel steps, so it stays sharp.
 - **On-screen buttons** (D-pad, A, B, Start, Select), which also work with touch on a phone, several at once.
 - **Keyboard**: the `gba:` keys from [`keys.yml`](Configuration%20-%20Key%20Mappings.md), the same as in the
-  bot's own window (by default arrow keys, X = A, Z = B, Enter = Start, Backspace = Select). The page lists them.
+  bot's own window (by default arrow keys, X = A, Z = B, Enter = Start, Backspace = Select).
+- **Play from savestate** offers the newest save state in the profile's `states/` directory and the newest one
+  the bot made for a shiny encounter, each with its picture and time. **Play** loads it and switches the bot to
+  Manual at 1× (**Hand back to the bot** returns to the mode it had). Where the game was is saved as a new save
+  state first (`..._BeforeLoad.ss1`), so it becomes the last savestate and nothing is lost; no save state is deleted.
 - **Take control** switches the bot to Manual at 1× speed (the bot only takes button presses in Manual mode).
   **Hand back to the bot** returns to the mode and speed it had before. The bot mode and speed can also be changed
   directly; that lasts until the bot restarts (the Settings page sets what it starts with).
 
 The buttons, and the mode and speed, need the bot's [HTTP server](Configuration%20-%20HTTP%20Server.md)
 (`http_server.enable: true`, on `127.0.0.1`). The standalone dashboard finds it through the profile's `http.yml`
-(or `--bot-api`), and passes only a few of its calls on: reading the bot's state, `/emulator` (mode and speed) and
-`/input` (buttons). The rest of the bot's API can't be reached through the dashboard.
+(or `--bot-api`), and passes only a few of its calls on: reading the bot's state, `/emulator` (mode and speed),
+`/input` (buttons) and `/save_states` (listing and loading the two save states above). The rest of the bot's API can't be reached through the dashboard.
 
 ### Video
 

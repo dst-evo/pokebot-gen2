@@ -1009,6 +1009,96 @@ def http_server(host: str, port: int) -> web.AppRunner:
 
         return web.Response(status=204)
 
+    @route.get("/save_states")
+    async def http_get_save_states(request: web.Request):
+        """
+        ---
+        get:
+          description: Returns the newest save state in the profile's `states/` directory, and the newest one
+            that was made for a shiny encounter (each `null` if there is none).
+          responses:
+            200:
+              content:
+                application/json: {}
+          tags:
+            - emulator
+        """
+        from modules.web.save_states import latest_save_states
+
+        return web.json_response(await asyncio.to_thread(latest_save_states, context.profile.path))
+
+    @route.get("/save_states/preview")
+    async def http_get_save_state_preview(request: web.Request):
+        """
+        ---
+        get:
+          description: Returns the screenshot stored in a save state (`?name=` one of the names `/save_states`
+            returns) as a PNG.
+          responses:
+            200:
+              content:
+                image/png: {}
+          tags:
+            - emulator
+        """
+        from modules.web.save_states import find_save_state
+
+        file = find_save_state(context.profile.path, request.query.get("name"))
+        if file is None:
+            return web.Response(text="There is no such save state.", status=404)
+        data = await asyncio.to_thread(file.read_bytes)
+        if not data.startswith(b"\x89PNG"):
+            return web.Response(text="This save state has no picture.", status=404)
+        return web.Response(body=data, content_type="image/png", headers={"Cache-Control": "max-age=3600"})
+
+    @route.post("/save_states/load")
+    async def http_post_save_states_load(request: web.Request):
+        """
+        ---
+        post:
+          description: Loads a save state from the profile's `states/` directory and switches the bot to
+            Manual mode at 1x speed. The current position is saved as a new save state first, so it is
+            never lost. No save state is ever deleted.
+          requestBody:
+            description: JSON payload
+            content:
+              application/json:
+                schema: {}
+                examples:
+                  load:
+                    summary: Load a save state
+                    value: {"name": "2026-12-11_17-21-28_Shiny_Wooper.ss1"}
+          responses:
+            200:
+              content:
+                application/json: {}
+          tags:
+            - emulator
+        """
+        from modules.web.save_states import describe_state, find_save_state
+
+        payload = await request.json()
+        name = payload.get("name") if isinstance(payload, dict) else None
+        file = find_save_state(context.profile.path, name)
+        if file is None:
+            return web.Response(text="There is no such save state.", status=404)
+        state = await asyncio.to_thread(file.read_bytes)
+        loaded = describe_state(file)
+
+        def load_state():
+            context.set_manual_mode(enable_video_and_slow_down=False)
+            context.emulator.reset_held_buttons()
+            # Keep where the game is now, in case loading was a mistake.
+            context.emulator.create_save_state("BeforeLoad")
+            context.emulator.load_save_state(state)
+            context.frame = 0
+            context.emulation_speed = 1
+
+        # If the client goes away while waiting, the state should still be loaded completely.
+        await asyncio.shield(_run_via_work_queue(load_state))
+
+        return web.json_response({"loaded": loaded})
+
     @route.get("/stream_events")
     async def http_get_events_stream(request: web.Request):
         subscribed_topics = request.query.getall("topic", [])
@@ -1260,6 +1350,10 @@ def http_server(host: str, port: int) -> web.AppRunner:
     @route.get("/dashboard/history")
     async def http_dashboard_history(request: web.Request):
         raise web.HTTPFound(location=f"/static/dashboard-history.html{_query(request)}")
+
+    @route.get("/dashboard/profiles")
+    async def http_dashboard_profiles(request: web.Request):
+        raise web.HTTPFound(location=f"/static/dashboard-profiles.html{_query(request)}")
 
     @route.get("/dashboard/shinies")
     async def http_dashboard_shinies(request: web.Request):

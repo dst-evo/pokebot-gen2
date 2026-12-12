@@ -128,11 +128,13 @@ Gen 2 has no personality value. Shininess comes from the four DVs alone:
 ## 📊 Encounter dashboard
 
 A web page that shows the bot's stats as they happen. It only reads `stats.db` and never writes to it.
+Changes (Settings, Profiles) go through a small separate helper, `control.py`.
 The menu button (☰, top left) opens the pages. All pages, and the bot's own web UI at `/`, use the same dark
 palette.
 
 | Menu         | Page         | URL                   | What it shows |
 |--------------|--------------|-----------------------|---------------|
+| **Profiles** | **Profiles** | `/dashboard/profiles` | All profiles (game, last played, save backups, states, size): make one active (restarts the bot), download saves and states, load an earlier save backup, state or uploaded file, duplicate, rename, delete (moved to `profiles/_trash/`, can be restored), and create a new profile from a ROM, a `.sav` or a save state |
 | **Data**     | **Live**     | `/dashboard`          | Encounters per hour (with a 24 h chart), the current phase and the odds a shiny would have shown up by now, totals per species, DV records and near misses **for the current phase**, the last 25 encounters, and the shiny log |
 | **Data**     | **History**  | `/dashboard/history`  | Shinies found vs. expected (luck), phase lengths, activity heatmap (weekday × hour), DV distributions vs. random, Hidden Power types, **all-time DV records**, and a table of all shiny phases |
 | **Data**     | **Shinies**  | `/dashboard/shinies`  | A shiny Pokédex of all 251 Pokémon (greyed out until caught shiny): first caught, where, DVs, and every shiny with a `.pk1`/`.pk2` export |
