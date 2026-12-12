@@ -1,0 +1,3054 @@
+{
+ "id": "crystal-oak-challenge",
+ "title": "Professor Oak Challenge",
+ "game": "Pokémon Crystal",
+ "games": [
+  "Crystal",
+  "Gold",
+  "Silver"
+ ],
+ "author": "Mewlax (u/mewlax84)",
+ "source": "https://docs.google.com/document/d/1Np4qpfwQ_84w2jY5h8KPeIMJzxY-FOuV9SgSPexS70g/edit",
+ "rules": [
+  "Catch and evolve everything you can before the next badge, and only take a badge when you need it to go on.",
+  "No trading with other games: trade evolutions and version exclusives are out. In-game trades are allowed."
+ ],
+ "times_of_day": {
+  "morning": "4:00 to 9:59",
+  "day": "10:00 to 17:59",
+  "night": "18:00 to 3:59"
+ },
+ "missing_at_end": "Not obtainable: 10 trade evolutions, 10 Gold/Silver exclusives, the 2 other starter lines, 17 Pokémon only in Red/Blue/Yellow, and Mew (plus Celebi on the cartridge).",
+ "parts": [
+  {
+   "id": "part-1",
+   "number": 1,
+   "title": "Before badge 1",
+   "goal": {
+    "label": "Beat Falkner in Violet City for the Zephyr Badge",
+    "badges": [
+     "Zephyr"
+    ]
+   },
+   "caught_at_end": 46,
+   "intro": [
+    "The longest and grindiest part: everything here has to be caught and fully evolved before you take on Falkner.",
+    "Start Mom saving money right away (talk to her before leaving New Bark Town): her savings buy the Moon Stone you need in part 3."
+   ],
+   "levelling": "Sprout Tower at night (Gastly) is good training; Ruins of Alph, Dark Cave (Geodude) and Route 31 (Bellsprout) work for Pokémon that can't hit Ghosts. Keep the starter and Pidgey unevolved for a while so they learn moves sooner. The slowest ones are the starter's last stage, Pidgeot and Ursaring.",
+   "sections": [
+    {
+     "id": "p1-mom",
+     "title": "Mom's savings (for the Moon Stone)",
+     "notes": [
+      "A quarter of every trainer battle's prize money goes to Mom; you can also deposit at home.",
+      "She buys items when her savings pass P900 (Super Potion), P4,000 (Repel), P7,000 (Super Potion), P10,000 (Charmander Doll) and P15,000 (Moon Stone), and calls you after a trainer battle. P18,270 in total gets you the Moon Stone."
+     ],
+     "show": "moms_money"
+    },
+    {
+     "id": "p1-new-bark",
+     "title": "New Bark Town: pick a starter",
+     "maps": [
+      "NewBarkTown",
+      "ElmsLab",
+      "ElmsHouse",
+      "PlayersHouse*",
+      "Route30",
+      "MrPokemonsHouse"
+     ],
+     "notes": [
+      "Get the PokéGear, pick a starter from Professor Elm, visit Mr. Pokémon and bring the egg back. Then the challenge starts."
+     ],
+     "flags": [
+      {
+       "flag": "EVENT_GOT_A_POKEMON_FROM_ELM",
+       "label": "Got a starter"
+      },
+      {
+       "flag": "EVENT_GAVE_MYSTERY_EGG_TO_ELM",
+       "label": "Brought the Mystery Egg to Elm"
+      }
+     ],
+     "groups": [
+      {
+       "pick": 1,
+       "label": "Pick one starter (Totodile evolves fully the earliest, Chikorita is weak against the early bug/flying/poison types)",
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Chikorita"
+          },
+          {
+           "name": "Bayleef",
+           "how": "Lv. 16"
+          },
+          {
+           "name": "Meganium",
+           "how": "Lv. 32"
+          }
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Cyndaquil"
+          },
+          {
+           "name": "Quilava",
+           "how": "Lv. 14"
+          },
+          {
+           "name": "Typhlosion",
+           "how": "Lv. 36"
+          }
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Totodile"
+          },
+          {
+           "name": "Croconaw",
+           "how": "Lv. 18"
+          },
+          {
+           "name": "Feraligatr",
+           "how": "Lv. 30"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p1-route-29",
+     "title": "Route 29",
+     "maps": [
+      "Route29"
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Pidgey"
+          },
+          {
+           "name": "Pidgeotto",
+           "how": "Lv. 18"
+          },
+          {
+           "name": "Pidgeot",
+           "how": "Lv. 36"
+          }
+         ],
+         "when": [
+          "morning",
+          "day"
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Hoppip"
+          },
+          {
+           "name": "Skiploom",
+           "how": "Lv. 18"
+          },
+          {
+           "name": "Jumpluff",
+           "how": "Lv. 27"
+          }
+         ],
+         "when": [
+          "morning",
+          "day"
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Sentret"
+          },
+          {
+           "name": "Furret",
+           "how": "Lv. 15"
+          }
+         ],
+         "when": [
+          "morning",
+          "day"
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Hoothoot"
+          },
+          {
+           "name": "Noctowl",
+           "how": "Lv. 20"
+          }
+         ],
+         "when": [
+          "night"
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Rattata"
+          },
+          {
+           "name": "Raticate",
+           "how": "Lv. 20"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p1-route-46",
+     "title": "Route 46 (lower part)",
+     "maps": [
+      "Route46",
+      "Route29Route46Gate"
+     ],
+     "notes": [
+      "Through the gate north of Route 29. Phanpy flees half of the time: a Gastly with Mean Look helps.",
+      "Graveler evolves by trading, so it stops there."
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Phanpy"
+          },
+          {
+           "name": "Donphan",
+           "how": "Lv. 25"
+          }
+         ],
+         "when": [
+          "morning"
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Geodude"
+          },
+          {
+           "name": "Graveler",
+           "how": "Lv. 25"
+          }
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Spearow"
+          },
+          {
+           "name": "Fearow",
+           "how": "Lv. 20"
+          }
+         ],
+         "when": [
+          "morning",
+          "day"
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p1-route-30",
+     "title": "Route 30",
+     "maps": [
+      "Route30",
+      "Route30BerryHouse"
+     ],
+     "notes": [
+      "Keep Zubat in the party so Golbat's happiness grows. In Crystal, Pokémon that level up where they were caught gain extra happiness."
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Caterpie"
+          },
+          {
+           "name": "Metapod",
+           "how": "Lv. 7"
+          },
+          {
+           "name": "Butterfree",
+           "how": "Lv. 10"
+          }
+         ],
+         "when": [
+          "morning",
+          "day"
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Weedle"
+          },
+          {
+           "name": "Kakuna",
+           "how": "Lv. 7"
+          },
+          {
+           "name": "Beedrill",
+           "how": "Lv. 10"
+          }
+         ],
+         "when": [
+          "morning",
+          "day"
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Spinarak"
+          },
+          {
+           "name": "Ariados",
+           "how": "Lv. 22"
+          }
+         ],
+         "when": [
+          "night"
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Ledyba"
+          },
+          {
+           "name": "Ledian",
+           "how": "Lv. 18"
+          }
+         ],
+         "when": [
+          "morning"
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Zubat"
+          },
+          {
+           "name": "Golbat",
+           "how": "Lv. 22"
+          },
+          {
+           "name": "Crobat",
+           "how": "Happiness"
+          }
+         ],
+         "when": [
+          "night"
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Poliwag"
+          },
+          {
+           "name": "Poliwhirl",
+           "how": "Lv. 25"
+          }
+         ],
+         "when": [
+          "night"
+         ],
+         "note": "Poliwrath needs a Water Stone (part 4)"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p1-route-31",
+     "title": "Route 31",
+     "maps": [
+      "Route31",
+      "Route31VioletGate"
+     ],
+     "notes": [
+      "Catch a second Bellsprout for the trade in Violet City. Weepinbell waits for a Leaf Stone (part 3)."
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Bellsprout"
+          },
+          {
+           "name": "Weepinbell",
+           "how": "Lv. 21"
+          }
+         ],
+         "count": 2
+        },
+        {
+         "steps": [
+          {
+           "name": "Gastly"
+          },
+          {
+           "name": "Haunter",
+           "how": "Lv. 25"
+          }
+         ],
+         "when": [
+          "night"
+         ],
+         "note": "Also in Sprout Tower at night"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p1-dark-cave",
+     "title": "Dark Cave",
+     "maps": [
+      "DarkCaveVioletEntrance"
+     ],
+     "notes": [
+      "Go in from Route 31 instead of heading to Violet City. Teddiursa may flee."
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Dunsparce"
+          }
+         ],
+         "note": "1% encounter"
+        },
+        {
+         "steps": [
+          {
+           "name": "Teddiursa"
+          },
+          {
+           "name": "Ursaring",
+           "how": "Lv. 30"
+          }
+         ],
+         "when": [
+          "morning"
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p1-violet",
+     "title": "Violet City and Sprout Tower",
+     "maps": [
+      "VioletCity",
+      "VioletKylesHouse",
+      "SproutTower*"
+     ],
+     "notes": [
+      "Trade the spare Bellsprout for Onix in a house in town. HM Flash is at the top of Sprout Tower."
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Onix"
+          }
+         ],
+         "note": "In-game trade for a Bellsprout"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p1-route-36",
+     "title": "Route 36 (west of Violet City)",
+     "maps": [
+      "Route36"
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Growlithe"
+          }
+         ],
+         "when": [
+          "morning",
+          "day"
+         ],
+         "note": "Arcanine needs a Fire Stone (part 3)"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p1-ruins",
+     "title": "Ruins of Alph",
+     "maps": [
+      "RuinsOfAlph*",
+      "Route36RuinsOfAlphGate",
+      "Route32RuinsOfAlphGate"
+     ],
+     "notes": [
+      "Solve the first tile puzzle to meet Unown (they may flee)."
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Unown"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "part-2",
+   "number": 2,
+   "title": "Before badge 2",
+   "goal": {
+    "label": "Beat Bugsy in Azalea Town for the Hive Badge",
+    "badges": [
+     "Hive"
+    ]
+   },
+   "caught_at_end": 78,
+   "intro": [
+    "After Falkner, Elm calls: his aide waits in the Violet City Pokémon Center with an egg."
+   ],
+   "levelling": "Few trainers to rematch: headbutt trees instead (Heracross, Butterfree and Beedrill give lots of experience), or train water types in Union Cave's basement.",
+   "sections": [
+    {
+     "id": "p2-togepi",
+     "title": "Violet City: Togepi egg",
+     "maps": [
+      "VioletPokecenter1F"
+     ],
+     "notes": [
+      "Keep the egg (and later Togepi) in the party so its happiness grows."
+     ],
+     "flags": [
+      {
+       "flag": "EVENT_GOT_TOGEPI_EGG_FROM_ELMS_AIDE",
+       "label": "Got the egg from Elm's aide"
+      }
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Togepi"
+          },
+          {
+           "name": "Togetic",
+           "how": "Happiness"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p2-route-32",
+     "title": "Route 32",
+     "maps": [
+      "Route32",
+      "Route32Pokecenter1F"
+     ],
+     "notes": [
+      "The man in the Pokémon Center gives you the Old Rod. Get Fisherman Ralph's number for Qwilfish swarms."
+     ],
+     "flags": [
+      {
+       "flag": "EVENT_GOT_OLD_ROD",
+       "label": "Got the Old Rod"
+      }
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Wooper"
+          },
+          {
+           "name": "Quagsire",
+           "how": "Lv. 20"
+          }
+         ],
+         "when": [
+          "night"
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Ekans"
+          },
+          {
+           "name": "Arbok",
+           "how": "Lv. 22"
+          }
+         ],
+         "when": [
+          "morning",
+          "day"
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p2-old-rod",
+     "title": "Old Rod fishing tour",
+     "maps": [
+      "NewBarkTown",
+      "CherrygroveCity",
+      "DarkCaveVioletEntrance"
+     ],
+     "notes": [
+      "Catch a second Krabby for a trade in part 4. For Qwilfish, wait for Ralph's swarm call (changing Daylight Saving Time with Mom at home makes calls more likely)."
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Magikarp"
+          },
+          {
+           "name": "Gyarados",
+           "how": "Lv. 20"
+          }
+         ],
+         "note": "Anywhere"
+        },
+        {
+         "steps": [
+          {
+           "name": "Tentacool"
+          },
+          {
+           "name": "Tentacruel",
+           "how": "Lv. 30"
+          }
+         ],
+         "note": "New Bark Town"
+        },
+        {
+         "steps": [
+          {
+           "name": "Krabby"
+          },
+          {
+           "name": "Kingler",
+           "how": "Lv. 28"
+          }
+         ],
+         "note": "Cherrygrove City",
+         "count": 2
+        },
+        {
+         "steps": [
+          {
+           "name": "Goldeen"
+          },
+          {
+           "name": "Seaking",
+           "how": "Lv. 33"
+          }
+         ],
+         "note": "Dark Cave"
+        },
+        {
+         "steps": [
+          {
+           "name": "Qwilfish"
+          }
+         ],
+         "note": "Route 32, during Ralph's swarm"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p2-union-cave",
+     "title": "Union Cave and Route 33",
+     "maps": [
+      "UnionCave1F",
+      "Route33"
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Sandshrew"
+          },
+          {
+           "name": "Sandslash",
+           "how": "Lv. 22"
+          }
+         ],
+         "when": [
+          "morning",
+          "day"
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p2-slowpoke-well",
+     "title": "Slowpoke Well",
+     "maps": [
+      "SlowpokeWell*",
+      "AzaleaTown",
+      "KurtsHouse"
+     ],
+     "notes": [
+      "Talk to Kurt, follow him to the well and beat Team Rocket. Afterwards Kurt makes Poké Balls from Apricorns."
+     ],
+     "flags": [
+      {
+       "flag": "EVENT_CLEARED_SLOWPOKE_WELL",
+       "label": "Cleared the Slowpoke Well"
+      }
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Slowpoke"
+          },
+          {
+           "name": "Slowbro",
+           "how": "Lv. 37"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p2-ilex",
+     "title": "Ilex Forest",
+     "maps": [
+      "IlexForest",
+      "IlexForestAzaleaGate"
+     ],
+     "notes": [
+      "Beat your rival at Azalea Town's west exit first. HM Cut is in the forest."
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Oddish"
+          },
+          {
+           "name": "Gloom",
+           "how": "Lv. 21"
+          }
+         ],
+         "when": [
+          "night"
+         ],
+         "note": "Vileplume and Bellossom come with stones in part 3"
+        },
+        {
+         "steps": [
+          {
+           "name": "Paras"
+          },
+          {
+           "name": "Parasect",
+           "how": "Lv. 24"
+          }
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Psyduck"
+          },
+          {
+           "name": "Golduck",
+           "how": "Lv. 33"
+          }
+         ],
+         "when": [
+          "night"
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Venonat"
+          },
+          {
+           "name": "Venomoth",
+           "how": "Lv. 31"
+          }
+         ],
+         "when": [
+          "night"
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p2-headbutt",
+     "title": "Headbutt trees",
+     "maps": [
+      "IlexForest",
+      "AzaleaTown",
+      "Route32"
+     ],
+     "notes": [
+      "Level Slowpoke until it learns Headbutt, then headbutt trees."
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Exeggcute"
+          }
+         ],
+         "note": "Route 32"
+        },
+        {
+         "steps": [
+          {
+           "name": "Pineco"
+          },
+          {
+           "name": "Forretress",
+           "how": "Lv. 31"
+          }
+         ],
+         "note": "Ilex Forest"
+        },
+        {
+         "steps": [
+          {
+           "name": "Aipom"
+          }
+         ],
+         "note": "Azalea Town"
+        },
+        {
+         "steps": [
+          {
+           "name": "Heracross"
+          }
+         ],
+         "note": "Azalea Town"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "part-3",
+   "number": 3,
+   "title": "Before badge 3",
+   "goal": {
+    "label": "Beat Whitney in Goldenrod City for the Plain Badge",
+    "badges": [
+     "Plain"
+    ]
+   },
+   "caught_at_end": 111,
+   "intro": [
+    "Make sure Mom's Moon Stone arrives in this part: deposit money with her (and sell what you don't need) and battle trainers so she calls.",
+    "With the Hive Badge you can Cut through Ilex Forest."
+   ],
+   "levelling": "Rematch trainers, headbutt trees again, or enter the Bug-Catching Contest just for the experience (Scyther and Pinsir give a lot). Route 35 is fine too.",
+   "sections": [
+    {
+     "id": "p3-mom",
+     "title": "Mom's savings: the Moon Stone",
+     "notes": [
+      "You need the Moon Stone Mom buys at P15,000 (P18,270 in total if you start from zero)."
+     ],
+     "show": "moms_money"
+    },
+    {
+     "id": "p3-route-34",
+     "title": "Route 34 and the Day-Care",
+     "maps": [
+      "Route34",
+      "Route34IlexForestGate",
+      "DayCare"
+     ],
+     "notes": [
+      "Catch a second Abra for the trade in Goldenrod. Get Picnicker Gina's number: she gives Leaf Stones."
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Drowzee"
+          },
+          {
+           "name": "Hypno",
+           "how": "Lv. 26"
+          }
+         ],
+         "when": [
+          "night"
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Abra"
+          },
+          {
+           "name": "Kadabra",
+           "how": "Lv. 16"
+          }
+         ],
+         "count": 2
+        },
+        {
+         "steps": [
+          {
+           "name": "Ditto"
+          }
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Snubbull"
+          },
+          {
+           "name": "Granbull",
+           "how": "Lv. 23"
+          }
+         ],
+         "when": [
+          "morning",
+          "day"
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Jigglypuff"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p3-odd-egg",
+     "title": "The Odd Egg",
+     "maps": [
+      "Route34",
+      "DayCare"
+     ],
+     "notes": [
+      "SAVE before talking to the old man outside the Day-Care: the species is decided when you receive the egg. Soft reset until it is Tyrogue.",
+      "Breed more Tyrogue for all three evolutions: Atk < Def gives Hitmonchan, Atk > Def Hitmonlee, equal Hitmontop. Breed Jigglypuff with Ditto for Igglybuff."
+     ],
+     "flags": [
+      {
+       "flag": "EVENT_GOT_ODD_EGG",
+       "label": "Got the Odd Egg"
+      }
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Tyrogue"
+          },
+          {
+           "name": "Hitmonchan",
+           "how": "Lv. 20, Atk < Def"
+          }
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Tyrogue",
+           "ref": true
+          },
+          {
+           "name": "Hitmonlee",
+           "how": "Lv. 20, Atk > Def"
+          }
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Tyrogue",
+           "ref": true
+          },
+          {
+           "name": "Hitmontop",
+           "how": "Lv. 20, Atk = Def"
+          }
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Jigglypuff",
+           "ref": true
+          },
+          {
+           "name": "Igglybuff",
+           "how": "Breed with Ditto"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p3-goldenrod",
+     "title": "Goldenrod City",
+     "maps": [
+      "GoldenrodCity",
+      "Goldenrod*",
+      "BillsFamilysHouse"
+     ],
+     "notes": [
+      "Get the Bicycle and the Coin Case (Underground). Trade the spare Abra for Machop. Cubone and Wobbuffet are Game Corner prizes."
+     ],
+     "flags": [
+      {
+       "flag": "EVENT_GOT_BICYCLE",
+       "label": "Got the Bicycle"
+      }
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Machop"
+          },
+          {
+           "name": "Machoke",
+           "how": "Lv. 28"
+          }
+         ],
+         "note": "In-game trade for an Abra"
+        },
+        {
+         "steps": [
+          {
+           "name": "Cubone"
+          },
+          {
+           "name": "Marowak",
+           "how": "Lv. 28"
+          }
+         ],
+         "note": "Game Corner"
+        },
+        {
+         "steps": [
+          {
+           "name": "Wobbuffet"
+          }
+         ],
+         "note": "Game Corner"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p3-route-35",
+     "title": "Route 35",
+     "maps": [
+      "Route35",
+      "Route35GoldenrodGate"
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Yanma"
+          }
+         ],
+         "note": "1% encounter (or a Bug Catcher's swarm call)"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p3-national-park",
+     "title": "National Park and the Bug-Catching Contest",
+     "maps": [
+      "NationalPark*",
+      "Route35NationalParkGate",
+      "Route36NationalParkGate"
+     ],
+     "notes": [
+      "The Bug-Catching Contest runs on Tuesday, Thursday and Saturday. Win it twice for two Sun Stones: save first, catch at full HP (sleep helps), and retry if Cooltrainer Nick entered."
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Nidoran♀"
+          },
+          {
+           "name": "Nidorina",
+           "how": "Lv. 16"
+          }
+         ],
+         "when": [
+          "morning",
+          "day"
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Nidoran♂"
+          },
+          {
+           "name": "Nidorino",
+           "how": "Lv. 16"
+          }
+         ],
+         "when": [
+          "morning",
+          "day"
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Sunkern"
+          }
+         ],
+         "when": [
+          "day"
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Scyther"
+          }
+         ],
+         "note": "Bug-Catching Contest"
+        },
+        {
+         "steps": [
+          {
+           "name": "Pinsir"
+          }
+         ],
+         "note": "Bug-Catching Contest"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p3-route-36",
+     "title": "Route 36: Schoolboy Alan",
+     "maps": [
+      "Route36"
+     ],
+     "notes": [
+      "Get Schoolboy Alan's number: he gives Fire Stones. The route is a dead end until the next badge."
+     ]
+    },
+    {
+     "id": "p3-stones",
+     "title": "A stash of stones",
+     "where": "Mom (Moon Stone), Bug-Catching Contest (Sun Stones), Gina (Leaf Stones), Alan (Fire Stone)",
+     "notes": [
+      "Use the DST trick at home to make Gina and Alan call sooner, then go and collect."
+     ],
+     "groups": [
+      {
+       "pick": 1,
+       "label": "Use Mom's Moon Stone on one of these",
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Jigglypuff",
+           "ref": true
+          },
+          {
+           "name": "Wigglytuff",
+           "how": "Moon Stone"
+          }
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Nidorina",
+           "ref": true
+          },
+          {
+           "name": "Nidoqueen",
+           "how": "Moon Stone"
+          }
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Nidorino",
+           "ref": true
+          },
+          {
+           "name": "Nidoking",
+           "how": "Moon Stone"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Sunkern",
+           "ref": true
+          },
+          {
+           "name": "Sunflora",
+           "how": "Sun Stone"
+          }
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Gloom",
+           "ref": true
+          },
+          {
+           "name": "Bellossom",
+           "how": "Sun Stone"
+          }
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Exeggcute",
+           "ref": true
+          },
+          {
+           "name": "Exeggutor",
+           "how": "Leaf Stone"
+          }
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Gloom",
+           "ref": true
+          },
+          {
+           "name": "Vileplume",
+           "how": "Leaf Stone"
+          }
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Weepinbell",
+           "ref": true
+          },
+          {
+           "name": "Victreebel",
+           "how": "Leaf Stone"
+          }
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Growlithe",
+           "ref": true
+          },
+          {
+           "name": "Arcanine",
+           "how": "Fire Stone"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "part-4",
+   "number": 4,
+   "title": "Before badge 4",
+   "goal": {
+    "label": "Beat Morty in Ecruteak City for the Fog Badge",
+    "badges": [
+     "Fog"
+    ]
+   },
+   "caught_at_end": 143,
+   "intro": [],
+   "levelling": "Train new catches as you travel. Route 43 at night (Noctowl) is good; so is fishing with the Good Rod in Olivine City (a Lv. 20 Krabby gives over 300 experience).",
+   "sections": [
+    {
+     "id": "p4-sudowoodo",
+     "title": "Route 36: Sudowoodo",
+     "maps": [
+      "Route36",
+      "GoldenrodFlowerShop"
+     ],
+     "notes": [
+      "After Whitney, talk to the lady by the 'tree', then get the watering can (Squirtbottle) at the Goldenrod Flower Shop. SAVE before using it: this is your only Sudowoodo. The man next to it gives TM Rock Smash."
+     ],
+     "flags": [
+      {
+       "flag": "EVENT_GOT_SQUIRTBOTTLE",
+       "label": "Got the Squirtbottle"
+      }
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Sudowoodo"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p4-route-37",
+     "title": "Route 37",
+     "maps": [
+      "Route37"
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Stantler"
+          }
+         ],
+         "when": [
+          "night"
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p4-eevee",
+     "title": "Eevee from Bill",
+     "maps": [
+      "EcruteakPokecenter1F",
+      "BillsFamilysHouse"
+     ],
+     "notes": [
+      "Bill passes you in the Ecruteak Pokémon Center: follow him to Goldenrod for an Eevee. Breed it five times; use stones on the original and raise the hatched ones' happiness (haircuts in the Underground help) for Espeon and Umbreon."
+     ],
+     "flags": [
+      {
+       "flag": "EVENT_GOT_EEVEE",
+       "label": "Got Eevee from Bill"
+      }
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Eevee"
+          },
+          {
+           "name": "Flareon",
+           "how": "Fire Stone"
+          }
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Eevee",
+           "ref": true
+          },
+          {
+           "name": "Espeon",
+           "how": "Happiness, day"
+          }
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Eevee",
+           "ref": true
+          },
+          {
+           "name": "Umbreon",
+           "how": "Happiness, night"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p4-ecruteak",
+     "title": "Ecruteak City and the Burned Tower",
+     "maps": [
+      "EcruteakCity",
+      "BurnedTower*",
+      "DanceTheater"
+     ],
+     "notes": [
+      "Beat the Kimono Girls for HM Surf. Visiting the Burned Tower basement sets Raikou and Entei roaming."
+     ],
+     "flags": [
+      {
+       "flag": "EVENT_GOT_HM03_SURF",
+       "label": "Got HM Surf"
+      }
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Koffing"
+          },
+          {
+           "name": "Weezing",
+           "how": "Lv. 35"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p4-route-38",
+     "title": "Route 38",
+     "maps": [
+      "Route38",
+      "Route38EcruteakGate",
+      "Route39*"
+     ],
+     "notes": [
+      "Get Lass Dana's number: she gives Thunder Stones."
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Magnemite"
+          },
+          {
+           "name": "Magneton",
+           "how": "Lv. 30"
+          }
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Miltank"
+          }
+         ],
+         "when": [
+          "morning",
+          "day"
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Tauros"
+          }
+         ],
+         "when": [
+          "morning",
+          "day"
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Meowth"
+          },
+          {
+           "name": "Persian",
+           "how": "Lv. 28"
+          }
+         ],
+         "when": [
+          "night"
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Eevee",
+           "ref": true
+          },
+          {
+           "name": "Jolteon",
+           "how": "Thunder Stone"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p4-olivine",
+     "title": "Olivine City and Route 40",
+     "maps": [
+      "OlivineCity",
+      "Olivine*",
+      "Route40"
+     ],
+     "notes": [
+      "Talk to Jasmine at the top of the lighthouse (the medicine errand comes later). Trade the spare Krabby for Voltorb and get HM Strength. Smash rocks on Route 40 for Shuckle."
+     ],
+     "flags": [
+      {
+       "flag": "EVENT_GOT_HM04_STRENGTH",
+       "label": "Got HM Strength"
+      }
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Voltorb"
+          },
+          {
+           "name": "Electrode",
+           "how": "Lv. 30"
+          }
+         ],
+         "note": "In-game trade for a Krabby"
+        },
+        {
+         "steps": [
+          {
+           "name": "Shuckle"
+          }
+         ],
+         "note": "Rock Smash on Route 40"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p4-good-rod",
+     "title": "Good Rod fishing tour",
+     "maps": [
+      "OlivineGoodRodHouse",
+      "OlivinePort",
+      "NewBarkTown"
+     ],
+     "notes": [
+      "The Good Rod is in a house in Olivine City."
+     ],
+     "flags": [
+      {
+       "flag": "EVENT_GOT_GOOD_ROD",
+       "label": "Got the Good Rod"
+      }
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Shellder"
+          }
+         ],
+         "note": "Olivine harbour or New Bark Town"
+        },
+        {
+         "steps": [
+          {
+           "name": "Chinchou"
+          },
+          {
+           "name": "Lanturn",
+           "how": "Lv. 27"
+          }
+         ],
+         "note": "Olivine harbour or New Bark Town"
+        },
+        {
+         "steps": [
+          {
+           "name": "Corsola"
+          }
+         ],
+         "when": [
+          "morning",
+          "day"
+         ],
+         "note": "Olivine City"
+        },
+        {
+         "steps": [
+          {
+           "name": "Staryu"
+          }
+         ],
+         "when": [
+          "night"
+         ],
+         "note": "Olivine City"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p4-mt-mortar",
+     "title": "Route 42 and Mt. Mortar",
+     "maps": [
+      "Route42",
+      "Route42EcruteakGate",
+      "MountMortar*"
+     ],
+     "notes": [
+      "Beat Fisherman Tully on Route 42 for his number: he gives Water Stones."
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Marill"
+          },
+          {
+           "name": "Azumarill",
+           "how": "Lv. 18"
+          }
+         ],
+         "when": [
+          "night"
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p4-water-stone",
+     "title": "Water Stones from Tully",
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Shellder",
+           "ref": true
+          },
+          {
+           "name": "Cloyster",
+           "how": "Water Stone"
+          }
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Staryu",
+           "ref": true
+          },
+          {
+           "name": "Starmie",
+           "how": "Water Stone"
+          }
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Eevee",
+           "ref": true
+          },
+          {
+           "name": "Vaporeon",
+           "how": "Water Stone"
+          }
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Poliwhirl",
+           "ref": true
+          },
+          {
+           "name": "Poliwrath",
+           "how": "Water Stone"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p4-route-43",
+     "title": "Route 43",
+     "maps": [
+      "Route43",
+      "Route43*",
+      "MahoganyTown"
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Farfetch’d"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p4-beasts",
+     "title": "Rounding up the roaming beasts",
+     "maps": [
+      "EcruteakCity",
+      "Route36",
+      "Route37"
+     ],
+     "notes": [
+      "Find them by moving between routes (a Repel helps), then follow them with the Pokédex's area map. Ecruteak City, Route 36 and Route 37 have no gates in between.",
+      "They flee on the first turn but keep their HP: chip it down (Haunter's Night Shade), trap them with Mean Look, put them to sleep and use Ultra Balls. Save between encounters."
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Raikou"
+          }
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Entei"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "part-5",
+   "number": 5,
+   "title": "Before badge 5",
+   "goal": {
+    "label": "Beat Pryce in Mahogany Town for the Glacier Badge (it unlocks Whirlpool)",
+    "badges": [
+     "Glacier"
+    ]
+   },
+   "caught_at_end": 150,
+   "intro": [
+    "With Surf you can reach a few new places. Of the three gyms open now, Pryce comes first: Whirlpool is the only one that unlocks new Pokémon."
+   ],
+   "levelling": "Only Natu evolves by level here: train it in the Rocket Hideout, the caves and against the Cianwood and Mahogany gym trainers, or on Route 43.",
+   "sections": [
+    {
+     "id": "p5-tohjo",
+     "title": "Tohjo Falls: second Moon Stone",
+     "maps": [
+      "TohjoFalls",
+      "Route27"
+     ],
+     "notes": [
+      "Surf east from New Bark Town to Route 27 and into Tohjo Falls; surf over to the Moon Stone."
+     ],
+     "groups": [
+      {
+       "pick": 2,
+       "label": "Use it on one more of these (two done in total)",
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Jigglypuff",
+           "ref": true
+          },
+          {
+           "name": "Wigglytuff",
+           "how": "Moon Stone"
+          }
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Nidorina",
+           "ref": true
+          },
+          {
+           "name": "Nidoqueen",
+           "how": "Moon Stone"
+          }
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Nidorino",
+           "ref": true
+          },
+          {
+           "name": "Nidoking",
+           "how": "Moon Stone"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p5-union-ruins",
+     "title": "Union Cave basement and Ruins of Alph",
+     "maps": [
+      "UnionCaveB1F",
+      "UnionCaveB2F",
+      "RuinsOfAlph*"
+     ],
+     "notes": [
+      "Surf across Union Cave's basement to the Ruins of Alph's grassy area.",
+      "Solve the Aerodactyl puzzle, then use Flash at the back wall for a hidden room with another Moon Stone.",
+      "Lapras appears on Union Cave's lowest floor on Fridays."
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Natu"
+          },
+          {
+           "name": "Xatu",
+           "how": "Lv. 25"
+          }
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Smeargle"
+          }
+         ],
+         "when": [
+          "morning",
+          "day"
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Lapras"
+          }
+         ],
+         "note": "Fridays, Union Cave B2F"
+        }
+       ]
+      },
+      {
+       "pick": 3,
+       "label": "Use the third Moon Stone (three done in total)",
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Jigglypuff",
+           "ref": true
+          },
+          {
+           "name": "Wigglytuff",
+           "how": "Moon Stone"
+          }
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Nidorina",
+           "ref": true
+          },
+          {
+           "name": "Nidoqueen",
+           "how": "Moon Stone"
+          }
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Nidorino",
+           "ref": true
+          },
+          {
+           "name": "Nidoking",
+           "how": "Moon Stone"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p5-route-41",
+     "title": "Route 41",
+     "maps": [
+      "Route41"
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Mantine"
+          }
+         ],
+         "note": "Surfing"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p5-cianwood",
+     "title": "Cianwood City",
+     "maps": [
+      "CianwoodCity",
+      "Cianwood*"
+     ],
+     "notes": [
+      "Get the medicine for Amphy at the pharmacy, then battle Eusine north of town. Both are needed to meet Suicune later."
+     ],
+     "flags": [
+      {
+       "flag": "EVENT_GOT_SECRETPOTION_FROM_PHARMACY",
+       "label": "Got the SecretPotion"
+      },
+      {
+       "flag": "EVENT_FOUGHT_EUSINE",
+       "label": "Battled Eusine"
+      }
+     ]
+    },
+    {
+     "id": "p5-lake-of-rage",
+     "title": "Lake of Rage and the Rocket Hideout",
+     "maps": [
+      "LakeOfRage*",
+      "TeamRocketBase*",
+      "MahoganyMart1F",
+      "MahoganyTown"
+     ],
+     "notes": [
+      "Catch or beat the red Gyarados, then clear the Rocket Hideout with Lance. You get HM Whirlpool; also take TM Thief (it helps with the last Moon Stone later)."
+     ],
+     "flags": [
+      {
+       "flag": "EVENT_CLEARED_ROCKET_HIDEOUT",
+       "label": "Cleared the Rocket Hideout"
+      },
+      {
+       "flag": "EVENT_GOT_HM06_WHIRLPOOL",
+       "label": "Got HM Whirlpool"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "part-6",
+   "number": 6,
+   "title": "Before badges 6 and 7",
+   "goal": {
+    "label": "Beat Jasmine (Olivine City) and Chuck (Cianwood City) for the Mineral and Storm Badges",
+    "badges": [
+     "Mineral",
+     "Storm"
+    ]
+   },
+   "caught_at_end": 154,
+   "intro": [
+    "A short part: Whirlpool opens the Whirl Islands on Route 41."
+   ],
+   "levelling": "No new training spots: Route 43 is still the best bet, or step back a few routes if they struggle.",
+   "sections": [
+    {
+     "id": "p6-whirl-islands",
+     "title": "Whirl Islands",
+     "maps": [
+      "WhirlIsland*"
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Seel"
+          },
+          {
+           "name": "Dewgong",
+           "how": "Lv. 34"
+          }
+         ],
+         "when": [
+          "morning",
+          "day"
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Horsea"
+          },
+          {
+           "name": "Seadra",
+           "how": "Lv. 32"
+          }
+         ],
+         "note": "Surfing"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "part-7",
+   "number": 7,
+   "title": "Before badge 8",
+   "goal": {
+    "label": "Beat Clair in Blackthorn City (and the Dragon's Den trial) for the Rising Badge",
+    "badges": [
+     "Rising"
+    ]
+   },
+   "caught_at_end": 170,
+   "intro": [
+    "After the seventh badge Elm calls and the Radio Tower takeover starts. Blackthorn can be reached before clearing the tower."
+   ],
+   "levelling": "Swinub does well against Geodude and Graveler on Route 45. Dragonite is the big one: rematch trainers around Johto; Dratini with Surf handles Route 45's rock and ground types.",
+   "sections": [
+    {
+     "id": "p7-radio-tower",
+     "title": "Goldenrod Radio Tower",
+     "maps": [
+      "RadioTower*",
+      "GoldenrodUnderground*",
+      "GoldenrodDeptStoreB1F"
+     ],
+     "notes": [
+      "Drive Team Rocket out of the Radio Tower to get the Clear Bell."
+     ],
+     "flags": [
+      {
+       "flag": "EVENT_CLEARED_RADIO_TOWER",
+       "label": "Cleared the Radio Tower"
+      },
+      {
+       "flag": "EVENT_GOT_CLEAR_BELL",
+       "label": "Got the Clear Bell"
+      }
+     ]
+    },
+    {
+     "id": "p7-suicune",
+     "title": "Tin Tower: Suicune",
+     "maps": [
+      "EcruteakTinTowerEntrance",
+      "WiseTriosRoom",
+      "TinTower1F"
+     ],
+     "notes": [
+      "SAVE before entering: if the catch fails, Suicune is gone. It doesn't flee. It knows Rain Dance, BubbleBeam, Leer and Gust: bring something that resists them, get it into the red, put it to sleep or paralyse it and use Ultra Balls."
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Suicune"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p7-route-44",
+     "title": "Route 44",
+     "maps": [
+      "Route44"
+     ],
+     "notes": [
+      "Surf to the grass in the middle of the water."
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Lickitung"
+          }
+         ],
+         "when": [
+          "morning",
+          "day"
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Tangela"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p7-ice-path",
+     "title": "Ice Path",
+     "maps": [
+      "IcePath*"
+     ],
+     "notes": [
+      "Pick up HM Waterfall. Jynx and Sneasel live on the lower floors only, and more often the deeper you go."
+     ],
+     "flags": [
+      {
+       "flag": "EVENT_GOT_HM07_WATERFALL",
+       "label": "Got HM Waterfall"
+      }
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Jynx"
+          }
+         ],
+         "when": [
+          "morning",
+          "day"
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Swinub"
+          },
+          {
+           "name": "Piloswine",
+           "how": "Lv. 33"
+          }
+         ],
+         "when": [
+          "morning",
+          "day"
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Delibird"
+          }
+         ],
+         "when": [
+          "night"
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Sneasel"
+          }
+         ],
+         "when": [
+          "night"
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p7-route-45",
+     "title": "Blackthorn City and Route 45",
+     "maps": [
+      "BlackthornCity",
+      "Blackthorn*",
+      "Route45",
+      "Route46"
+     ],
+     "notes": [
+      "Bring a Pokémon that can Fly (ledges). Keep to the right to reach the pond and fish two Dratini, one female.",
+      "Evolve the female to Dragonair and trade it in Blackthorn for Dodrio, then breed Dodrio with Ditto for Doduo and Jynx for Smoochum."
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Gligar"
+          }
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Skarmory"
+          }
+         ],
+         "when": [
+          "morning",
+          "day"
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Dratini"
+          },
+          {
+           "name": "Dragonair",
+           "how": "Lv. 30"
+          },
+          {
+           "name": "Dragonite",
+           "how": "Lv. 55"
+          }
+         ],
+         "count": 2
+        },
+        {
+         "steps": [
+          {
+           "name": "Dodrio"
+          }
+         ],
+         "note": "In-game trade for a female Dragonair"
+        },
+        {
+         "steps": [
+          {
+           "name": "Dodrio",
+           "ref": true
+          },
+          {
+           "name": "Doduo",
+           "how": "Breed with Ditto"
+          }
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Jynx",
+           "ref": true
+          },
+          {
+           "name": "Smoochum",
+           "how": "Breed"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "part-8",
+   "number": 8,
+   "title": "Before the Elite Four",
+   "goal": {
+    "label": "Beat the Elite Four and Lance at Indigo Plateau",
+    "flag": "EVENT_BEAT_ELITE_FOUR"
+   },
+   "caught_at_end": 174,
+   "intro": [
+    "With the eighth badge you can use Waterfall. Elm gives you a Master Ball in New Bark Town."
+   ],
+   "levelling": "Raise Ponyta on the way to Victory Road, then train on Routes 26 and 27 (there's a rest house). Take any trainer rematches.",
+   "sections": [
+    {
+     "id": "p8-master-ball",
+     "title": "Master Ball from Elm",
+     "maps": [
+      "ElmsLab"
+     ],
+     "flags": [
+      {
+       "flag": "EVENT_GOT_MASTER_BALL_FROM_ELM",
+       "label": "Got the Master Ball"
+      }
+     ]
+    },
+    {
+     "id": "p8-route-27",
+     "title": "Routes 27 and 26",
+     "maps": [
+      "Route27",
+      "Route26",
+      "TohjoFalls",
+      "Route26*",
+      "Route27*"
+     ],
+     "notes": [
+      "Cross the waterfall in Tohjo Falls. Ponyta is more common on Route 26."
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Ponyta"
+          },
+          {
+           "name": "Rapidash",
+           "how": "Lv. 40"
+          }
+         ],
+         "when": [
+          "morning",
+          "day"
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p8-victory-road",
+     "title": "Victory Road",
+     "maps": [
+      "VictoryRoad*"
+     ],
+     "notes": [
+      "A wild Rhydon (5%) also counts instead of evolving."
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Rhyhorn"
+          },
+          {
+           "name": "Rhydon",
+           "how": "Lv. 42"
+          }
+         ],
+         "when": [
+          "morning",
+          "day"
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "part-9",
+   "number": 9,
+   "title": "Before the Kanto badges",
+   "goal": {
+    "label": "Collect all eight Kanto badges",
+    "kanto_badges": 8
+   },
+   "caught_at_end": 203,
+   "intro": [
+    "As Champion you can sail to Kanto. Most of the remaining Pokémon come before your first Kanto badge. The two big jobs: restore the Power Plant and get the radio card upgrade."
+   ],
+   "levelling": "Kanto's trainers are high level: train in Kanto's grass, where evolved Pokémon below their evolution level give good experience. The Game Corner Larvitar is already Lv. 40.",
+   "sections": [
+    {
+     "id": "p9-celebi",
+     "title": "Celebi (Virtual Console only)",
+     "maps": [
+      "GoldenrodPokecenter1F",
+      "KurtsHouse",
+      "IlexForest"
+     ],
+     "notes": [
+      "Get the GS Ball upstairs in the Goldenrod Pokémon Center, give it to Kurt, come back the next day and take it to the Ilex Forest shrine. Celebi is Lv. 30 and knows Recover. The cartridge version has no Celebi."
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Celebi"
+          }
+         ],
+         "note": "Virtual Console only",
+         "optional": true
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p9-power-plant",
+     "title": "Restoring the power",
+     "maps": [
+      "PowerPlant",
+      "Route10North",
+      "Route10South",
+      "CeruleanGym",
+      "CeruleanCity",
+      "Route24",
+      "Route25",
+      "VermilionCity",
+      "Route6",
+      "SaffronCity",
+      "Route5"
+     ],
+     "notes": [
+      "Sail from Olivine to Vermilion, then go north through Saffron and Cerulean to the Power Plant on Route 10. The missing part: chase the Rocket from Cerulean Gym to Nugget Bridge, then fish it out of the gym's pool and bring it back."
+     ],
+     "flags": [
+      {
+       "flag": "EVENT_RESTORED_POWER_TO_KANTO",
+       "label": "Restored the power"
+      }
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Electabuzz"
+          }
+         ],
+         "note": "Route 10 grass"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p9-rock-tunnel",
+     "title": "Rock Tunnel, Lavender Town and the Magnet Train Pass",
+     "maps": [
+      "RockTunnel*",
+      "LavenderTown",
+      "LavRadioTower1F",
+      "PokemonFanClub",
+      "CopycatsHouse*"
+     ],
+     "notes": [
+      "Get the radio expansion card at Lavender's Radio Tower (it plays the Poké Flute). Take the doll from the Pokémon Fan Club in Vermilion to the Copycat in Saffron for the Magnet Train Pass."
+     ],
+     "flags": [
+      {
+       "flag": "EVENT_GOT_PASS_FROM_COPYCAT",
+       "label": "Got the Magnet Train Pass"
+      }
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Kangaskhan"
+          }
+         ],
+         "note": "Lower floors of Rock Tunnel"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p9-celadon",
+     "title": "Route 7 and Celadon City",
+     "maps": [
+      "Route7",
+      "CeladonCity",
+      "Celadon*",
+      "Route7SaffronGate"
+     ],
+     "notes": [
+      "Surf in Celadon's pond for Grimer (Muk 10%). Game Corner prizes: Porygon (5,555 coins) and Larvitar (8,888 coins). Show Eusine (in the Celadon store) that you caught Raikou, Entei and Suicune for the Rainbow Wing."
+     ],
+     "flags": [
+      {
+       "flag": "EVENT_GOT_RAINBOW_WING",
+       "label": "Got the Rainbow Wing"
+      }
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Houndour"
+          },
+          {
+           "name": "Houndoom",
+           "how": "Lv. 24"
+          }
+         ],
+         "when": [
+          "night"
+         ],
+         "note": "Route 7"
+        },
+        {
+         "steps": [
+          {
+           "name": "Murkrow"
+          }
+         ],
+         "when": [
+          "night"
+         ],
+         "note": "Route 7"
+        },
+        {
+         "steps": [
+          {
+           "name": "Grimer"
+          },
+          {
+           "name": "Muk",
+           "how": "Lv. 38"
+          }
+         ],
+         "note": "Surfing in Celadon City"
+        },
+        {
+         "steps": [
+          {
+           "name": "Porygon"
+          }
+         ],
+         "note": "Game Corner"
+        },
+        {
+         "steps": [
+          {
+           "name": "Larvitar"
+          },
+          {
+           "name": "Pupitar",
+           "how": "Lv. 30"
+          },
+          {
+           "name": "Tyranitar",
+           "how": "Lv. 55"
+          }
+         ],
+         "note": "Game Corner"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p9-cycling-road",
+     "title": "Routes 14 to 18",
+     "maps": [
+      "Route14",
+      "Route15",
+      "Route16",
+      "Route17",
+      "Route18",
+      "Route15FuchsiaGate",
+      "Route16Gate",
+      "Route17Route18Gate",
+      "FuchsiaCity"
+     ],
+     "notes": [
+      "Chansey on Route 15 is a 1% encounter at Lv. 25: a Lv. 24 lead with a Repel (and a Smoke Ball) finds it more easily. Catch it in a Friend Ball or breed it for Blissey.",
+      "The lady on Route 14 trades Aerodactyl for a Chansey: breed one first."
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Slugma"
+          },
+          {
+           "name": "Magcargo",
+           "how": "Lv. 38"
+          }
+         ],
+         "when": [
+          "day"
+         ],
+         "note": "Routes 16 to 18"
+        },
+        {
+         "steps": [
+          {
+           "name": "Chansey"
+          },
+          {
+           "name": "Blissey",
+           "how": "Happiness"
+          }
+         ],
+         "note": "Route 15, 1%"
+        },
+        {
+         "steps": [
+          {
+           "name": "Aerodactyl"
+          }
+         ],
+         "note": "In-game trade for a Chansey"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p9-snorlax",
+     "title": "Snorlax and Diglett's Cave",
+     "maps": [
+      "VermilionCity",
+      "DiglettsCave",
+      "Route11"
+     ],
+     "notes": [
+      "SAVE, then play the Poké Flute channel next to Snorlax. Dugtrio also lives in the cave."
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Snorlax"
+          }
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Diglett"
+          },
+          {
+           "name": "Dugtrio",
+           "how": "Lv. 26"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p9-pewter",
+     "title": "Route 2 and Pewter City",
+     "maps": [
+      "Route2",
+      "PewterCity",
+      "Pewter*",
+      "ViridianCity"
+     ],
+     "notes": [
+      "The old man outside in Pewter City gives you the Silver Wing."
+     ],
+     "flags": [
+      {
+       "flag": "EVENT_GOT_SILVER_WING",
+       "label": "Got the Silver Wing"
+      }
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Pikachu"
+          },
+          {
+           "name": "Raichu",
+           "how": "Thunder Stone"
+          }
+         ],
+         "note": "Route 2"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p9-mt-moon",
+     "title": "Mt. Moon",
+     "maps": [
+      "MountMoon*",
+      "Route3",
+      "Route4"
+     ],
+     "notes": [
+      "Your rival waits here. Clefairy sometimes holds a Moon Stone (2%; TM Thief helps). On Monday nights Clefairy dance in Mt. Moon Square: bring Rock Smash for the Moon Stone there."
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Clefairy"
+          },
+          {
+           "name": "Clefable",
+           "how": "Moon Stone"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p9-route-21",
+     "title": "Route 21",
+     "maps": [
+      "Route21",
+      "PalletTown"
+     ],
+     "notes": [
+      "Surf south from Pallet Town."
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Mr. Mime"
+          }
+         ],
+         "when": [
+          "morning",
+          "day"
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p9-breeding",
+     "title": "The last baby Pokémon",
+     "maps": [
+      "DayCare",
+      "Route34"
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Electabuzz",
+           "ref": true
+          },
+          {
+           "name": "Elekid",
+           "how": "Breed"
+          }
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Pikachu",
+           "ref": true
+          },
+          {
+           "name": "Pichu",
+           "how": "Breed"
+          }
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Clefairy",
+           "ref": true
+          },
+          {
+           "name": "Cleffa",
+           "how": "Breed"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p9-lugia-ho-oh",
+     "title": "Lugia and Ho-Oh",
+     "maps": [
+      "TinTower*",
+      "WhirlIsland*"
+     ],
+     "notes": [
+      "With both wings: Ho-Oh waits on top of the Tin Tower, Lugia deep in the Whirl Islands, both at Lv. 60. Use the Master Ball on one; Heavy Balls work well on Lugia."
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Lugia"
+          }
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Ho-Oh"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "part-10",
+   "number": 10,
+   "title": "After the Kanto badges",
+   "goal": {
+    "label": "Challenge complete!"
+   },
+   "caught_at_end": 206,
+   "intro": [
+    "With all Kanto badges Professor Oak opens Mt. Silver: go west from the League gate to Route 28."
+   ],
+   "levelling": "",
+   "sections": [
+    {
+     "id": "p10-silver-cave",
+     "title": "Silver Cave",
+     "maps": [
+      "SilverCave*",
+      "Route28",
+      "Route28SteelWingHouse"
+     ],
+     "notes": [
+      "Magmar is on the entrance floor in the morning and day; breed it for Magby. Misdreavus is on the next floor at night. Red waits at the top."
+     ],
+     "groups": [
+      {
+       "lines": [
+        {
+         "steps": [
+          {
+           "name": "Magmar"
+          }
+         ],
+         "when": [
+          "morning",
+          "day"
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Magmar",
+           "ref": true
+          },
+          {
+           "name": "Magby",
+           "how": "Breed"
+          }
+         ]
+        },
+        {
+         "steps": [
+          {
+           "name": "Misdreavus"
+          }
+         ],
+         "when": [
+          "night"
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

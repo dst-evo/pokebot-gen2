@@ -332,7 +332,7 @@ class ShiniesMixin:
                     "type": encounter_type,
                     "outcome": outcome_name,
                     "obtained": obtained,
-                    "game": row_game,
+                    "game": row_game or None,
                     "generation": generation,
                     "species_name": pokemon.species_name_for_stats,
                     "level": pokemon.level,
@@ -523,6 +523,79 @@ class DashboardData(ShiniesMixin):
         data = self._read(lambda connection: self._build(connection, game), ("live", game))
         data["bot"] = bot_info
         return data
+
+    def status(self, game: str | None = None) -> dict:
+        """
+        What the status bar at the top of every dashboard page shows from the stats database: the
+        newest encounter and how long the current shiny phase is. This is cheap (two small queries),
+        so the pages can ask for it every few seconds.
+
+        :param game: Only look at this game's encounters (in a database that several games write
+                     to.) `None` takes the newest encounter of any game.
+        """
+        return self._read(lambda connection: self._build_status(connection, game), ("status", game))
+
+    def _build_status(self, connection: sqlite3.Connection, game: str | None) -> dict:
+        self._has_game_column = any(
+            row[1] == "game" for row in connection.execute("PRAGMA table_info(encounters)")
+        ) and any(row[1] == "game" for row in connection.execute("PRAGMA table_info(shiny_phases)"))
+        if game is not None and game not in self._games(connection):
+            game = None
+        condition, parameters = self._game_filter(game)
+        game_column = "game" if self._has_game_column else "NULL"
+        last = None
+        for (
+            encounter_id,
+            encounter_time,
+            map_name,
+            bot_mode,
+            encounter_type,
+            outcome,
+            data,
+            row_game,
+        ) in connection.execute(
+            f"""
+            SELECT encounter_id, encounter_time, map, bot_mode, type, outcome, data, {game_column}
+            FROM encounters
+            WHERE {condition}
+            ORDER BY encounter_id DESC
+            LIMIT 5
+            """,
+            parameters,
+        ):
+            pokemon = _decode(data)
+            if pokemon is None:
+                continue
+            try:
+                outcome_name = BattleOutcome(outcome).name if outcome is not None else None
+            except ValueError:
+                outcome_name = str(outcome)
+            last = {
+                "encounter_id": encounter_id,
+                "time": _iso(_parse_time(encounter_time)),
+                "map": map_name,
+                "bot_mode": bot_mode,
+                "type": encounter_type,
+                "outcome": outcome_name,
+                "game": row_game or None,
+                "species_name": pokemon.species_name_for_stats,
+                "level": pokemon.level,
+                "gender": pokemon.gender,
+                "is_shiny": pokemon.is_shiny,
+                "dv_sum": pokemon.dvs.sum,
+                "shiny_value": pokemon.dvs.shiny_value,
+            }
+            break
+        # In a shared database, the phase that goes with the newest encounter is that game's phase.
+        phase_game = game if game is not None else (last["game"] if last and self._has_game_column else None)
+        phase = self._current_phase(connection, phase_game)
+        return {
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "profile": self._profile_name,
+            "game": phase_game,
+            "last_encounter": last,
+            "phase_encounters": phase["encounters"] if phase else None,
+        }
 
     def history(self, game: str | None = None) -> dict:
         """

@@ -107,6 +107,13 @@ class TestBotHttpServer(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(data["bot"]["bot_mode"], "Soft Resets")
         self.assertTrue(data["recent"][0]["is_shiny"])
 
+    async def test_status(self):
+        response = await self.client.get("/dashboard_status")
+        self.assertEqual(response.status, 200)
+        data = await response.json()
+        self.assertTrue(data["last_encounter"]["is_shiny"])
+        self.assertEqual(data["phase_encounters"], 3)
+
     async def test_shinies_data(self):
         response = await self.client.get("/dashboard_shinies")
         self.assertEqual(response.status, 200)
@@ -183,6 +190,11 @@ class TestStandaloneDashboard(unittest.TestCase):
             data = json.loads(response.read())
         self.assertEqual(data["totals"]["encounters"], 3)
         self.assertEqual(data["recent"][0]["species_name"], "Cyndaquil")
+
+    def test_status(self):
+        with self.get("/dashboard_status") as response:
+            data = json.loads(response.read())
+        self.assertEqual(data["last_encounter"]["species_name"], "Cyndaquil")
 
     def test_shinies_data_and_page(self):
         with self.get("/dashboard_shinies") as response:

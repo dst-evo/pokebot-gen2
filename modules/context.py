@@ -65,6 +65,10 @@ class BotContext:
         self.frame: int = 0
         self._current_bot_mode: str = initial_bot_mode
         self._previous_bot_mode: str = "Manual"
+        # Set once startup is done: from then on, mode and speed changes are saved to the profile's
+        # `last_run.json`, so `--resume` can pick them up after a restart.
+        self.remember_last_run: bool = False
+        self._last_run_saved: tuple[str, float] | None = None
 
     def reload_config(self) -> None:
         """
@@ -111,6 +115,7 @@ class BotContext:
                 self.emulator.set_throttle(True)
                 self.emulator.set_speed_factor(new_speed)
             self._update_gui()
+            self.save_last_run()
 
     @property
     def bot_mode(self) -> str:
@@ -122,6 +127,7 @@ class BotContext:
             self._previous_bot_mode = self._current_bot_mode
             self._current_bot_mode = new_bot_mode
             self._update_gui()
+            self.save_last_run()
 
     def toggle_manual_mode(self) -> None:
         if self._current_bot_mode == "Manual":
@@ -131,6 +137,7 @@ class BotContext:
             self._previous_bot_mode = self._current_bot_mode
             self.set_manual_mode(enable_video_and_slow_down=False)
         self._update_gui()
+        self.save_last_run()
 
     def set_manual_mode(self, enable_video_and_slow_down: bool = True) -> None:
         if self.bot_mode == "Manual":
@@ -186,6 +193,18 @@ class BotContext:
     @property
     def rom(self) -> Optional["ROM"]:
         return self.profile.rom if self.profile else None
+
+    def save_last_run(self) -> None:
+        """Keeps the profile's `last_run.json` in step with the current mode and speed."""
+        if not self.remember_last_run or self.profile is None or self.emulator is None:
+            return
+        current = (self._current_bot_mode, self.emulation_speed)
+        if current == self._last_run_saved:
+            return
+        from modules.last_run import save_last_run as write_last_run_file
+
+        if write_last_run_file(self.profile.path, *current):
+            self._last_run_saved = current
 
     def _update_gui(self) -> None:
         if not self.gui:

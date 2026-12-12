@@ -140,15 +140,28 @@ class Forwarder:
 
 
 # What the dashboard passes on to the bot's own HTTP API (`/bot/...`): reading the game's and
-# the emulator's state, and the two calls the Play and Settings pages need to change something:
-# `emulator` (bot mode, speed) and `input` (which buttons are held; the bot only takes them in
-# Manual mode). Everything else in the bot's API (memory, RTC, WebRTC, ...) stays unreachable.
-BOT_API_GET = {"emulator", "input", "bot_modes", "fps", "party", "opponent", "game_state", "encounter_rate"}
-BOT_API_POST = {"emulator", "input"}
+# the emulator's state, and the calls the Play and Settings pages need to change something:
+# `emulator` (bot mode, speed), `input` (which buttons are held; the bot only takes them in
+# Manual mode) and `save_states/load` (play from the last or last shiny save state).
+# Everything else in the bot's API (memory, RTC, WebRTC, ...) stays unreachable.
+BOT_API_GET = {
+    "emulator",
+    "input",
+    "bot_modes",
+    "fps",
+    "party",
+    "opponent",
+    "game_state",
+    "encounter_rate",
+    "guide",
+    "save_states",
+    "save_states/preview",
+}
+BOT_API_POST = {"emulator", "input", "save_states/load"}
 
 
 # The Play page and what only it uses: the video, its settings, and sending buttons to the bot.
-PLAY_PATHS = ("/dashboard/play", "/play/", "/bot/input")
+PLAY_PATHS = ("/dashboard/play", "/play/", "/bot/input", "/bot/save_states")
 PLAY_PAGE_FILE = "dashboard-play.html"
 
 
@@ -172,9 +185,10 @@ def is_play_request(request: web.Request) -> bool:
     if path.startswith("//"):
         path = path[1:]
     return (
-        path in ("/dashboard/play", "/bot/input", "/play")
+        path in ("/dashboard/play", "/bot/input", "/bot/save_states", "/play")
         or path.startswith("/play/")
         or path.startswith("/bot/input/")
+        or path.startswith("/bot/save_states/")
         or (path.startswith("/static/") and path.rsplit("/", 1)[-1].lower() == PLAY_PAGE_FILE)
     )
 
@@ -300,6 +314,10 @@ def main() -> None:
     async def history_page(request: web.Request):
         raise web.HTTPFound(location=f"/static/dashboard-history.html{_query(request)}")
 
+    @routes.get("/dashboard/profiles")
+    async def profiles_page(request: web.Request):
+        raise web.HTTPFound(location=f"/static/dashboard-profiles.html{_query(request)}")
+
     @routes.get("/dashboard/shinies")
     async def shinies_page(request: web.Request):
         raise web.HTTPFound(location=f"/static/dashboard-shinies.html{_query(request)}")
@@ -307,6 +325,10 @@ def main() -> None:
     @routes.get("/dashboard/settings")
     async def settings_page(request: web.Request):
         raise web.HTTPFound(location=f"/static/dashboard-settings.html{_query(request)}")
+
+    @routes.get("/dashboard/guide")
+    async def guide_page(request: web.Request):
+        raise web.HTTPFound(location=f"/static/dashboard-guide.html{_query(request)}")
 
     @routes.get("/dashboard/play")
     async def play_page(request: web.Request):
@@ -325,6 +347,10 @@ def main() -> None:
         return web.json_response(
             await asyncio.to_thread(dashboard_data.snapshot, None, request.query.get("game") or None)
         )
+
+    @routes.get("/dashboard_status")
+    async def status(request: web.Request):
+        return web.json_response(await asyncio.to_thread(dashboard_data.status, request.query.get("game") or None))
 
     @routes.get("/dashboard_history")
     async def history(request: web.Request):
