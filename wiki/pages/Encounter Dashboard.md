@@ -307,6 +307,18 @@ the dashboard. To open it from other devices on your local network:
 
 Your firewall may ask whether to allow Python to accept connections the first time.
 
+Opened to the network, anyone there can use the standalone dashboard, including its Settings, Profiles and
+Play pages (when the control helper and the bot's HTTP server are set up). To ask for a password first, write
+one into `profiles/_dashboard_password` on the computer the dashboard runs on:
+
+```
+echo 'a long password' > profiles/_dashboard_password
+```
+
+The dashboard then shows a login page, and remembers each browser that logged in for a year (in a cookie that
+holds no password). Changing the file logs everyone out; removing it turns the login off. Neither needs a restart.
+`--password-file` uses another file.
+
 ## Running it on another computer
 
 The standalone dashboard doesn't need libmgba, only Python 3.11+ and the bot's Python packages, so it also runs on

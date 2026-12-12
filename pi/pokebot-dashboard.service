@@ -14,8 +14,9 @@ WorkingDirectory=/home/pi/pokebot-gen2
 # public-branch: remove-end
 # public-branch: public-only-start
 # # Open it from any device in your home network at http://<the Pi's IP address>:8889/.
-# # There is no login: everyone in your home network can open it, including the Settings
-# # and Play pages. Don't forward this port to the internet.
+# # Without a password, everyone in your home network can open it, including the Settings,
+# # Profiles and Play pages. To ask for one, write it into profiles/_dashboard_password
+# # (no restart needed). Don't forward this port to the internet.
 # public-branch: public-only-end
 # The profile comes from the dashboard's Profiles page (profiles/_service.env), like the bot's.
 Environment=POKEBOT_PROFILE=testing

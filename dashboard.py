@@ -21,6 +21,10 @@ The Settings page can edit the config files and restart the bot, but this server
 itself: it only reads. It passes those requests on to the control helper (`control.py`), when it
 is started with `--control unix:/path/to/control.sock` (or `--control http://127.0.0.1:<port>`).
 Without `--control`, the Settings page says that changes are not possible from here.
+
+Opened from the home network (`--host 0.0.0.0`), anyone there could use the Settings and Profiles
+pages. To ask for a password first, put one into `profiles/_dashboard_password` (see
+modules/web/dashboard_login.py).
 public-branch: remove-start
 
 Behind the login portal (raspi-portal), `--play-roles pokebot_play,admin` lets only users with one
@@ -45,6 +49,7 @@ from aiohttp import web
 from modules.runtime import get_base_path
 from modules.web.dashboard import DashboardData, about_info, shiny_export_response
 from modules.web.live_view import LiveViewReader, live_view_response, live_view_stream
+from modules.web.dashboard_login import PASSWORD_FILE_NAME, DashboardLogin
 from modules.web.request_checks import default_host_names, host_check, is_changing_request_allowed
 
 
@@ -303,6 +308,11 @@ def main() -> None:
     )
     parser.add_argument("--port", type=int, default=8889, help="Port to listen on (default: 8889).")
     parser.add_argument(
+        "--password-file",
+        help=f"A file with the password the dashboard asks for (default: profiles/{PASSWORD_FILE_NAME}). While it "
+        "doesn't exist or is empty, no password is needed.",
+    )
+    parser.add_argument(
         "--allowed-host",
         action="append",
         default=[],
@@ -349,6 +359,10 @@ def main() -> None:
     static_path = get_base_path() / "modules" / "web" / "static"
 
     routes = web.RouteTableDef()
+    login = DashboardLogin(
+        Path(args.password_file) if args.password_file else get_base_path() / "profiles" / PASSWORD_FILE_NAME
+    )
+    login.add_routes(routes)
 
     # public-branch: remove-start
     play_roles = {r.strip() for r in args.play_roles.split(",") if r.strip()} if args.play_roles else None
@@ -492,11 +506,12 @@ def main() -> None:
         allowed_hosts.add(args.host.lower())
     # public-branch: remove-start
     app = web.Application(
-        client_max_size=1024 * 1024, middlewares=[host_check(allowed_hosts), play_guard(play_roles, admin_roles)]
+        client_max_size=1024 * 1024,
+        middlewares=[host_check(allowed_hosts), login.middleware(), play_guard(play_roles, admin_roles)],
     )
     # public-branch: remove-end
     # public-branch: public-only-start
-    # app = web.Application(client_max_size=1024 * 1024, middlewares=[host_check(allowed_hosts)])
+    # app = web.Application(client_max_size=1024 * 1024, middlewares=[host_check(allowed_hosts), login.middleware()])
     # public-branch: public-only-end
     app.add_routes(routes)
     for forwarder in (control, bot):
@@ -512,6 +527,10 @@ def main() -> None:
         where = url
     print(f"Dashboard for profile '{args.profile}' at {where}")
     print(f"Reading {database_path} read-only. Press Ctrl+C to stop.")
+    if login.enabled:
+        print(f"Asks for the password in {login.password_file}.")
+    elif not is_local_only:
+        print(f"No password: anyone who can reach it can use it. To ask for one, put it in {login.password_file}.")
     if bot is not None:
         print(f"Play page and live changes through the bot's HTTP API at {bot_address}.")
     if is_local_only and not args.no_browser:
