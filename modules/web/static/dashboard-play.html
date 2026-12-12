@@ -381,7 +381,8 @@
     }
 
     function speedChoices() {
-        const speeds = (settings?.speeds || runOptions?.speeds || []).map(Number);
+        // An empty list (settings that couldn't be loaded) must not hide the control helper's.
+        const speeds = (settings?.speeds?.length ? settings.speeds : runOptions?.speeds || []).map(Number);
         // Max (0) at the end of the list.
         return [...speeds.filter(speed => speed !== 0), ...speeds.filter(speed => speed === 0)];
     }

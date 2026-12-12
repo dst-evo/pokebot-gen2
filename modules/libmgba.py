@@ -30,7 +30,11 @@ from modules.console import console
 from modules.profiles import Profile
 from modules.tasks import task_is_active
 
-SAMPLE_RATE_MULTIPLIER = 59.727500569606 / 60
+# The Game Boy (and GBA) refresh rate.
+GB_FRAMES_PER_SECOND = 59.727500569606
+SAMPLE_RATE_MULTIPLIER = GB_FRAMES_PER_SECOND / 60
+# Without audio, how far the emulation may fall behind its schedule and still catch up afterwards.
+MAX_CATCH_UP_SECONDS = 0.25
 
 # How many backups of the save game to keep in the profile's `saves/` directory.
 SAVE_BACKUPS_TO_KEEP = 25
@@ -113,6 +117,9 @@ class LibmgbaEmulator:
     _audio_enabled: bool = False
     _throttled: bool = True
     _speed_factor: float = 1
+    # Without audio: when the next frame is due (`time.perf_counter()`), and the speed it was planned for.
+    _next_frame_deadline: float | None = None
+    _deadline_speed_factor: float | None = None
     # How often a frame should be drawn to the screen (can be less frequent than the emulation rate)
     _target_seconds_per_render = 1 / 60
 
@@ -205,7 +212,9 @@ class LibmgbaEmulator:
                     "Your audio device does not support stereo. What on earth are you using, a yoghurt pot telephone?!"
                 )
 
-            self._gba_audio.set_rate(int(sample_rate * SAMPLE_RATE_MULTIPLIER))
+            # At N× speed the game makes only 1/N of the samples per frame, so playing them back paces the
+            # emulation at N×. This must also hold after an audio error, or the speed silently drops to 1×.
+            self._gba_audio.set_rate(int(sample_rate * SAMPLE_RATE_MULTIPLIER / self._speed_factor))
             self._audio_stream = sounddevice.RawOutputStream(channels=2, samplerate=sample_rate, dtype="int16")
             if self._throttled:
                 self._audio_stream.start()
@@ -730,13 +739,35 @@ class LibmgbaEmulator:
                     console.print(f"[bold red]Error while playing audio:[/] [red]{str(error)}[/]")
                     self._reset_audio()
             else:
-                target_frame_duration = (1 / 60) / self._speed_factor
-                time_since_last_frame = self._performance_tracker.time_since_last_frame() / 1_000_000_000
-                if time_since_last_frame < target_frame_duration:
-                    time.sleep(target_frame_duration - time_since_last_frame)
+                self._wait_for_next_frame()
+        else:
+            self._next_frame_deadline = None
 
         self._performance_tracker.time_spent_total -= time.time_ns() - begin
         self._performance_tracker.track_frame()
+
+    def _wait_for_next_frame(self) -> None:
+        """
+        Without audio, the emulation is paced by sleeping until the next frame is due. The deadlines
+        follow one another (rather than being measured from the end of the previous frame), so a
+        `sleep()` that wakes up a little late is made up for in the next frames instead of adding up.
+        """
+        frame_duration = 1 / (GB_FRAMES_PER_SECOND * self._speed_factor)
+        now = time.perf_counter()
+        deadline = self._next_frame_deadline
+        if (
+            deadline is None
+            or now - deadline > MAX_CATCH_UP_SECONDS
+            or self._speed_factor != self._deadline_speed_factor
+        ):
+            # First frame, a new speed, or far behind (paused, slow bot code): start counting afresh
+            # instead of racing to catch up.
+            deadline = now
+            self._deadline_speed_factor = self._speed_factor
+        deadline += frame_duration
+        if deadline > now:
+            time.sleep(deadline - now)
+        self._next_frame_deadline = deadline
 
     def get_task_look_ahead(self, task: str, limit: int = 1000) -> tuple[int, int] | None:
         """
