@@ -12,10 +12,11 @@ def exception_hook(exc_type: type[Exception], exc_instance: Exception, traceback
     :param exc_instance: Instanced exception object being raised.
     :param traceback: Traceback object, kept for parity with the overridden hook.
     """
-    if not isinstance(exc_instance, PrettyException):
-        raise exc_instance
-    if context.debug:
-        raise exc_instance.bare_message()
+    # Raising the exception again from inside the hook would make Python print it twice
+    # ("Error in sys.excepthook" ... "Original exception was"), so others go to the default hook.
+    if not isinstance(exc_instance, PrettyException) or context.debug:
+        sys.__excepthook__(exc_type, exc_instance, traceback)
+        return
     message = exc_instance.message_template.format(*exc_instance.args)
     message = f"{exc_instance.message_color}{message}[/]"
     if exc_instance.recommendation:

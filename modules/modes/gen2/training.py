@@ -28,7 +28,7 @@ from ._navigation import assert_pokemon_center_is_reachable, navigate_to_locatio
 from ._party import get_lead, get_party
 from ._pokecenter import change_box_at_pc, heal_in_pokemon_center
 from ._storage import has_space_for_pokemon
-from ._util import get_surrounding_collisions, tile_can_have_encounters
+from ._util import assert_game_has_started, get_surrounding_collisions, tile_can_have_encounters
 from .spin import walk_back_and_forth
 
 
@@ -71,6 +71,7 @@ class Gen2TrainingMode(BotMode):
             self._needs_healing = True
 
     def run(self) -> Generator:
+        assert_game_has_started(self.name())
         party = [mon for mon in get_party() if not mon.is_egg]
         if len(party) == 0:
             raise BotModeError("You need at least one Pokémon in your party to train.")

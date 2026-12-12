@@ -12,12 +12,6 @@ class PrettyException(Exception):
     recommendation: str = ""
     recommendation_color = "[bold yellow]"
 
-    def bare_message(self) -> PrettyException:
-        """Create an exception to raise without pretty formatting."""
-        message = self.message_template.format(self.args)
-        message = f"{message}\n{self.recommendation}"
-        return PrettyException(message)
-
 
 class PrettyValueError(PrettyException):
     """Exception to print a rich message whenever a ValueError would be raised."""
