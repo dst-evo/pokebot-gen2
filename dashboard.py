@@ -24,8 +24,10 @@ Without `--control`, the Settings page says that changes are not possible from h
 public-branch: remove-start
 
 Behind the login portal (raspi-portal), `--play-roles pokebot_play,admin` lets only users with one
-of these roles use the Play page (watch the video and press buttons); everyone else who may open
-the dashboard still sees the other pages, without Play in the menu.
+of these roles use the Play page (watch the video, press buttons, change the bot's mode and speed);
+everyone else who may open the dashboard still sees the other pages, without Play in the menu.
+`--admin-roles admin` lets only users with one of these roles change anything on the Settings and
+Profiles pages (without it, the Play roles are used for that too).
 public-branch: remove-end
 """
 
@@ -180,24 +182,57 @@ def play_allowed(request: web.Request, play_roles: set[str] | None) -> bool:
     return bool(roles & play_roles)
 
 
-def is_play_request(request: web.Request) -> bool:
+def _normalised_path(request: web.Request) -> str:
     path = posixpath.normpath(request.path)
     if path.startswith("//"):
         path = path[1:]
+    return path
+
+
+def _reads(request: web.Request) -> bool:
+    return request.method in ("GET", "HEAD")
+
+
+def is_play_request(request: web.Request) -> bool:
+    path = _normalised_path(request)
     return (
-        path in ("/dashboard/play", "/bot/input", "/bot/save_states", "/play")
+        path in ("/dashboard/play", "/bot/input", "/bot/save_states", "/play", "/dashboard_frame")
         or path.startswith("/play/")
         or path.startswith("/bot/input/")
         or path.startswith("/bot/save_states/")
+        # Reading the bot's mode is for the status bar on every page; changing it is playing.
+        or (path in ("/bot/emulator", "/bot/emulator/") and not _reads(request))
         or (path.startswith("/static/") and path.rsplit("/", 1)[-1].lower() == PLAY_PAGE_FILE)
     )
 
 
-def play_guard(play_roles: set[str] | None):
+def is_admin_request(request: web.Request) -> bool:
+    """Anything the Settings and Profiles pages change (through the control helper)."""
+    return (_normalised_path(request) + "/").startswith("/control/") and not _reads(request)
+
+
+def admin_allowed(request: web.Request, play_roles: set[str] | None, admin_roles: set[str] | None) -> bool:
+    """With `--admin-roles`, those roles may change settings and profiles; else the Play roles may."""
+    return play_allowed(request, admin_roles if admin_roles is not None else play_roles)
+
+
+def play_guard(play_roles: set[str] | None, admin_roles: set[str] | None = None):
     @web.middleware
     async def middleware(request: web.Request, handler):
+        if is_admin_request(request) and not admin_allowed(request, play_roles, admin_roles):
+            # The Play page's mode and speed, while the bot is off, are playing too.
+            if not (_normalised_path(request) == "/control/run_options" and play_allowed(request, play_roles)):
+                roles = admin_roles if admin_roles is not None else play_roles
+                return web.json_response(
+                    {
+                        "ok": False,
+                        "error": "Your account may not change settings or profiles. Ask the administrator for "
+                        f"the role {' or '.join(sorted(roles))}.",
+                    },
+                    status=403,
+                )
         if is_play_request(request) and not play_allowed(request, play_roles):
-            if request.path.startswith(("/play/", "/bot/")):
+            if request.path.startswith(("/play/", "/bot/", "/dashboard_frame")):
                 return web.json_response(
                     {
                         "ok": False,
@@ -278,6 +313,11 @@ def main() -> None:
         help="Comma-separated roles that may use the Play page, from the login portal's X-Portal-Roles header "
         "(for example pokebot_play,admin). Without it, everyone who can open the dashboard may play.",
     )
+    parser.add_argument(
+        "--admin-roles",
+        help="Comma-separated roles that may change settings and profiles (the Settings and Profiles pages), from "
+        "the X-Portal-Roles header. Default: the --play-roles.",
+    )
     # public-branch: remove-end
     parser.add_argument(
         "--control",
@@ -302,10 +342,13 @@ def main() -> None:
 
     # public-branch: remove-start
     play_roles = {r.strip() for r in args.play_roles.split(",") if r.strip()} if args.play_roles else None
+    admin_roles = {r.strip() for r in args.admin_roles.split(",") if r.strip()} if args.admin_roles else None
 
     @routes.get("/dashboard_access")
     async def access(request: web.Request):
-        return web.json_response({"play": play_allowed(request, play_roles)})
+        return web.json_response(
+            {"play": play_allowed(request, play_roles), "admin": admin_allowed(request, play_roles, admin_roles)}
+        )
 
     # public-branch: remove-end
     @routes.get("/")
@@ -434,7 +477,7 @@ def main() -> None:
     routes.static("/static", static_path)
 
     # public-branch: remove-start
-    app = web.Application(client_max_size=1024 * 1024, middlewares=[play_guard(play_roles)])
+    app = web.Application(client_max_size=1024 * 1024, middlewares=[play_guard(play_roles, admin_roles)])
     # public-branch: remove-end
     # public-branch: public-only-start
     # app = web.Application(client_max_size=1024 * 1024)

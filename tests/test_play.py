@@ -178,7 +178,7 @@ class TestBotForwarding(unittest.IsolatedAsyncioTestCase):
 
 
 class TestPlayRoles(unittest.IsolatedAsyncioTestCase):
-    async def start(self, play_roles):
+    async def start(self, play_roles, admin_roles=None):
         import dashboard
 
         async def ok(request):
@@ -187,17 +187,19 @@ class TestPlayRoles(unittest.IsolatedAsyncioTestCase):
         async def access(request):
             return web.json_response({"play": dashboard.play_allowed(request, play_roles)})
 
-        app = web.Application(middlewares=[dashboard.play_guard(play_roles)])
+        app = web.Application(middlewares=[dashboard.play_guard(play_roles, admin_roles)])
         for path in (
             "/dashboard/play",
             "/play/settings",
             "/play/stream",
             "/dashboard_data",
+            "/dashboard_frame",
             "/static/dashboard-play.html",
             "/static/dashboard.html",
         ):
             app.router.add_get(path, ok)
         app.router.add_route("*", "/bot/{tail:.*}", ok)
+        app.router.add_route("*", "/control/{tail:.*}", ok)
         app.router.add_get("/dashboard_access", access)
         client = TestClient(TestServer(app))
         await client.start_server()
@@ -216,6 +218,7 @@ class TestPlayRoles(unittest.IsolatedAsyncioTestCase):
         "/bot/save_states/load",
         "/bot/save_states/preview",
         "/play/../play/stream",
+        "/dashboard_frame",
     ]
 
     async def test_players_and_admins_may_play(self):
@@ -235,11 +238,34 @@ class TestPlayRoles(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(response.status, 403, (headers, path))
             response = await client.post("/bot/input", json={"buttons": ["A"]}, headers={**headers, "X-Dashboard": "1"})
             self.assertEqual(response.status, 403)
+            # Changing the bot's mode or speed is playing too; reading it (status bar) is not.
+            for path in ("/bot/emulator", "/bot/./emulator", "/bot/emulator/"):
+                response = await client.post(path, json={"bot_mode": "Manual"}, headers={**headers, "X-Dashboard": "1"})
+                self.assertEqual(response.status, 403, path)
+            # Nor may they change settings or profiles.
+            for path in ("/control/file/save", "/control/profiles/delete", "/control/service/pokebot/stop"):
+                response = await client.post(path, json={}, headers={**headers, "X-Dashboard": "1"})
+                self.assertEqual(response.status, 403, path)
             access = await (await client.get("/dashboard_access", headers=headers)).json()
             self.assertEqual(access, {"play": False})
             # the rest of the dashboard stays open
             for path in ("/dashboard_data", "/static/dashboard.html", "/bot/emulator"):
                 self.assertEqual((await client.get(path, headers=headers)).status, 200, path)
+
+    async def test_admin_roles(self):
+        client = await self.start({"pokebot_play", "admin"}, {"admin"})
+        post = {"json": {}}
+        for roles, may_change in (("admin", True), ("pokebot_play", False), ("pk2db", False)):
+            headers = {"X-Portal-Roles": roles, "X-Dashboard": "1"}
+            response = await client.post("/control/file/save", headers=headers, **post)
+            self.assertEqual(response.status, 200 if may_change else 403, roles)
+            # Reading settings stays open.
+            self.assertEqual((await client.get("/control/status", headers=headers)).status, 200)
+        # Players may save the mode and speed while the bot is off (Play page).
+        headers = {"X-Portal-Roles": "pokebot_play", "X-Dashboard": "1"}
+        self.assertEqual((await client.post("/control/run_options", headers=headers, **post)).status, 200)
+        headers = {"X-Portal-Roles": "pk2db", "X-Dashboard": "1"}
+        self.assertEqual((await client.post("/control/run_options", headers=headers, **post)).status, 403)
 
     async def test_without_play_roles_everyone_may_play(self):
         client = await self.start(None)
