@@ -119,8 +119,16 @@ def main_loop() -> None:
                     context.emulator.reset_held_buttons()
                 context.bot_mode_instance = ManualBotMode()
             elif len(context.controller_stack) == 0:
-                context.bot_mode_instance = get_bot_mode_by_name(context.bot_mode)()
-                context.controller_stack.append(context.bot_mode_instance.run())
+                bot_mode_class = get_bot_mode_by_name(context.bot_mode)
+                if bot_mode_class is None:
+                    # Such as a Gen 2 mode (Headbutt) for a Gen 1 game, from last_run.json or the API.
+                    context.message = f"{context.rom.game_name} has no '{context.bot_mode}' mode."
+                    console.print(f"[yellow]{context.message} Switched to Manual mode.[/]")
+                    context.set_manual_mode()
+                    context.bot_mode_instance = ManualBotMode()
+                else:
+                    context.bot_mode_instance = bot_mode_class()
+                    context.controller_stack.append(context.bot_mode_instance.run())
 
             try:
                 for listener in context.bot_listeners.copy():
