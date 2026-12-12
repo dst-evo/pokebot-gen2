@@ -9,7 +9,7 @@ still want, such as perfect DVs or a particular Hidden Power.
 
 When a filter matches, the bot treats the Pokémon like a shiny: it makes a save state, writes a `.pk2` or `.pk1` file if
 `save_pk2.custom` is on, sends the `custom_filter_pokemon_encounter` [Discord message](Configuration%20-%20Discord.md)
-and switches to Manual mode, so you can catch it. Matches don't end the shiny phase.
+and catches it (or switches to Manual mode with `auto_catch: false` in `battle.yml`, so you can catch it.) Matches don't end the shiny phase.
 
 - ✅ `return "any message"` tells the bot to stop for this Pokémon. The message shows in the console and on Discord.
 - `return False` (or reaching the end) lets the bot carry on.

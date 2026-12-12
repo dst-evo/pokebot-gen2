@@ -323,6 +323,14 @@ def handle_encounter(
 
     battle_is_active = get_game_state() in (GameState.BATTLE, GameState.BATTLE_STARTING, GameState.BATTLE_ENDING)
 
+    # battle.yml is read again first, so that a change of `auto_catch` on the dashboard's
+    # Settings page counts without a restart.
+    if is_of_interest and not repeat_encounter:
+        try:
+            context.config.reload_file("battle")
+        except Exception:
+            console.print("[yellow]battle.yml could not be read again, using the settings the bot started with.[/]")
+
     if is_of_interest:
         if not repeat_encounter and not context.testing:
             filename_suffix = (

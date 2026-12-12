@@ -21,7 +21,12 @@ picked once a save is loaded.
   non-shiny is run from (Training fights it instead). RUN is chosen until the bot gets away, so lead with a
   Pokémon that is faster than the wild Pokémon.
 - **Shinies and custom filter matches:** the bot makes a save state, writes a `.pk2` file (`.pk1` in Gen 1, see
-  [logging](Console,%20Logging%20and%20Image%20Config.md)) and switches to Manual mode. You catch it yourself.
+  [logging](Console,%20Logging%20and%20Image%20Config.md)), then catches it: it throws the best Poké Ball in the
+  bag (never a Master Ball) until the Pokémon is caught, answers NO to the nickname question, sends out the next
+  Pokémon if the one in battle faints, and goes on hunting. It switches to Manual mode if it runs out of balls or
+  the Pokémon gets away. With `auto_catch: false` in [`battle.yml`](Configuration%20-%20Overview.md) (or **Stop**
+  on the dashboard's Settings page) it switches to Manual mode right away, and you catch it yourself. Soft
+  Resets and Rock Smash always switch to Manual mode, since the next reset would lose the Pokémon.
 - **Trainer battles:** not handled. The bot switches to Manual mode.
 - **Space:** the bot checks that the party or the current PC box has room after every wild battle, after every
   soft reset, and when Spin or Headbutt starts. If both are full, the game would not let you catch or receive
@@ -58,7 +63,8 @@ moves, the bot walks to the closest Pokémon Center (around grass where it can),
 walks back to the spot where the mode was started. If the party blacks out, it walks back from wherever the game
 puts the player.
 
-Shinies and custom filter matches are not fought: the bot switches to Manual mode, as in every other mode. Trainer
+Shinies and custom filter matches are not fought: the bot catches them (or switches to Manual mode with
+`auto_catch: false`), as in every other mode. Trainer
 battles are not handled either, so pick a spot where no trainer can see the path to the Pokémon Center.
 
 These [`battle.yml`](Configuration%20-%20Overview.md) settings apply:

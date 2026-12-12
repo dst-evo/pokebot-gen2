@@ -1,9 +1,14 @@
 # See readme for documentation: https://github.com/dst-evo/pokebot-gen2/tree/main/wiki/pages/Configuration%20-%20Overview.md
 
-# Auto Catching
+# Auto Catching: what the bot does when it finds a shiny (or a Pokémon matching a custom
+# catch filter) in a wild battle.
+#   true   throw Poké Balls until it is caught (best ball first; never a Master Ball), then go
+#          on with the bot mode. Switches to Manual mode if it runs out of balls.
+#   false  switch to Manual mode, so you can catch it yourself.
+# Soft Resets, Rock Smash and gift Pokémon always switch to Manual mode.
 auto_catch: true
 
-# Whether to create an in-game save after catching a Pokémon
+# Whether to save the game (start menu > SAVE) after catching a Pokémon
 save_after_catching: false
 
 # Pickup

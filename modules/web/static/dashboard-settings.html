@@ -60,6 +60,27 @@
         </section>
 
         <section class="card">
+            <h2>When the bot finds a shiny</h2>
+            <div class="stack" style="gap: 10px">
+                <label class="check" style="align-items: flex-start"><input type="radio" name="shiny-action" value="catch" id="shiny-catch">
+                    <span><strong>Catch it</strong> and keep hunting: the bot throws Poké Balls (the best it has, never a
+                        Master Ball) until it is caught. If it runs out of balls, it stops.</span></label>
+                <label class="check" style="margin-left: 26px"><input type="checkbox" id="shiny-save-game">
+                    Save the game after catching it</label>
+                <label class="check" style="align-items: flex-start"><input type="radio" name="shiny-action" value="stop" id="shiny-stop">
+                    <span><strong>Stop</strong> and switch to Manual mode, so you can catch it yourself.</span></label>
+            </div>
+            <p class="note">The same goes for Pokémon that match a custom catch filter. Soft Resets and Rock Smash always
+                stop, since the next reset would lose the Pokémon. Saved as <code>auto_catch</code> and
+                <code>save_after_catching</code> in <code id="shiny-path">battle.yml</code>, with a backup of the old file;
+                the bot uses them from the next shiny on, without a restart.</p>
+            <div class="actions">
+                <button class="action primary" id="shiny-save" type="button" disabled>Save</button>
+            </div>
+            <div class="message" id="shiny-message"></div>
+        </section>
+
+        <section class="card">
             <h2>Config files</h2>
             <p class="muted" style="margin-top: 0">The bot reads these when it starts. A file in the profile's own folder
                 replaces the shared one in <code>profiles/</code>. Every save is checked the same way the bot checks it, and
@@ -318,6 +339,55 @@
         }
     }
 
+    // --- Catching (auto_catch and save_after_catching in battle.yml) -----------------------
+
+    let catching = null;     // the answer of /control/catching
+
+    function chosenCatching() {
+        return {auto_catch: $("shiny-catch").checked, save_after_catching: $("shiny-save-game").checked};
+    }
+
+    function catchingChanged() {
+        if (!catching) return false;
+        const chosen = chosenCatching();
+        return chosen.auto_catch !== catching.values.auto_catch
+            || chosen.save_after_catching !== catching.values.save_after_catching;
+    }
+
+    async function refreshCatching() {
+        try {
+            catching = await controlRequest("catching");
+        } catch (error) {
+            showMessage("shiny-message", "error", error.message);
+            return;
+        }
+        $(catching.values.auto_catch ? "shiny-catch" : "shiny-stop").checked = true;
+        $("shiny-save-game").checked = catching.values.save_after_catching;
+        $("shiny-path").textContent = catching.path;
+        updateCatchingControls();
+    }
+
+    function updateCatchingControls() {
+        $("shiny-save-game").disabled = !$("shiny-catch").checked;
+        $("shiny-save").disabled = !catchingChanged();
+    }
+
+    async function saveCatching() {
+        clearMessage("shiny-message");
+        const chosen = chosenCatching();
+        try {
+            const data = await controlRequest("catching", chosen);
+            showMessage("shiny-message", "ok", chosen.auto_catch
+                ? `Saved in ${data.path}. From the next shiny on, the bot catches it and keeps hunting.`
+                : `Saved in ${data.path}. The bot stops at the next shiny.`);
+        } catch (error) {
+            showMessage("shiny-message", "error", error.message);
+        }
+        await refreshCatching();
+        // The file changed: the editor below shows the new version when it is opened again.
+        if (currentName === "battle.yml" && $("editor").value === savedContent) openFile(currentName, currentScope);
+    }
+
     // --- Config files ---------------------------------------------------------------------
 
     function fileEntry(name) {
@@ -496,9 +566,13 @@
         renderServices();
         if (!document.activeElement || !document.activeElement.closest(".fields")) renderRunOptions();
         renderFileList();
+        // Again after each refresh (a save in the editor below can change it), unless a choice is waiting to be saved.
+        if (catching === null || !catchingChanged()) refreshCatching();
     }
 
     $("refresh-services").addEventListener("click", refreshStatus);
+    document.querySelectorAll('input[name="shiny-action"], #shiny-save-game').forEach(input => input.addEventListener("change", updateCatchingControls));
+    $("shiny-save").addEventListener("click", saveCatching);
     ["run-profile", "run-mode", "run-speed"].forEach(id => $(id).addEventListener("change", updateRunButtons));
     $("run-save").addEventListener("click", () => saveRunOptions(false));
     $("run-apply").addEventListener("click", applyRunOptionsNow);

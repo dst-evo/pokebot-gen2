@@ -277,6 +277,7 @@ Profile settings live in `profiles/*.yml`. These are the ones added or changed f
 | `logging.yml` | `shared_stats_database`             | a profile name, or `""`           | Write into another profile's `stats.db`, for example a Yellow profile writing into the Crystal one. Each game keeps its own phase. |
 | `http.yml`    | `http_server.enable`                | `true` / `false`                  | The bot's HTTP server and `/dashboard` (port 8888) |
 | `http.yml`    | `live_view.enable`, `live_view.fps` | `false`, `2`                      | Live video on the dashboard |
+| `battle.yml`  | `auto_catch`, `save_after_catching` | `true`, `false`                   | Catch a shiny with Poké Balls and keep hunting (and save the game after), or stop in Manual mode. Also on the dashboard's Settings page |
 | `battle.yml`  | `hp_threshold`, `new_move`, `faint_action`, ... | `20`, `stop`, `flee`, ...         | Training mode: when to heal, what to do with new moves, fainting and evolution |
 | `discord.yml` | (webhooks)                          |                                   | Shiny notifications show a DV table instead of nature and IVs |
 | `_service.env` | `POKEBOT_PROFILE`, `POKEBOT_MODE`, `POKEBOT_SPEED` | profile, mode, speed  | Raspberry Pi only. Written by the dashboard's Settings page; the bot service starts with these. |

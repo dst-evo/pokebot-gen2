@@ -49,7 +49,8 @@ Gen 1 and Gen 2 use the same RNG and the same DV layout, so the odds are the sam
    [logging](Console,%20Logging%20and%20Image%20Config.md)): a `.pk2` in Crystal, a `.pk1` in Gen 1. A `.pk1` keeps
    the DVs, so PKHeX can import it into a Gen 1 save or move it into a Crystal save, where it shows up shiny.
 3. It shows a desktop notification and sends the Discord message, if those are turned on.
-4. It switches to Manual mode, and the shiny phase starts over. Catch it yourself.
+4. The shiny phase starts over, and the bot catches it with Poké Balls and keeps hunting (or, with
+   `auto_catch: false` in `battle.yml`, Soft Resets or Rock Smash, switches to Manual mode for you to catch it.)
 
 A shiny on the [catch block list](Configuration%20-%20Catch%20Block%20List.md) is logged and its `.pk2` or `.pk1` is still
 written, but the bot runs from it and keeps hunting.
