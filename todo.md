@@ -10,8 +10,9 @@
 ### Game Boy support
 
 - [ ] Recognise the Gen 2 roamers (Raikou, Entei, Suicune), so `logging.save_pk2.roamer` does something
-- [ ] Read the Pokédex, the player and the player avatar in Gen 1/2 (`get_pokedex`, `get_player` and
-      `get_player_avatar` return `None` there)
+- [ ] Read the player avatar in Gen 1/2: `get_player_avatar` returns `None`, so `/player_avatar` is empty.
+      (`get_pokedex` and `get_player` return `None` too, but the HTTP API reads the Pokédex, the player and
+      the map through `gb_info` instead.)
 - [ ] Shiny GIFs in Gen 1/2 (the battle events the GIF plugin hooks into aren't sent there)
 
 ### Gen 3 cleanup (rest of `docs/dashboard-tasks.md` task 20)
