@@ -83,7 +83,17 @@ class TestEmulationSpeed(unittest.TestCase):
         patch = mock.patch.object(libmgba, "sounddevice", sounddevice)
         patch.start()
         self.addCleanup(patch.stop)
+        # libmgba keeps the ROM file open until the core is freed, and Windows can't delete an open
+        # file. Cleanups run last-in first-out, so this runs before the directory is deleted.
+        self.addCleanup(self._free_emulator, emulator.__dict__)
         return emulator
+
+    @staticmethod
+    def _free_emulator(emulator_attributes: dict) -> None:
+        import gc
+
+        emulator_attributes.clear()
+        gc.collect()
 
     @staticmethod
     def set_speed(emulator, speed):

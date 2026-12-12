@@ -28,7 +28,6 @@
 - [ ] Real screenshots in the README
 - [ ] Decide what the `public` branch is for, now that the repository is public
 - [ ] Publish a first release (push a `v*` tag; see `.github/workflows/release-when-tag-pushed.yml`)
-- [ ] `tests/test_updater.py` is written for pytest, so CI's `unittest discover` doesn't run it
 
 ## Completed Tasks
 
@@ -43,3 +42,4 @@
       private live-view folder
 - [x] Removed the Gen 3 trading cards, debug tabs/editors, roamer, daycare, berry tree and Pokéblock code;
       GBA ROMs are refused
+- [x] `tests/test_updater.py` uses unittest, so CI runs it; the whole suite passes on Windows too
