@@ -6,11 +6,10 @@ from functools import cached_property
 from typing import Literal, TYPE_CHECKING
 
 from modules.context import context
-from modules.game import decode_string, get_event_flag_name, get_event_var_name
+from modules.game import decode_string, get_event_flag_name, get_event_var_name, get_symbol_name
 from modules.items import get_item_by_name
 from modules.memory import (
     get_save_block,
-    get_symbol_name,
     read_symbol,
     unpack_uint16,
     unpack_uint32,

@@ -8,7 +8,8 @@ from typing import Iterator
 
 from modules.context import context
 from modules.game import get_symbol_name_before
-from modules.memory import get_symbol_name, read_symbol, unpack_uint16, unpack_uint32
+from modules.game import get_symbol_name
+from modules.memory import read_symbol, unpack_uint16, unpack_uint32
 
 
 class Task:
