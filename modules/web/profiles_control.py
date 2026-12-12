@@ -34,7 +34,7 @@ from typing import Callable
 
 from aiohttp import web
 
-from modules.web.control import ConfigError, RunOptions, Services, _write_atomically
+from modules.web.control import ConfigError, RunOptions, Services, _write_atomically, run_after_reply
 
 TRASH_DIRECTORY_NAME = "_trash"
 CONFIG_BACKUP_DIRECTORY_NAME = "_config-backups"
@@ -43,8 +43,9 @@ TRASH_NAME = re.compile(r"^(?P<name>[^/\\]+?)__(?P<stamp>\d{8}-\d{6})$")
 DOWNLOAD_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.\-]{0,80}\.(sav|ss[0-9])$")
 MAX_UPLOAD_SIZE = 384 * 1024
 STATS_FILES = ("stats.db", "stats.db-wal", "stats.db-shm", "stats.db-journal")
-# The services that read the profile when they start, in the order they are restarted.
-PROFILE_SERVICES = ("pokebot", "pokebot-control", "pokebot-dashboard")
+# The services that read the profile when they start, in the order they are restarted: this helper
+# comes last, because stopping it also ends systemctl (it runs in the helper's process group).
+PROFILE_SERVICES = ("pokebot", "pokebot-dashboard", "pokebot-control")
 
 
 class RomInfo:
@@ -166,7 +167,7 @@ class Profiles:
         protected = {}
         started_with = self.run_options.read()["profile"]
         if started_with:
-            protected[started_with] = "the bot starts with it (Run options)"
+            protected[started_with] = "the bot starts with it (it is the active profile)"
         protected[self.served_profile] = "the bot and the dashboard use it right now"
         return protected
 
@@ -525,10 +526,16 @@ class Profiles:
 
     # --- Switching -----------------------------------------------------------------------------
 
-    async def activate(self, name: str, restart: bool) -> dict:
+    async def activate(self, name: str, restart: bool, request: web.Request | None = None) -> dict:
+        """
+        Makes `name` the profile the services start with (only `POKEBOT_PROFILE` changes: a profile
+        that ran before resumes its own mode and speed), and restarts them if `restart`.
+
+        With a `request`, systemctl only runs once the answer has been sent: restarting stops this
+        helper (and the dashboard, which passes the answer on) straight away.
+        """
         self._existing(name)
-        current = self.run_options.read()
-        self.run_options.write(name, current["mode"], current["speed"])
+        self.run_options.switch_profile(name)
         if not restart:
             return {"restarting": []}
         names = [s for s in PROFILE_SERVICES if "restart" in self.services.allowed.get(s, ())]
@@ -537,12 +544,12 @@ class Profiles:
         if not self.services.available:
             raise ConfigError("Saved, but there is no systemd here: restart the bot and the dashboard yourself.", 501)
         units = [self.services.check(s) for s in names]
-        # One call, --no-block: systemd restarts this helper and the dashboard after it answers.
-        code, output = await self.services._run(
-            self.services.systemctl, "restart", "--no-block", "--no-ask-password", *units
-        )
-        if code != 0:
-            raise ConfigError(f"Saved, but systemctl restart failed: {output.strip()}", 502)
+        # One call, --no-block, in the order of PROFILE_SERVICES: systemd queues all the restarts
+        # before it gets to stopping this helper.
+        if request is None:
+            await self.services.systemctl_no_block("restart", *units)
+        else:
+            run_after_reply(request, lambda: self.services.systemctl_no_block("restart", *units))
         return {"restarting": names}
 
     # --- Config backups follow the profile ------------------------------------------------------
@@ -647,7 +654,7 @@ def add_profile_routes(app: web.Application, profiles: Profiles) -> None:
     async def activate(request: web.Request):
         body = await body_of(request)
         return web.json_response(
-            {"ok": True, **await profiles.activate(body.get("name", ""), body.get("restart") is True)}
+            {"ok": True, **await profiles.activate(body.get("name", ""), body.get("restart") is True, request)}
         )
 
     app.add_routes(routes)
