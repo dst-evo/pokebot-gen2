@@ -10,7 +10,8 @@ user can open. The helper can do exactly this and nothing else:
   profile's own overrides in `profiles/<profile>/`), after checking them against the same
   schemas the bot uses, with a backup of the old version;
 - write the run options (profile, bot mode, emulation speed) that the systemd services
-  read from `profiles/_service.env`;
+  read from `profiles/_service.env`, and the mode and speed the bot resumes with
+  (`profiles/<profile>/last_run.json`);
 - start, stop and restart the listed systemd services, and show their recent log lines.
 
 It never runs code from a request: Python files such as `customcatchfilters.py` cannot be
@@ -416,12 +417,24 @@ class RunOptions:
             "profile": values.get("POKEBOT_PROFILE", ""),
             "mode": values.get("POKEBOT_MODE", ""),
             "speed": values.get("POKEBOT_SPEED", ""),
+            "last_run": self.last_run(values.get("POKEBOT_PROFILE", "")),
             "file_exists": self.path.is_file(),
             "path": self.path.relative_to(self.profiles_path.parent).as_posix(),
             "profiles": self.profiles(),
             "modes": self.bot_modes(),
             "speeds": EMULATION_SPEEDS,
         }
+
+    def last_run(self, profile: str) -> dict | None:
+        """The mode and speed the bot last ran with in this profile, which it resumes on a restart."""
+        from modules.last_run import load_last_run
+
+        if profile not in self.profiles():
+            return None
+        last_run = load_last_run(self.profiles_path / profile)
+        if last_run is None:
+            return None
+        return {"mode": last_run.bot_mode, "speed": str(last_run.emulation_speed), "saved_at": last_run.saved_at}
 
     def write(self, profile: str, mode: str, speed: str) -> None:
         if profile not in self.profiles():
@@ -438,6 +451,12 @@ class RunOptions:
             f'POKEBOT_SPEED="{speed}"\n'
         )
         _write_atomically(self.path, content)
+        # The bot resumes the mode and speed it last ran with (`--resume`); what is saved here
+        # was chosen on purpose, so it becomes the one to resume.
+        from modules.last_run import save_last_run
+
+        if not save_last_run(self.profiles_path / profile, mode, speed):
+            raise ConfigError(f"Saved, but profiles/{profile}/last_run.json could not be updated.")
 
 
 # --- Services -------------------------------------------------------------------------------
