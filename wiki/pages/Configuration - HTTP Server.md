@@ -22,6 +22,20 @@ the bot mode and speed.
 
 `port` - the port to listen on (default: 8888).
 
+`allowed_hosts` - host names the server answers to, besides IP addresses, `localhost` and this computer's own
+name (default: none). Requests for any other name are refused (HTTP 421), so a web page can't reach the bot through
+a name of its own that points at your computer (DNS rebinding). Add a name here if you open the server with one,
+for example `[pokebot.example.org]`.
+
+Requests that change something (`POST /emulator`, `/input`, `/save_states/load`, ...) must be JSON
+(`Content-Type: application/json`) and carry an `X-Pokebot: 1` header. A web page on another site can't send that
+without asking first, and the server never says yes, so other pages open in your browser can't control the bot.
+Scripts only need to add the header:
+
+```
+curl -X POST -H "Content-Type: application/json" -H "X-Pokebot: 1" -d '{"bot_mode": "Manual"}' http://127.0.0.1:8888/emulator
+```
+
 ## Live view
 `live_view` turns on the optional live video on the [encounter dashboard's Play page](Encounter%20Dashboard.md#play-page-dashboardplay).
 It doesn't need the HTTP server.

@@ -8,9 +8,10 @@ Wants=network-online.target
 User=pi
 WorkingDirectory=/home/pi/pokebot-gen2
 # Open it from any device in your home network at http://<the Pi's IP address>:8889/.
-# There is no login: everyone in your home network can open it, including the Settings
-# and Play pages. Don't forward this port to the internet.
-# The profile comes from the dashboard's Settings page (profiles/_service.env), like the bot's.
+# Without a password, everyone in your home network can open it, including the Settings,
+# Profiles and Play pages. To ask for one, write it into profiles/_dashboard_password
+# (no restart needed). Don't forward this port to the internet.
+# The profile comes from the dashboard's Profiles page (profiles/_service.env), like the bot's.
 Environment=POKEBOT_PROFILE=testing
 EnvironmentFile=-/home/pi/pokebot-gen2/profiles/_service.env
 # The dashboard never changes anything itself. The Settings page's changes are passed on to the
@@ -27,9 +28,13 @@ RestartSec=5
 ProtectHome=tmpfs
 BindReadOnlyPaths=/home/pi/pokebot-gen2
 ProtectSystem=strict
-# The live view exchanges frames with the bot through /tmp/pokebot-live-view (a RAM disk),
-# so /tmp is shared with the bot instead of private.
-ReadWritePaths=/tmp
+# The live view exchanges frames with the bot through /run/pokebot-live-view (a RAM disk only
+# this user can open, the same RuntimeDirectory as pokebot.service; systemd makes it writable).
+Environment=POKEBOT_LIVE_VIEW_DIRECTORY=/run/pokebot-live-view
+RuntimeDirectory=pokebot-live-view
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+PrivateTmp=true
 # Network: only devices in your home network (private addresses) can reach it, and it
 # needs no connections to the internet.
 IPAddressDeny=any

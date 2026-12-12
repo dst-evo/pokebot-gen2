@@ -172,6 +172,32 @@ class TestDashboardData(unittest.TestCase):
             connection.execute("DELETE FROM encounters")
         connection.close()
 
+    def test_unchanged_database_is_not_read_again(self):
+        import os
+        from unittest import mock
+
+        dashboard = DashboardData(self.database_path, "test")
+        first = dashboard.snapshot()
+        status = dashboard.status()
+        with mock.patch.object(dashboard, "_connect", side_effect=AssertionError("read again")):
+            self.assertEqual(first["totals"], dashboard.snapshot()["totals"])
+            self.assertEqual(status, dashboard.status())
+        # Once the bot writes (the file changes), it is read again.
+        connection = sqlite3.connect(self.database_path)
+        connection.execute(
+            "INSERT INTO encounters (encounter_id, shiny_phase_id, encounter_time, map, bot_mode, type, outcome, data) "
+            "VALUES (99, 1, ?, 'ELMS_LAB', 'Soft Resets', 'gift', NULL, ?)",
+            (str(datetime.now(timezone.utc)), party_struct(CYNDAQUIL, bytes([0x12, 0x34]))),
+        )
+        connection.commit()
+        connection.close()
+        stat = self.database_path.stat()
+        os.utime(self.database_path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 10**9))
+        with mock.patch.object(dashboard, "_connect", wraps=dashboard._connect) as connect:
+            dashboard.snapshot()
+        connect.assert_called()
+        self.assertIn(99, [row.encounter_id for row in dashboard._rows])
+
 
 if __name__ == "__main__":
     unittest.main()

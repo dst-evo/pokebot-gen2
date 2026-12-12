@@ -434,6 +434,7 @@
 
     window.addEventListener("resize", () => latest && render(latest));
     setInterval(() => { if (!document.hidden) refresh(); }, POLL_INTERVAL_MS);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
     setInterval(renderStatus, 5000);
     refresh();
 </script>

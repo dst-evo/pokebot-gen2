@@ -212,6 +212,18 @@ class TestStandaloneDashboard(unittest.TestCase):
             self.get("/static/does-not-exist.html")
         self.assertEqual(error.exception.code, 404)
 
+    def test_other_host_names_are_refused(self):
+        # DNS rebinding: another site's name, pointing at this machine.
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{self.port}/dashboard_data", headers={"Host": "evil.example"}
+        )
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            urllib.request.urlopen(request, timeout=10)
+        self.assertEqual(error.exception.code, 421)
+        request = urllib.request.Request(f"http://127.0.0.1:{self.port}/dashboard_data", headers={"Host": "localhost"})
+        with urllib.request.urlopen(request, timeout=10) as response:
+            self.assertEqual(response.status, 200)
+
     def test_database_is_not_changed(self):
         connection = sqlite3.connect(Path(self._directory.name) / "stats.db")
         count = connection.execute("SELECT COUNT(*) FROM encounters").fetchone()[0]

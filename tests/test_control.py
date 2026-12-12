@@ -225,6 +225,42 @@ class TestRunOptions(unittest.TestCase):
                 self.options.write(profile, mode, speed)
         self.assertFalse((self.profiles / "_service.env").exists())
 
+    def test_mode_and_speed_only_for_the_current_profile(self):
+        self.options.save_mode_and_speed("Spin", "16")
+        data = self.options.read()
+        self.assertEqual((data["profile"], data["mode"], data["speed"]), ("testing", "Spin", "16"))
+        with self.assertRaises(ConfigError) as error:
+            self.options.save_mode_and_speed("Spin", "16", profile="other")
+        self.assertEqual(error.exception.status, 409)
+        self.assertEqual(self.options.read()["profile"], "testing")
+
+    def test_bot_modes_depend_on_the_game(self):
+        (self.profiles / "red").mkdir()
+        (self.profiles / "red" / "metadata.yml").write_text("version: 1\nrom:\n  game_code: APA\n")
+        (self.profiles / "testing" / "metadata.yml").write_text("version: 1\nrom:\n  game_code: BYT\n")
+        gen1 = self.options.bot_modes("red")
+        gen2 = self.options.bot_modes("testing")
+        self.assertNotIn("Headbutt", gen1)
+        self.assertNotIn("Rock Smash", gen1)
+        self.assertIn("Fishing", gen1)
+        self.assertIn("Headbutt", gen2)
+        self.assertIn("Rock Smash", gen2)
+        with self.assertRaises(ConfigError):
+            self.options.write("red", "Headbutt", "8")
+
+    def test_mode_lists_match_the_bot(self):
+        # The helper reads the mode files instead of importing them; both must agree.
+        from modules.modes.gen2 import get_gen1_bot_modes, get_gen2_bot_modes
+
+        (self.profiles / "red").mkdir()
+        (self.profiles / "red" / "metadata.yml").write_text("version: 1\nrom:\n  game_code: APA\n")
+        self.assertEqual(
+            sorted(self.options.bot_modes("red")), sorted(["Manual", *(m.name() for m in get_gen1_bot_modes())])
+        )
+        self.assertEqual(
+            sorted(self.options.bot_modes("testing")), sorted(["Manual", *(m.name() for m in get_gen2_bot_modes())])
+        )
+
 
 class TestServices(unittest.IsolatedAsyncioTestCase):
     async def test_only_listed_services_and_actions(self):

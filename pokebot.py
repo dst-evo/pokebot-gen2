@@ -9,6 +9,7 @@ import signal
 import sys
 from dataclasses import dataclass
 
+from modules.last_run import EMULATION_SPEEDS
 from modules.runtime import get_base_path
 from modules.version import pokebot_name, pokebot_version
 
@@ -74,11 +75,16 @@ def parse_arguments(bot_mode_names: list[str]) -> StartupSettings:
         nargs="?",
         help="Profile to initialize. Otherwise, the profile selection menu will appear.",
     )
-    parser.add_argument("-m", "--bot-mode", choices=bot_mode_names, help="Initial bot mode (default: Manual).")
+    parser.add_argument(
+        "-m",
+        "--bot-mode",
+        choices=bot_mode_names,
+        help="Initial bot mode (default: Manual). Gen 1 games have no Headbutt and no Rock Smash.",
+    )
     parser.add_argument(
         "-s",
         "--emulation-speed",
-        choices=["0", "1", "2", "3", "4", "8", "16", "32"],
+        choices=[str(speed) for speed in EMULATION_SPEEDS],
         help="Initial emulation speed (0 for unthrottled; default: 1)",
     )
     parser.add_argument(
@@ -177,9 +183,13 @@ if __name__ == "__main__":
     console.print(f"Starting [bold cyan]{pokebot_name} {pokebot_version}![/]")
 
     if can_update_and_install_dependencies and not (get_base_path() / ".git").is_dir():
-        from updater import run_updater
+        from modules.runtime import is_interactive
 
-        run_updater()
+        # Headless (under systemd, stdin is /dev/null) nobody could answer "Download now?".
+        if is_interactive():
+            from updater import run_updater
+
+            run_updater()
 
     if startup_settings.headless:
         from modules.gui.headless import PokebotHeadless
@@ -220,8 +230,16 @@ if __name__ == "__main__":
             console.print(f"Resuming [cyan]{bot_mode}[/] mode at [cyan]{speed_text}[/] (last used with this profile).")
         elif last_run is not None:
             console.print(
-                f"[yellow]Can't resume mode '{last_run.bot_mode}' (no longer available), using {bot_mode}.[/]"
+                f"[yellow]Can't resume mode '{last_run.bot_mode}' (not available for {profile.rom.game_name}), "
+                f"using {bot_mode}.[/]"
             )
+    # --bot-mode was checked before the ROM was known, against every game's modes.
+    if bot_mode not in get_bot_mode_names():
+        console.print(
+            f"[yellow]{profile.rom.game_name} has no '{bot_mode}' mode, so the bot starts in Manual mode. "
+            f"Its modes are: {', '.join(get_bot_mode_names())}.[/]"
+        )
+        bot_mode = "Manual"
     context.emulation_speed = emulation_speed
     context.debug = startup_settings.debug and not startup_settings.headless
     context.bot_mode = bot_mode

@@ -17,15 +17,7 @@
 
     <div class="banner" id="error-banner"></div>
 
-    <section class="card" id="unavailable-card" style="display: none; margin-bottom: 12px">
-        <h2>Settings can't be changed from here</h2>
-        <p id="unavailable-reason" class="muted"></p>
-        <p class="muted">The dashboard itself only reads. Changes go through its control helper
-            (<code>control.py</code>), which runs as a separate service on the Raspberry Pi
-            (<code>pokebot-control</code>, installed by <code>pi/update.sh</code>). On a PC, start it with
-            <code>python control.py &lt;profile&gt; --port 8890</code> and the dashboard with
-            <code>--control http://127.0.0.1:8890</code>.</p>
-    </section>
+    <section class="card" id="unavailable-card" style="display: none; margin-bottom: 12px"></section>
 
     <div class="stack" id="settings" style="display: none">
         <section class="card">
@@ -39,24 +31,11 @@
         </section>
 
         <section class="card">
-            <h2>Run options</h2>
-            <p class="muted" style="margin-top: 0">What the bot starts with. After a restart the bot carries on with the mode and speed it last
-                ran with (also when they were changed live, or by the bot itself); saving here makes these the ones it
-                starts with. A different profile also needs the dashboard and its helper to restart.</p>
-            <div class="fields">
-                <div class="field"><label for="run-profile">Profile</label><select class="input" id="run-profile"></select></div>
-                <div class="field"><label for="run-mode">Bot mode</label><select class="input" id="run-mode"></select></div>
-                <div class="field"><label for="run-speed">Emulation speed</label><select class="input" id="run-speed"></select></div>
-            </div>
-            <div class="actions">
-                <button class="action primary" id="run-save" type="button" disabled>Save</button>
-                <button class="action" id="run-save-restart" type="button" disabled>Save and restart the bot</button>
-                <button class="action" id="run-apply" type="button" disabled title="Changes the running bot's mode and speed right away. The bot keeps them after a restart.">Apply now, without restart</button>
-                <span class="muted" id="run-note"></span>
-            </div>
-            <div class="muted" id="run-live" style="font-size: 12px; margin-top: 8px"></div>
-            <div class="muted" id="run-resume" style="font-size: 12px; margin-top: 4px"></div>
-            <div class="message" id="run-message"></div>
+            <h2>Profile</h2>
+            <p style="margin: 0">This page changes profile <strong id="profile-name">…</strong><span id="profile-active-note"></span>.</p>
+            <p class="muted" style="margin: 6px 0 0">Switch profiles on the <a href="/dashboard/profiles">Profiles</a> page,
+                which restarts the bot, the dashboard and this page's helper together. The bot mode and speed are set on the
+                <a href="/dashboard/play">Play</a> page; the bot carries on with them after a restart.</p>
         </section>
 
         <section class="card">
@@ -78,6 +57,23 @@
                 <button class="action primary" id="shiny-save" type="button" disabled>Save</button>
             </div>
             <div class="message" id="shiny-message"></div>
+        </section>
+
+        <section class="card">
+            <h2>Video</h2>
+            <p class="muted" style="margin-top: 0">The picture on the <a href="/dashboard/play">Play</a> page. Saved as
+                <code>live_view</code> in <code id="video-path">http.yml</code>; the bot uses it from its next start.</p>
+            <label class="check"><input type="checkbox" id="video-enable"> Video on</label>
+            <div class="field" style="margin-top: 10px; max-width: 240px">
+                <label for="video-fps">Frames per second</label>
+                <select class="input" id="video-fps"></select>
+            </div>
+            <div class="note" id="video-note"></div>
+            <div class="actions" style="margin-top: 10px">
+                <button class="action primary" id="video-save" type="button" disabled>Save</button>
+                <button class="action" id="video-restart" type="button" style="display: none">Restart the bot</button>
+            </div>
+            <div class="message" id="video-message"></div>
         </section>
 
         <section class="card">
@@ -104,6 +100,7 @@
                         <button class="action" id="file-revert" type="button" disabled>Undo changes</button>
                         <select class="input" id="file-backups" aria-label="Load a backup" disabled></select>
                         <button class="action danger" id="file-delete" type="button" style="display: none">Remove this profile's file</button>
+                        <button class="action" id="file-restart" type="button" style="display: none">Restart the bot</button>
                     </div>
                     <div class="message" id="file-message"></div>
                 </div>
@@ -116,53 +113,12 @@
 <script>
     initMenu("settings");
 
-    const SERVICE_LABELS = {
-        "pokebot": "Bot",
-        "pokebot-dashboard": "Dashboard",
-        "pokebot-control": "Control helper",
-    };
-
     let status = null;
     let currentName = null;
     let currentScope = "shared";
     let currentFile = null;     // the answer of /control/file for the open file
     let savedContent = "";      // what is on disk (or the starting point), to know whether there are unsaved changes
     let logService = null;
-
-    function showMessage(id, kind, text) {
-        const element = $(id);
-        element.className = `message ${kind}`;
-        element.textContent = text;
-    }
-
-    function clearMessage(id) {
-        $(id).className = "message";
-        $(id).textContent = "";
-    }
-
-    function setStatus(kind, text) {
-        $("status-dot").className = `dot ${kind}`;
-        $("status-text").textContent = text;
-    }
-
-    /** A button that asks "Sure?" on the first click, and only does `action` on the second one (within 4 s). */
-    function confirmButton(button, question, action) {
-        const label = button.textContent;
-        let timer = null;
-        button.addEventListener("click", async () => {
-            if (!button.classList.contains("confirm")) {
-                button.classList.add("confirm");
-                button.textContent = question;
-                timer = setTimeout(() => { button.classList.remove("confirm"); button.textContent = label; }, 4000);
-                return;
-            }
-            clearTimeout(timer);
-            button.classList.remove("confirm");
-            button.textContent = label;
-            button.disabled = true;
-            try { await action(); } finally { button.disabled = false; }
-        });
-    }
 
     // --- Services -------------------------------------------------------------------------
 
@@ -209,8 +165,23 @@
                     button.addEventListener("click", () => toggleLog(name));
                     return;
                 }
-                const question = {restart: "Restart now?", stop: "Stop now?", start: "Start now?"}[action];
-                confirmButton(button, question, () => serviceAction(name, label, action));
+                button.addEventListener("click", async () => {
+                    if (name === "pokebot" && action === "restart") {
+                        clearMessage("services-message");
+                        await restartBot("services-message");
+                        refreshStatus();
+                        return;
+                    }
+                    const verb = {restart: "Restart", stop: "Stop", start: "Start"}[action];
+                    const what = {
+                        "pokebot-dashboard": "This page reconnects in a few seconds.",
+                        "pokebot-control": "Nothing can be changed here for a few seconds.",
+                        "pokebot": action === "stop" ? "The bot saves its state when it stops. It stays stopped until you start it again." : "",
+                    }[name] || "";
+                    if (await confirmAction(`${verb} the ${label.toLowerCase()}?`, `<p>${escapeHtml(what)}</p>`, verb, action === "stop" ? "confirm" : "primary")) {
+                        await serviceAction(name, label, action);
+                    }
+                });
             });
         });
     }
@@ -221,6 +192,7 @@
             await controlRequest(`service/${encodeURIComponent(name)}/${action}`, {});
             const done = {restart: "is restarting", stop: "is stopping", start: "is starting"}[action];
             const extra = name === "pokebot" ? "" : " This page reconnects in a few seconds.";
+            if (name === "pokebot") refreshStatusBar();
             showMessage("services-message", "ok", `${label} ${done}.${extra}`);
             setTimeout(refreshStatus, 2500);
             setTimeout(refreshStatus, 8000);
@@ -249,94 +221,58 @@
         }
     }
 
-    // --- Run options ----------------------------------------------------------------------
+    // --- Profile -----------------------------------------------------------------------------
 
-    function fillSelect(select, values, current) {
-        const all = values.includes(current) || !current ? values : [current, ...values];
-        select.innerHTML = all.map(value => `<option value="${escapeHtml(value)}">${escapeHtml(value === "0" ? "0 (unthrottled)" : value)}${select.id === "run-speed" && value !== "0" ? "×" : ""}</option>`).join("");
-        select.value = current;
-    }
-
-    function renderRunOptions() {
-        const options = status.run_options;
-        fillSelect($("run-profile"), options.profiles, options.profile);
-        fillSelect($("run-mode"), options.modes, options.mode);
-        fillSelect($("run-speed"), options.speeds, options.speed);
-        $("run-note").textContent = options.file_exists ? "" : `Not saved yet: these are the defaults from the service file.`;
-        const last = options.last_run;
-        $("run-resume").textContent = last
-            ? `On restart it resumes: ${last.mode} at ${last.speed === "0" ? "max speed" : `${last.speed}×`}`
-                + (last.saved_at ? ` (last changed ${new Date(last.saved_at).toLocaleString()}).` : ".")
+    function renderProfile() {
+        $("profile-name").textContent = status.profile;
+        const active = status.run_options.profile;
+        $("profile-active-note").textContent = active && active !== status.profile
+            ? ` (the bot starts with ${active} next time: the services haven't restarted yet)`
             : "";
-        updateRunButtons();
     }
 
-    function runOptionsChanged() {
-        const options = status.run_options;
-        return $("run-profile").value !== options.profile || $("run-mode").value !== options.mode
-            || $("run-speed").value !== options.speed || !options.file_exists;
-    }
+    // --- Video (live_view in http.yml) --------------------------------------------------------
 
-    function updateRunButtons() {
-        const changed = runOptionsChanged();
-        $("run-save").disabled = !changed;
-        $("run-save-restart").disabled = !changed || !status.systemd;
-        $("run-apply").disabled = !liveEmulator || ($("run-mode").value === liveEmulator.bot_mode
-            && Number($("run-speed").value) === liveEmulator.emulation_speed);
-    }
+    const FPS_CHOICES = [1, 2, 5, 10, 15, 20, 30];
+    let liveView = null;     // {enable, fps}, as the bot uses them
 
-    // The running bot's mode and speed, through its HTTP API (if that is on): they can be changed
-    // right away, without a restart.
-    let liveEmulator = null;
-
-    async function refreshLive() {
+    async function refreshVideo() {
         try {
-            liveEmulator = await botRequest("emulator");
-            const speed = liveEmulator.emulation_speed === 0 ? "max speed" : `${liveEmulator.emulation_speed}×`;
-            $("run-live").textContent = `Running now: ${liveEmulator.bot_mode} at ${speed}.`;
+            const settings = await (await fetch("/play/settings", {cache: "no-store"})).json();
+            liveView = settings.live_view;
         } catch (error) {
-            liveEmulator = null;
-            $("run-live").textContent = "The running bot can't be changed live: its HTTP server is off or it isn't running.";
+            showMessage("video-message", "error", `Can't read http.yml: ${error.message}`);
+            return;
         }
-        if (status) updateRunButtons();
+        const fps = Number(liveView.fps);
+        const choices = FPS_CHOICES.includes(fps) ? FPS_CHOICES : [...FPS_CHOICES, fps].sort((a, b) => a - b);
+        $("video-fps").innerHTML = choices.map(value => `<option value="${value}">${value}</option>`).join("");
+        $("video-fps").value = String(fps);
+        $("video-enable").checked = liveView.enable;
+        updateVideoControls();
     }
 
-    async function applyRunOptionsNow() {
-        clearMessage("run-message");
-        try {
-            await botRequest("emulator", {bot_mode: $("run-mode").value, emulation_speed: Number($("run-speed").value)});
-            showMessage("run-message", "ok", "Applied to the running bot. It keeps them after a restart too.");
-        } catch (error) {
-            showMessage("run-message", "error", error.message);
-        }
-        await refreshLive();
-        refreshStatusBar();
+    function updateVideoControls() {
+        if (!liveView) return;
+        $("video-fps").disabled = !$("video-enable").checked;
+        $("video-save").disabled = $("video-enable").checked === liveView.enable && Number($("video-fps").value) === Number(liveView.fps);
+        $("video-note").textContent = $("video-enable").checked
+            ? `The bot sends up to ${$("video-fps").value} frames per second, and only when the picture changes. 10-15 is good for playing.`
+            : "No picture on the Play page.";
     }
 
-    async function saveRunOptions(restart) {
-        clearMessage("run-message");
-        const profileChanged = $("run-profile").value !== status.run_options.profile;
+    async function saveVideo() {
+        clearMessage("video-message");
+        $("video-save").disabled = true;
         try {
-            const data = await controlRequest("run_options", {
-                profile: $("run-profile").value,
-                mode: $("run-mode").value,
-                speed: $("run-speed").value,
-            });
-            status.run_options = data.run_options;
-            renderRunOptions();
-            if (restart) {
-                await controlRequest("service/pokebot/restart", {});
-                showMessage("run-message", "ok", "Saved. The bot is restarting with these options.");
-                setTimeout(refreshStatus, 2500);
-            } else {
-                showMessage("run-message", "ok", "Saved. They take effect when the bot restarts.");
-            }
-            if (profileChanged) {
-                showMessage("run-message", "warn", `${$("run-message").textContent}\nThe profile changed: also restart the dashboard and the control helper above, so they show the new profile.`);
-            }
+            const result = await controlRequest("live_view", {enable: $("video-enable").checked, fps: Number($("video-fps").value)});
+            $("video-path").textContent = result.path;
+            showMessage("video-message", "ok", `Saved in ${result.path}. The bot uses it from its next start.`);
+            $("video-restart").style.display = status.systemd ? "" : "none";
         } catch (error) {
-            showMessage("run-message", "error", error.message);
+            showMessage("video-message", "error", error.message);
         }
+        await refreshVideo();
     }
 
     // --- Catching (auto_catch and save_after_catching in battle.yml) -----------------------
@@ -511,6 +447,7 @@
             await openFile(name, scope);
             showMessage("file-message", warnings ? "warn" : "ok",
                 `Saved${data.backup ? " (the old version is kept as a backup)" : ""}. Restart the bot to use it.${warnings}`);
+            $("file-restart").style.display = status.systemd ? "" : "none";
         } catch (error) {
             showMessage("file-message", "error", error.message);
             updateFileButtons();
@@ -525,6 +462,7 @@
             await refreshStatus();
             await openFile(name, "shared");
             showMessage("file-message", "ok", "Removed (kept as a backup). The profile uses the shared file again from the next restart.");
+            $("file-restart").style.display = status.systemd ? "" : "none";
         } catch (error) {
             showMessage("file-message", "error", error.message);
         }
@@ -551,8 +489,7 @@
             status = await controlRequest("status");
         } catch (error) {
             if (status === null) {
-                $("unavailable-card").style.display = "";
-                $("unavailable-reason").textContent = error.message;
+                renderUnavailableCard($("unavailable-card"), "Settings", error.message);
                 setStatus("error", "Read-only");
             } else {
                 setStatus("error", `Lost the helper: ${error.message}`);
@@ -564,7 +501,7 @@
         $("profile").textContent = `· ${status.profile}`;
         setStatus("live", `Updated ${timeFormat.format(new Date())}`);
         renderServices();
-        if (!document.activeElement || !document.activeElement.closest(".fields")) renderRunOptions();
+        renderProfile();
         renderFileList();
         // Again after each refresh (a save in the editor below can change it), unless a choice is waiting to be saved.
         if (catching === null || !catchingChanged()) refreshCatching();
@@ -573,10 +510,15 @@
     $("refresh-services").addEventListener("click", refreshStatus);
     document.querySelectorAll('input[name="shiny-action"], #shiny-save-game').forEach(input => input.addEventListener("change", updateCatchingControls));
     $("shiny-save").addEventListener("click", saveCatching);
-    ["run-profile", "run-mode", "run-speed"].forEach(id => $(id).addEventListener("change", updateRunButtons));
-    $("run-save").addEventListener("click", () => saveRunOptions(false));
-    $("run-apply").addEventListener("click", applyRunOptionsNow);
-    confirmButton($("run-save-restart"), "Restart the bot now?", () => saveRunOptions(true));
+    $("video-enable").addEventListener("change", updateVideoControls);
+    $("video-fps").addEventListener("change", updateVideoControls);
+    $("video-save").addEventListener("click", saveVideo);
+    $("video-restart").addEventListener("click", async () => {
+        if (await restartBot("video-message", "The new video settings are used from the bot's next start.")) $("video-restart").style.display = "none";
+    });
+    $("file-restart").addEventListener("click", async () => {
+        if (await restartBot("file-message", "Config files are read when the bot starts.")) $("file-restart").style.display = "none";
+    });
     document.querySelectorAll("#scope-tabs button").forEach(button =>
         button.addEventListener("click", () => currentName && openFile(currentName, button.dataset.scope)));
     $("editor").addEventListener("input", () => { updateFileButtons(); renderMissing(); });
@@ -591,21 +533,29 @@
     $("file-validate").addEventListener("click", validateFile);
     $("file-revert").addEventListener("click", () => { $("editor").value = savedContent; clearMessage("file-message"); updateFileButtons(); });
     $("file-backups").addEventListener("change", loadBackup);
-    confirmButton($("file-delete"), "Remove it?", deleteFile);
+    $("file-delete").addEventListener("click", async () => {
+        if (await confirmAction(`Remove this profile's ${currentName}?`,
+            `<p>The profile uses the shared ${escapeHtml(currentName)} again from the bot's next start. The file is kept as a backup.</p>`,
+            "Remove", "confirm")) await deleteFile();
+    });
     window.addEventListener("beforeunload", event => { if (hasUnsavedChanges()) event.preventDefault(); });
 
     refreshStatus().then(() => {
-        if (status && status.files.length) {
+        if (!status) return;
+        if (status.files.length) {
             const first = status.files[0];
             openFile(first.name, first.in_use && first.in_use.startsWith("profile/") ? "profile" : "shared");
         }
-    });
-    refreshLive();
-    setInterval(() => {
-        if (status && document.visibilityState === "visible") {
-            refreshStatus();
-            refreshLive();
+        refreshVideo();
+        // Other pages link here to show a service's log (/dashboard/settings?log=pokebot).
+        const log = new URLSearchParams(location.search).get("log");
+        if (log && (status.services || []).some(service => service.name === log)) {
+            toggleLog(log);
+            $("services").scrollIntoView();
         }
+    });
+    setInterval(() => {
+        if (status && !document.hidden) refreshStatus();
     }, 15000);
 </script>
 </body>

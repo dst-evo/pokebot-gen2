@@ -21,6 +21,10 @@ The Settings page can edit the config files and restart the bot, but this server
 itself: it only reads. It passes those requests on to the control helper (`control.py`), when it
 is started with `--control unix:/path/to/control.sock` (or `--control http://127.0.0.1:<port>`).
 Without `--control`, the Settings page says that changes are not possible from here.
+
+Opened from the home network (`--host 0.0.0.0`), anyone there could use the Settings and Profiles
+pages. To ask for a password first, put one into `profiles/_dashboard_password` (see
+modules/web/dashboard_login.py).
 """
 
 import argparse
@@ -37,6 +41,8 @@ from aiohttp import web
 from modules.runtime import get_base_path
 from modules.web.dashboard import DashboardData, about_info, shiny_export_response
 from modules.web.live_view import LiveViewReader, live_view_response, live_view_stream
+from modules.web.dashboard_login import PASSWORD_FILE_NAME, DashboardLogin
+from modules.web.request_checks import default_host_names, host_check, is_changing_request_allowed
 
 
 def _query(request: web.Request) -> str:
@@ -52,7 +58,8 @@ class Forwarder:
     - Only the paths in `allowed_get` and `allowed_post` are passed on (`None` allows any path).
     - A request that changes something must be JSON and carry an `X-Dashboard` header. Browsers only
       send such a request from another site after asking first (CORS), and this server never says
-      yes, so another web page cannot make a logged-in browser change anything (CSRF).
+      yes, so another web page cannot make a logged-in browser change anything (CSRF). It is passed
+      on with an `X-Pokebot` header, which the bot's own API asks for in the same way.
     """
 
     def __init__(
@@ -105,7 +112,7 @@ class Forwarder:
             )
         body = None
         if request.method == "POST":
-            if request.content_type != "application/json" or request.headers.get("X-Dashboard") != "1":
+            if not is_changing_request_allowed(request, "X-Dashboard"):
                 return web.json_response({"ok": False, "error": "Refused: not sent by the dashboard."}, status=403)
             body = await request.read()
         try:
@@ -114,7 +121,7 @@ class Forwarder:
                 f"{self._base_url}/{tail}",
                 params=request.query,
                 data=body,
-                headers={"Content-Type": "application/json"} if body is not None else None,
+                headers={"Content-Type": "application/json", "X-Pokebot": "1"} if body is not None else None,
             ) as response:
                 payload = await response.read()
                 return web.Response(
@@ -187,9 +194,12 @@ def play_settings(profile: str) -> dict:
     profile_path = get_base_path() / "profiles" / profile
     if profile_path.is_dir():
         config.load(profile_path, strict=False)
+    from modules.last_run import EMULATION_SPEEDS
+
     return {
         "keys": config.keys.gba.model_dump(),
         "live_view": {"enable": config.http.live_view.enable, "fps": config.http.live_view.fps},
+        "speeds": list(EMULATION_SPEEDS),
     }
 
 
@@ -202,6 +212,19 @@ def main() -> None:
         help="Address to listen on (default: 127.0.0.1, only this machine). Use 0.0.0.0 to allow other devices on the network.",
     )
     parser.add_argument("--port", type=int, default=8889, help="Port to listen on (default: 8889).")
+    parser.add_argument(
+        "--password-file",
+        help=f"A file with the password the dashboard asks for (default: profiles/{PASSWORD_FILE_NAME}). While it "
+        "doesn't exist or is empty, no password is needed.",
+    )
+    parser.add_argument(
+        "--allowed-host",
+        action="append",
+        default=[],
+        help="A host name the dashboard is opened with, besides IP addresses, localhost and this machine's name "
+        "(for example behind a reverse proxy). Requests for other names are refused, against DNS rebinding. "
+        "Repeat for more.",
+    )
     parser.add_argument("--database", help="Path to a stats.db file, in place of the profile's own one.")
     parser.add_argument("--no-browser", action="store_true", help="Do not open the dashboard in a browser.")
     parser.add_argument(
@@ -229,6 +252,10 @@ def main() -> None:
     static_path = get_base_path() / "modules" / "web" / "static"
 
     routes = web.RouteTableDef()
+    login = DashboardLogin(
+        Path(args.password_file) if args.password_file else get_base_path() / "profiles" / PASSWORD_FILE_NAME
+    )
+    login.add_routes(routes)
 
     @routes.get("/")
     @routes.get("/dashboard")
@@ -265,7 +292,13 @@ def main() -> None:
 
     @routes.get("/dashboard_about")
     async def about(request: web.Request):
-        return web.json_response(about_info(args.profile, "dashboard.py", control is not None))
+        from modules.web.control import active_profile
+
+        info = about_info(args.profile, "dashboard.py", control is not None)
+        # The profile the services start with (profiles/_service.env): the Profiles page checks it
+        # when its request to switch profiles got no answer.
+        info["active_profile"] = active_profile(get_base_path() / "profiles")
+        return web.json_response(info)
 
     @routes.get("/dashboard_data")
     async def data(request: web.Request):
@@ -349,7 +382,11 @@ def main() -> None:
 
     routes.static("/static", static_path)
 
-    app = web.Application(client_max_size=1024 * 1024)
+    # Requests for other host names are refused (DNS rebinding, see modules/web/request_checks.py).
+    allowed_hosts = default_host_names() | {name.lower() for name in args.allowed_host}
+    if args.host not in ("0.0.0.0", "::"):
+        allowed_hosts.add(args.host.lower())
+    app = web.Application(client_max_size=1024 * 1024, middlewares=[host_check(allowed_hosts), login.middleware()])
     app.add_routes(routes)
     for forwarder in (control, bot):
         if forwarder is not None:
@@ -364,6 +401,10 @@ def main() -> None:
         where = url
     print(f"Dashboard for profile '{args.profile}' at {where}")
     print(f"Reading {database_path} read-only. Press Ctrl+C to stop.")
+    if login.enabled:
+        print(f"Asks for the password in {login.password_file}.")
+    elif not is_local_only:
+        print(f"No password: anyone who can reach it can use it. To ask for one, put it in {login.password_file}.")
     if bot is not None:
         print(f"Play page and live changes through the bot's HTTP API at {bot_address}.")
     if is_local_only and not args.no_browser:

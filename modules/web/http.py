@@ -12,16 +12,15 @@ from apispec import APISpec
 from apispec.yaml_utils import load_operations_from_docstring
 
 from modules import gb_info
-from modules.daycare import get_daycare_data
 from modules.game import get_current_game_data
 
 from modules.console import console
 from modules.context import context
 from modules.items import get_item_bag, get_item_storage
+from modules.last_run import EMULATION_SPEEDS
 from modules.libmgba import inputs_to_strings
 from modules.main import work_queue, submit_to_work_queue
-from modules.map import get_map_data, get_effective_encounter_rates_for_current_map
-from modules.map_data import MapFRLG, MapRSE
+from modules.map import get_effective_encounter_rates_for_current_map
 from modules.memory import GameState, get_event_flag, get_game_state
 from modules.modes import get_bot_mode_names
 from modules.player import get_player, get_player_avatar
@@ -43,6 +42,10 @@ except ModuleNotFoundError as error:
     webrtc = None
 
 custom_state: dict = {}
+
+# The mode and speed the bot had before the Play page took control (`take_control` on POST /emulator,
+# or loading a save state), so "Hand back" (`hand_back`) works from any device. Kept while the bot runs.
+hand_back_to: dict | None = None
 
 T = TypeVar("T")
 
@@ -151,12 +154,14 @@ def _query(request: web.Request) -> str:
 def http_server(host: str, port: int) -> web.AppRunner:
     """
     Run Flask server to make bot data available via HTTP requests.
+
+    Requests that change something must be JSON and carry an `X-Pokebot` header, and only requests
+    for a known host name are answered (see modules/web/request_checks.py).
     """
 
     if context.config.http.webrtc.enabled and (webrtc_error := _get_webrtc_error()) is not None:
         console.print(webrtc_error, style="yellow", markup=False, highlight=False, soft_wrap=True)
 
-    server = web.Application()
     route = web.RouteTableDef()
 
     @route.get("/player")
@@ -335,14 +340,7 @@ def http_server(host: str, port: int) -> web.AppRunner:
             - pokemon
         """
 
-        if context.rom.is_gb:
-            return web.json_response(await _run_via_work_queue(gb_info.get_daycare_dict))
-
-        def get_daycare_dict():
-            daycare_data = get_daycare_data()
-            return daycare_data.to_dict() if daycare_data is not None else None
-
-        return web.json_response(await _run_via_work_queue(get_daycare_dict))
+        return web.json_response(await _run_via_work_queue(gb_info.get_daycare_dict))
 
     @route.get("/opponent")
     async def http_get_opponent(request: web.Request):
@@ -481,25 +479,9 @@ def http_server(host: str, port: int) -> web.AppRunner:
 
         map_group = int(request.match_info["map_group"])
         map_number = int(request.match_info["map_number"])
-        if context.rom.is_gb:
-            if not await _run_via_work_queue(lambda: gb_info.map_exists(map_group, map_number)):
-                return web.Response(text=f"No such map: {map_group}, {map_number}", status=404)
-            return web.json_response(await _run_via_work_queue(lambda: gb_info.get_map_dict(map_group, map_number)))
-
-        maps_enum = MapRSE if context.rom.is_rse else MapFRLG
-        try:
-            maps_enum((map_group, map_number))
-        except ValueError:
+        if not await _run_via_work_queue(lambda: gb_info.map_exists(map_group, map_number)):
             return web.Response(text=f"No such map: {map_group}, {map_number}", status=404)
-
-        def get_map_dict():
-            map_data = get_map_data((map_group, map_number), local_position=(0, 0))
-            return {
-                "map": map_data.dict_for_map(),
-                "tiles": map_data.dicts_for_all_tiles(),
-            }
-
-        return web.json_response(await _run_via_work_queue(get_map_dict))
+        return web.json_response(await _run_via_work_queue(lambda: gb_info.get_map_dict(map_group, map_number)))
 
     @route.get("/game_state")
     async def http_get_game_state(request: web.Request):
@@ -891,6 +873,7 @@ def http_server(host: str, port: int) -> web.AppRunner:
                     "current_fps": context.emulator.get_current_fps(),
                     "current_time_spent_in_bot_fraction": context.emulator.get_current_time_spent_in_bot_fraction(),
                     "profile": {"name": context.profile.path.name},
+                    "hand_back": hand_back_to if context.bot_mode == "Manual" else None,
                     "game": {
                         "title": context.rom.game_title,
                         "name": context.rom.game_name,
@@ -924,6 +907,12 @@ def http_server(host: str, port: int) -> web.AppRunner:
                   audio_enabled:
                     summary: Disable audio
                     value: {"audio_enabled": false}
+                  take_control:
+                    summary: Switch to Manual at 1x, and remember the mode and speed for hand_back
+                    value: {"take_control": true}
+                  hand_back:
+                    summary: Switch back to the mode and speed from before take_control (409 if there is none)
+                    value: {"hand_back": true}
           responses:
             200:
               content:
@@ -932,15 +921,37 @@ def http_server(host: str, port: int) -> web.AppRunner:
             - emulator
         """
 
+        global hand_back_to
+
         new_settings = await request.json()
         if not isinstance(new_settings, dict):
             return web.Response(text="This endpoint expects a JSON object as its payload.", status=422)
+
+        # Taking control and handing back are shortcuts that can't be combined with other settings.
+        for shortcut in ("take_control", "hand_back"):
+            if shortcut in new_settings:
+                if new_settings != {shortcut: True}:
+                    return web.Response(text=f"`{shortcut}` must be `true`, and sent on its own.", status=422)
+        if new_settings.get("take_control"):
+            if context.bot_mode != "Manual":
+                hand_back_to = {"bot_mode": context.bot_mode, "emulation_speed": context.emulation_speed}
+            new_settings = {"bot_mode": "Manual", "emulation_speed": 1}
+        elif new_settings.get("hand_back"):
+            if context.bot_mode != "Manual":
+                return web.Response(text="The bot isn't in Manual mode, so there is nothing to hand back.", status=409)
+            if hand_back_to is None or hand_back_to["bot_mode"] not in get_bot_mode_names():
+                return web.Response(
+                    text="There is no mode to hand back to (control wasn't taken on the Play page since the bot "
+                    "started). Pick a bot mode instead.",
+                    status=409,
+                )
+            new_settings = dict(hand_back_to)
 
         # All settings are validated before any of them is applied, so that an invalid
         # request does not leave the settings half-changed.
         for key in new_settings:
             if key == "emulation_speed":
-                if new_settings["emulation_speed"] not in [0, 1, 2, 3, 4, 8, 16, 32]:
+                if new_settings["emulation_speed"] not in EMULATION_SPEEDS:
                     return web.Response(
                         text=f"Setting `emulation_speed` contains an invalid value ('{new_settings['emulation_speed']}')",
                         status=422,
@@ -980,6 +991,9 @@ def http_server(host: str, port: int) -> web.AppRunner:
 
         # If the client goes away while waiting, the settings should still be applied.
         await asyncio.shield(_run_via_work_queue(apply_settings))
+        if new_settings.get("bot_mode", "Manual") != "Manual":
+            # The bot plays again: there is nothing to hand back until control is taken again.
+            hand_back_to = None
 
         return await http_get_emulator(request)
 
@@ -1106,6 +1120,10 @@ def http_server(host: str, port: int) -> web.AppRunner:
             return web.Response(text="There is no such save state.", status=404)
         state = await asyncio.to_thread(file.read_bytes)
         loaded = describe_state(file)
+
+        global hand_back_to
+        if context.bot_mode != "Manual":
+            hand_back_to = {"bot_mode": context.bot_mode, "emulation_speed": context.emulation_speed}
 
         def load_state():
             context.set_manual_mode(enable_video_and_slow_down=False)
@@ -1418,6 +1436,7 @@ def http_server(host: str, port: int) -> web.AppRunner:
             {
                 "keys": context.config.keys.gba.model_dump(),
                 "live_view": {"enable": context.config.http.live_view.enable, "fps": context.config.http.live_view.fps},
+                "speeds": list(EMULATION_SPEEDS),
                 "bot_api": True,
                 "control": False,
             }
@@ -1447,7 +1466,22 @@ def http_server(host: str, port: int) -> web.AppRunner:
 
     route.static("/static", get_base_path() / "modules" / "web" / "static")
 
-    server = web.Application()
+    from modules.web.request_checks import default_host_names, host_check, is_changing_request_allowed
+
+    @web.middleware
+    async def changes_only_from_scripts(request: web.Request, handler):
+        # Another web page can't send a JSON request with a custom header without asking first
+        # (CORS), and this server never says yes. So a change can only come from a script, the
+        # bot's own pages or the dashboard, not from any page open in the same browser.
+        if not is_changing_request_allowed(request, "X-Pokebot"):
+            return web.Response(
+                status=403,
+                text="Changes must be sent as JSON (Content-Type: application/json) with an `X-Pokebot: 1` header.",
+            )
+        return await handler(request)
+
+    allowed_hosts = default_host_names() | set(context.config.http.http_server.allowed_hosts)
+    server = web.Application(middlewares=[host_check(allowed_hosts), changes_only_from_scripts])
     server.add_routes(route)
 
     return web.AppRunner(server)

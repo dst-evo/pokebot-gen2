@@ -387,11 +387,13 @@
     function maybeSubscribe(data) {
         if (eventSource || !data.bot || typeof EventSource === "undefined") return;
         eventSource = new EventSource("/stream_events?topic=WildEncounter");
-        eventSource.addEventListener("WildEncounter", () => refresh());
+        eventSource.addEventListener("WildEncounter", () => { if (!document.hidden) refresh(); });
     }
 
     window.addEventListener("resize", () => latest && renderChart(latest));
-    setInterval(refresh, POLL_INTERVAL_MS);
+    // Nothing is asked for while the tab is hidden; it catches up as soon as it is shown again.
+    setInterval(() => { if (!document.hidden) refresh(); }, POLL_INTERVAL_MS);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
     setInterval(() => {
         // Keep "x seconds ago" texts moving between refreshes.
         renderStatus();

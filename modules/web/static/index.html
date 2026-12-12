@@ -150,7 +150,7 @@
                     select.addEventListener("change", () => {
                         fetch("/emulator", {
                             method: "POST",
-                            headers: {"Content-Type": "application/json"},
+                            headers: {"Content-Type": "application/json", "X-Pokebot": "1"},
                             body: JSON.stringify({"emulation_speed": Number.parseInt(select.value)})
                         });
                     });
@@ -159,7 +159,7 @@
                     videoEnabled.addEventListener("change", () => {
                         fetch("/emulator", {
                             method: "POST",
-                            headers: {"Content-Type": "application/json"},
+                            headers: {"Content-Type": "application/json", "X-Pokebot": "1"},
                             body: JSON.stringify({"video_enabled": videoEnabled.checked})
                         });
                     });
@@ -168,7 +168,7 @@
                     audioEnabled.addEventListener("change", () => {
                         fetch("/emulator", {
                             method: "POST",
-                            headers: {"Content-Type": "application/json"},
+                            headers: {"Content-Type": "application/json", "X-Pokebot": "1"},
                             body: JSON.stringify({"audio_enabled": audioEnabled.checked})
                         });
                     });
@@ -181,7 +181,7 @@
                         select.addEventListener("change", () => {
                             fetch("/emulator", {
                                 method: "POST",
-                                headers: {"Content-Type": "application/json"},
+                                headers: {"Content-Type": "application/json", "X-Pokebot": "1"},
                                 body: JSON.stringify({"bot_mode": select.value})
                             });
                         });
@@ -844,7 +844,7 @@
 
         const response = await fetch("/rtc", {
             method: "POST",
-            headers: {"Content-Type": "application/json"},
+            headers: {"Content-Type": "application/json", "X-Pokebot": "1"},
             body: JSON.stringify({sdp: description.sdp, type: description.type}),
         });
 

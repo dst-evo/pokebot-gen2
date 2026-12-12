@@ -210,7 +210,9 @@
     $("popup").querySelector(".popup-close").addEventListener("click", () => $("popup").close());
     $("popup").addEventListener("click", event => { if (event.target === $("popup")) $("popup").close(); });
 
-    setInterval(() => { if (!$("popup").open) refresh(); }, POLL_INTERVAL_MS);
+    // Nothing is asked for while the tab is hidden; it catches up as soon as it is shown again.
+    setInterval(() => { if (!document.hidden && !$("popup").open) refresh(); }, POLL_INTERVAL_MS);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("popup").open) refresh(); });
     refresh();
 </script>
 </body>
