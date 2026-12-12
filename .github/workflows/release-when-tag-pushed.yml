@@ -1,38 +1,54 @@
-name: Creates a new release when a tag is pushed
+name: Create a release when a tag is pushed
+
+# Pushing a tag (for example `git tag v0.1.0 && git push origin v0.1.0`) publishes a GitHub release
+# with a zip of the bot, which the built-in updater (updater.py) offers to installs that were
+# downloaded as a zip (installs from git are updated with git instead).
+#
+# The zip holds the same files as the `public` branch (built with .github/public-branch/build.py),
+# without git's and GitHub's files, and with the tag as the version in modules/version.py.
 
 on:
   push:
     tags:
-      - '*'
+      - "v*"
+
+permissions:
+  contents: write
 
 jobs:
   create-release-for-tag:
-    # This release action only really makes sense in the main repository and not in
-    # a fork, hence this condition.
-    if: github.repository == '40Cakes/pokebot-gen3'
+    # Only in this repository, not in forks of it.
+    if: github.repository == 'dst-evo/pokebot-gen2'
 
-    name: "Create a release for the tag"
-    runs-on: ubuntu-22.04
+    name: Create a release for the tag
+    runs-on: ubuntu-24.04
 
     steps:
       - uses: actions/checkout@v4
 
-      - name: Update version.py and remove unnecessary files
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Build the release's files (as on the public branch)
         run: |
-          echo "pokebot_name = \"PokéBot Gen3\"" > modules/version.py
-          echo "pokebot_version = \"${{ github.ref_name }}\"" >> modules/version.py
-          rm -rf .git .github .gitattributes .gitignore pokebot.spec
+          python .github/public-branch/build.py "$RUNNER_TEMP/release" "$GITHUB_SHA"
+          cd "$RUNNER_TEMP/release"
+          cat > modules/version.py <<EOF
+          pokebot_name = "PokéBot Gen2"
+          pokebot_version = "${GITHUB_REF_NAME}"
+          EOF
+          rm -rf .github .gitattributes .gitignore pokebot.spec
           mv LICENSE LICENSE.txt
 
-      - name: Create a ZIP file
+      - name: Create the zip file
         run: |
-          zip -qq -r /tmp/pokebot-${{ github.ref_name }}.zip .
+          cd "$RUNNER_TEMP/release"
+          zip -qq -r "$RUNNER_TEMP/pokebot-gen2-${GITHUB_REF_NAME}.zip" .
 
-      - name: Creates the GitHub release
-        uses: marvinpinto/action-automatic-releases@v1.2.1
-        with:
-          repo_token: ${{ secrets.GITHUB_TOKEN }}
-          prerelease: false
-          automatic_release_tag: ${{ github.ref_name }}
-          files: |
-            /tmp/pokebot-${{ github.ref_name }}.zip
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP/pokebot-gen2-${GITHUB_REF_NAME}.zip" \
+            --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes --verify-tag
