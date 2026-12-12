@@ -17,6 +17,7 @@ from modules.modes._interface import BotMode, BotModeError
 from ._soft_reset import mash_button
 from ._util import (
     TILE_CURSOR,
+    assert_game_has_started,
     get_battle_mode,
     get_tilemap,
     is_script_running,
@@ -102,6 +103,7 @@ class Gen1FishingMode(BotMode):
         return None
 
     def run(self) -> Generator:
+        assert_game_has_started(self.name())
         if read_symbol("wPartyCount", size=1)[0] == 0:
             raise BotModeError("You need at least one Pokémon in your party to fish.")
 

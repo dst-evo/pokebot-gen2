@@ -71,6 +71,7 @@ What works in the Game Boy games:
 | `/emulator`, `/input`, `/fps`, `/bot_modes`, `/custom_state`, `/save_states` | ✅ Work (emulator and bot control) |
 | `/player`, `/pokedex`, `/items`, `/pokemon_storage`, `/daycare`, `/event_flags` | ✅ Work (game data, see below) |
 | `/map`, `/map/{group}/{number}`, `/map_encounters` | ✅ Work (map and encounter data, see below) |
+| `/player_avatar` | ❌ Empty (`{}`): the player avatar isn't read in Gen 1/2 yet |
 
 ### Game data in the Game Boy games
 

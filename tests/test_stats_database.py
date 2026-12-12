@@ -16,12 +16,20 @@ from unittest import mock
 from tests.gen2_fixtures import CYNDAQUIL, SENTRET, SHINY_DV_BYTES, UNOWN, make_pokemon
 
 
-def log_all_encounters():
-    """Turns on `logging.log_encounters`, so that every encounter is stored (not only shinies.)"""
+def log_encounters(enabled: bool = True):
+    """
+    Sets `logging.log_encounters`: on, every encounter is stored, not only shinies. The tests set it
+    either way, since `context.config` comes from this checkout's `profiles/logging.yml`.
+    """
     from modules.context import context
 
-    logging_config = context.config.logging.model_copy(update={"log_encounters": True})
+    logging_config = context.config.logging.model_copy(update={"log_encounters": enabled})
     return mock.patch.object(context.config, "logging", logging_config)
+
+
+def log_all_encounters():
+    """Turns on `logging.log_encounters`, so that every encounter is stored (not only shinies.)"""
+    return log_encounters(True)
 
 
 class TestStatsDatabase(unittest.TestCase):
@@ -137,12 +145,14 @@ class TestStatsDatabase(unittest.TestCase):
         self.assertEqual(names, ["Unown (A)", "Unown (V)"])
 
     def test_only_encounters_of_interest_are_stored_by_default(self):
-        from modules.context import context
+        from modules.config.schemas_v1 import Logging
 
+        # The default (as in the template), whatever this checkout's own `logging.yml` says.
+        self.assertFalse(Logging().log_encounters)
         database = self.open_database()
-        self.assertFalse(context.config.logging.log_encounters)
-        self.log(database, make_pokemon(SENTRET, b"\x00\x00"))
-        self.log(database, make_pokemon(SENTRET, SHINY_DV_BYTES))
+        with log_encounters(False):
+            self.log(database, make_pokemon(SENTRET, b"\x00\x00"))
+            self.log(database, make_pokemon(SENTRET, SHINY_DV_BYTES))
         self.assertEqual(database.count_encounters(), 1)
         self.assertTrue(
             database.has_encounter_with_personality_value(make_pokemon(SENTRET, SHINY_DV_BYTES).personality_value)

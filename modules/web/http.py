@@ -50,6 +50,27 @@ hand_back_to: dict | None = None
 T = TypeVar("T")
 
 
+async def _json_payload(request: web.Request) -> object:
+    """
+    :return: The request's JSON payload.
+    :raises web.HTTPBadRequest: If the payload is not valid JSON (instead of a 500 Internal Server Error.)
+    """
+    try:
+        return await request.json()
+    except ValueError:
+        raise web.HTTPBadRequest(text="The payload is not valid JSON.")
+
+
+def _when_game_has_started(callback: Callable[[], T]) -> Callable[[], T | None]:
+    """
+    Wraps a callback that reads the current map, so it returns `None` until a save has been loaded
+    or a new game started. Before that (title screen, intro) there is no current map to read.
+    """
+    from modules.memory import game_has_started
+
+    return lambda: callback() if game_has_started() else None
+
+
 async def _run_via_work_queue(callback: Callable[[], T]) -> T:
     """
     Runs a callback in the main thread (in between two frames) and waits for it to
@@ -382,7 +403,8 @@ def http_server(host: str, port: int) -> web.AppRunner:
         """
 
         if context.rom.is_gb:
-            return web.json_response(await _run_via_work_queue(gb_info.get_map_dict))
+            # Before a save is loaded (title screen, intro) there is no current map.
+            return web.json_response(await _run_via_work_queue(_when_game_has_started(gb_info.get_map_dict)))
 
         cached_avatar = context.state_cache.player_avatar
         await _update_via_work_queue(cached_avatar, get_player_avatar)
@@ -441,7 +463,7 @@ def http_server(host: str, port: int) -> web.AppRunner:
         """
 
         if context.rom.is_gb:
-            return web.json_response(await _run_via_work_queue(gb_info.get_map_encounters_dict))
+            return web.json_response(await _run_via_work_queue(_when_game_has_started(gb_info.get_map_encounters_dict)))
 
         effective_encounters = context.state_cache.effective_wild_encounters
         await _update_via_work_queue(effective_encounters, get_effective_encounter_rates_for_current_map)
@@ -923,7 +945,7 @@ def http_server(host: str, port: int) -> web.AppRunner:
 
         global hand_back_to
 
-        new_settings = await request.json()
+        new_settings = await _json_payload(request)
         if not isinstance(new_settings, dict):
             return web.Response(text="This endpoint expects a JSON object as its payload.", status=422)
 
@@ -951,7 +973,9 @@ def http_server(host: str, port: int) -> web.AppRunner:
         # request does not leave the settings half-changed.
         for key in new_settings:
             if key == "emulation_speed":
-                if new_settings["emulation_speed"] not in EMULATION_SPEEDS:
+                # `True == 1` in Python, so booleans would otherwise pass as a speed of 1.
+                speed = new_settings["emulation_speed"]
+                if isinstance(speed, bool) or speed not in EMULATION_SPEEDS:
                     return web.Response(
                         text=f"Setting `emulation_speed` contains an invalid value ('{new_settings['emulation_speed']}')",
                         status=422,
@@ -1037,7 +1061,7 @@ def http_server(host: str, port: int) -> web.AppRunner:
           tags:
             - emulator
         """
-        new_buttons = await request.json()
+        new_buttons = await _json_payload(request)
         if not isinstance(new_buttons, list):
             return web.Response(text="This endpoint expects a JSON array as its payload.", status=422)
 
@@ -1113,7 +1137,7 @@ def http_server(host: str, port: int) -> web.AppRunner:
         """
         from modules.web.save_states import describe_state, find_save_state
 
-        payload = await request.json()
+        payload = await _json_payload(request)
         name = payload.get("name") if isinstance(payload, dict) else None
         file = find_save_state(context.profile.path, name)
         if file is None:
@@ -1223,7 +1247,9 @@ def http_server(host: str, port: int) -> web.AppRunner:
         if (error := _get_webrtc_error()) is not None:
             return web.Response(text=error, status=503, content_type="text/plain")
 
-        params = await request.json()
+        params = await _json_payload(request)
+        if not isinstance(params, dict) or not isinstance(params.get("sdp"), str) or "type" not in params:
+            return web.Response(text="This endpoint expects a JSON object with `sdp` and `type`.", status=422)
         answer = await webrtc.answer_offer(params["sdp"], params["type"], _set_held_buttons)
         return web.json_response(answer)
 

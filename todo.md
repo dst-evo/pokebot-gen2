@@ -10,8 +10,9 @@
 ### Game Boy support
 
 - [ ] Recognise the Gen 2 roamers (Raikou, Entei, Suicune), so `logging.save_pk2.roamer` does something
-- [ ] Read the Pokédex, the player and the player avatar in Gen 1/2 (`get_pokedex`, `get_player` and
-      `get_player_avatar` return `None` there)
+- [ ] Read the player avatar in Gen 1/2: `get_player_avatar` returns `None`, so `/player_avatar` is empty.
+      (`get_pokedex` and `get_player` return `None` too, but the HTTP API reads the Pokédex, the player and
+      the map through `gb_info` instead.)
 - [ ] Shiny GIFs in Gen 1/2 (the battle events the GIF plugin hooks into aren't sent there)
 
 ### Gen 3 cleanup (rest of `docs/dashboard-tasks.md` task 20)
@@ -28,7 +29,6 @@
 - [ ] Real screenshots in the README
 - [ ] Decide what the `public` branch is for, now that the repository is public
 - [ ] Publish a first release (push a `v*` tag; see `.github/workflows/release-when-tag-pushed.yml`)
-- [ ] `tests/test_updater.py` is written for pytest, so CI's `unittest discover` doesn't run it
 
 ## Completed Tasks
 
@@ -43,3 +43,4 @@
       private live-view folder
 - [x] Removed the Gen 3 trading cards, debug tabs/editors, roamer, daycare, berry tree and Pokéblock code;
       GBA ROMs are refused
+- [x] `tests/test_updater.py` uses unittest, so CI runs it; the whole suite passes on Windows too

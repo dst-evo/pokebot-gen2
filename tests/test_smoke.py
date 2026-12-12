@@ -92,6 +92,15 @@ class TestCommandLine(unittest.TestCase):
         self.assertIn("--headless", result.stdout)
         self.assertIn("Soft Resets", result.stdout)
 
+    def test_headless_with_a_profile_that_does_not_exist(self):
+        result = self.run_script("pokebot.py", "no-such-profile-xyz", "--headless")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("There is no profile called 'no-such-profile-xyz'", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        result = self.run_script("pokebot.py", "--headless")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("--headless needs the name of a profile", result.stderr)
+
     def test_dashboard_help(self):
         result = self.run_script("dashboard.py", "--help")
         self.assertEqual(result.returncode, 0, result.stderr)

@@ -682,6 +682,8 @@ class StatsDatabase:
             if db_schema_version == 0 and (profile.path / "stats").is_dir():
                 self._migrate_old_stats(profile)
         elif db_schema_version > current_schema_version:
+            # Close it, so the file isn't kept open (on Windows, it couldn't be moved or deleted.)
+            self._connection.close()
             raise StatsDatabaseSchemaTooNew(
                 f"The profile's stats database schema has version {db_schema_version}, but this version of the bot only supports version {current_schema_version}. Cannot load stats."
             )

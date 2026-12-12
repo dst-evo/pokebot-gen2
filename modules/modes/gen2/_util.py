@@ -10,7 +10,8 @@ from typing import Generator, Literal
 
 from modules.context import context
 from modules.game import encode_string
-from modules.memory import get_gb_battle_mode, read_symbol
+from modules.memory import game_has_started, get_gb_battle_mode, read_symbol
+from modules.modes._interface import BotModeError
 
 SCREEN_WIDTH_TILES = 20
 SCREEN_HEIGHT_TILES = 18
@@ -36,6 +37,19 @@ ENVIRONMENT_CAVE = 4
 ENVIRONMENT_DUNGEON = 7
 
 BattleMenuOption = Literal["FIGHT", "PKMN", "PACK", "RUN"]
+
+
+def assert_game_has_started(mode_name: str) -> None:
+    """
+    Modes that start from the overworld can't do anything on the title screen or main menu (for
+    example when the bot was started with `--bot-mode` from a state saved there.) Without this, they
+    would complain about an empty party or a missing move, because party RAM is still empty.
+    """
+    if not game_has_started():
+        raise BotModeError(
+            f"No save is loaded yet (the game is on the title screen or main menu). Continue your game, "
+            f"then start {mode_name} again."
+        )
 
 
 def get_tilemap() -> list[bytes]:

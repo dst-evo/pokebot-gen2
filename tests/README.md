@@ -7,8 +7,8 @@ removed from this fork. The remaining tests need no ROM.
 From **the repository root**, run:
 
 ```bash
-# Runs all tests
-python -m unittest discover -s tests
+# Runs all tests (as CI does)
+python -m unittest discover -s tests -t .
 ```
 
 ```bash

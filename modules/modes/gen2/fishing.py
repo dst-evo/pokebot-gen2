@@ -7,7 +7,13 @@ from modules.fishing import FishingAttempt, FishingResult, FishingRod
 from modules.memory import GameState, game_has_started, get_game_state, read_symbol, write_symbol
 from modules.modes._interface import BotMode, BotModeError
 from modules.pokemon_gen2 import get_item_name
-from ._util import WATER_COLLISIONS, get_battle_mode, get_surrounding_collisions, is_script_running
+from ._util import (
+    WATER_COLLISIONS,
+    assert_game_has_started,
+    get_battle_mode,
+    get_surrounding_collisions,
+    is_script_running,
+)
 
 # Item IDs from pokecrystal's `constants/item_constants.asm`.
 ITEM_OLD_ROD = 0x3A
@@ -72,6 +78,7 @@ class Gen2FishingMode(BotMode):
         return None
 
     def run(self) -> Generator:
+        assert_game_has_started(self.name())
         if read_symbol("wPartyCount", size=1)[0] == 0:
             raise BotModeError("You need at least one Pokémon in your party to fish.")
 

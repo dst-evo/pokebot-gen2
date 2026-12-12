@@ -7,7 +7,7 @@ from modules.memory import game_has_started
 from modules.modes._interface import BattleAction, BotMode, BotModeError
 from ._soft_reset import mash_button, soft_reset_to_overworld
 from ._storage import assert_space_for_pokemon
-from ._util import get_battle_mode, is_script_running
+from ._util import assert_game_has_started, get_battle_mode, is_script_running
 from .headbutt import party_knows_move
 
 MOVE_ROCK_SMASH = 0xF9
@@ -53,6 +53,7 @@ class Gen2RockSmashMode(BotMode):
         return BattleAction.CustomAction
 
     def run(self) -> Generator:
+        assert_game_has_started(self.name())
         if not party_knows_move(MOVE_ROCK_SMASH):
             raise BotModeError("None of your party Pokémon knows Rock Smash.")
 

@@ -300,8 +300,8 @@ class TestBotSaveStateApi(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.calls, [])
 
 
-class TestHandBack(unittest.IsolatedAsyncioTestCase):
-    """The mode to hand back to is kept in the bot, so "Hand back" works from any device."""
+class BotApiTestCase(unittest.IsolatedAsyncioTestCase):
+    """The bot's own HTTP server, with a fake emulator, running callbacks right away."""
 
     def setUp(self):
         from modules.context import context
@@ -344,6 +344,10 @@ class TestHandBack(unittest.IsolatedAsyncioTestCase):
     async def post(self, body):
         return await self.client.post("/emulator", json=body, headers=BOT_HEADERS)
 
+
+class TestHandBack(BotApiTestCase):
+    """The mode to hand back to is kept in the bot, so "Hand back" works from any device."""
+
     async def test_take_control_and_hand_back(self):
         response = await self.post({"take_control": True})
         self.assertEqual(response.status, 200)
@@ -381,6 +385,46 @@ class TestHandBack(unittest.IsolatedAsyncioTestCase):
     async def test_shortcuts_are_sent_alone(self):
         self.assertEqual((await self.post({"take_control": True, "bot_mode": "Spin"})).status, 422)
         self.assertEqual((await self.post({"hand_back": False})).status, 422)
+
+
+class TestBotApiValidation(BotApiTestCase):
+    async def test_invalid_json_is_a_bad_request(self):
+        for path in ("/emulator", "/input", "/save_states/load"):
+            response = await self.client.post(
+                path, data="{not json", headers={**BOT_HEADERS, "Content-Type": "application/json"}
+            )
+            self.assertEqual(response.status, 400, path)
+
+    async def test_a_boolean_is_not_a_speed(self):
+        from modules.context import context
+
+        for speed in (True, False, "8", 5):
+            self.assertEqual((await self.post({"emulation_speed": speed})).status, 422, speed)
+        self.assertEqual(context.emulation_speed, 8)
+        self.assertEqual((await self.post({"emulation_speed": 1})).status, 200)
+        self.assertEqual(context.emulation_speed, 1)
+
+    async def test_no_current_map_before_the_game_has_started(self):
+        from modules import gb_info
+
+        get_map = mock.Mock(return_value={"map": "NEW_BARK_TOWN"})
+        get_encounters = mock.Mock(return_value={"regular": {}})
+        with (
+            mock.patch.object(gb_info, "get_map_dict", get_map),
+            mock.patch.object(gb_info, "get_map_encounters_dict", get_encounters),
+            mock.patch("modules.memory.game_has_started", return_value=False),
+        ):
+            for path in ("/map", "/map_encounters"):
+                response = await self.client.get(path)
+                self.assertEqual(response.status, 200, path)
+                self.assertIsNone(await response.json(), path)
+        get_map.assert_not_called()
+        get_encounters.assert_not_called()
+        with (
+            mock.patch.object(gb_info, "get_map_dict", get_map),
+            mock.patch("modules.memory.game_has_started", return_value=True),
+        ):
+            self.assertEqual(await (await self.client.get("/map")).json(), {"map": "NEW_BARK_TOWN"})
 
 
 if __name__ == "__main__":
