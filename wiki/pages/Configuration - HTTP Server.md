@@ -54,7 +54,7 @@ What works in the Game Boy games:
 |-----------|-------|
 | `/party`, `/opponent`, `/stream_events` | ✅ Work |
 | `/stats`, `/encounter_log`, `/shiny_log`, `/encounter_rate`, `/dashboard_data`, `/dashboard_history`, `/dashboard_frame`, `/dashboard_about` | ✅ Work (from the stats database) |
-| `/emulator`, `/input`, `/fps`, `/bot_modes`, `/custom_state` | ✅ Work (emulator and bot control) |
+| `/emulator`, `/input`, `/fps`, `/bot_modes`, `/custom_state`, `/save_states` | ✅ Work (emulator and bot control) |
 | `/player`, `/pokedex`, `/items`, `/pokemon_storage`, `/daycare`, `/event_flags` | ✅ Work (game data, see below) |
 | `/map`, `/map/{group}/{number}`, `/map_encounters` | ✅ Work (map and encounter data, see below) |
 

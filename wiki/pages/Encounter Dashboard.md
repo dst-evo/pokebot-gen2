@@ -153,15 +153,19 @@ Watch the game and play it yourself:
 - **Video** of the game screen, as large as fits in whole-pixel steps, so it stays sharp.
 - **On-screen buttons** (D-pad, A, B, Start, Select), which also work with touch on a phone, several at once.
 - **Keyboard**: the `gba:` keys from [`keys.yml`](Configuration%20-%20Key%20Mappings.md), the same as in the
-  bot's own window (by default arrow keys, X = A, Z = B, Enter = Start, Backspace = Select). The page lists them.
+  bot's own window (by default arrow keys, X = A, Z = B, Enter = Start, Backspace = Select).
+- **Play from savestate** offers the newest save state in the profile's `states/` directory and the newest one
+  the bot made for a shiny encounter, each with its picture and time. **Play** loads it and switches the bot to
+  Manual at 1× (**Hand back to the bot** returns to the mode it had). Where the game was is saved as a new save
+  state first (`..._BeforeLoad.ss1`), so it becomes the last savestate and nothing is lost; no save state is deleted.
 - **Take control** switches the bot to Manual at 1× speed (the bot only takes button presses in Manual mode).
   **Hand back to the bot** returns to the mode and speed it had before. The bot mode and speed can also be changed
   directly; that lasts until the bot restarts (the Settings page sets what it starts with).
 
 The buttons, and the mode and speed, need the bot's [HTTP server](Configuration%20-%20HTTP%20Server.md)
 (`http_server.enable: true`, on `127.0.0.1`). The standalone dashboard finds it through the profile's `http.yml`
-(or `--bot-api`), and passes only a few of its calls on: reading the bot's state, `/emulator` (mode and speed) and
-`/input` (buttons). The rest of the bot's API can't be reached through the dashboard.
+(or `--bot-api`), and passes only a few of its calls on: reading the bot's state, `/emulator` (mode and speed),
+`/input` (buttons) and `/save_states` (listing and loading the two save states above). The rest of the bot's API can't be reached through the dashboard.
 
 ### Video
 
