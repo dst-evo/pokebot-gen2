@@ -8,6 +8,7 @@ from ._navigation import navigate_to_location
 from ._pokecenter import change_box_at_pc
 from ._storage import has_space_for_pokemon
 from ._util import (
+    assert_game_has_started,
     get_battle_mode,
     get_player_coordinates,
     get_surrounding_collisions,
@@ -75,6 +76,7 @@ class Gen2SpinMode(BotMode):
         return game_has_started()
 
     def run(self) -> Generator:
+        assert_game_has_started(self.name())
         if read_symbol("wPartyCount", size=1)[0] == 0:
             raise BotModeError("You need at least one Pokémon in your party to hunt for wild encounters.")
 

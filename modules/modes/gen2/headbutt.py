@@ -6,7 +6,7 @@ from modules.modes._interface import BotMode, BotModeError
 from modules.pokemon_gen2 import get_party_gen2
 from ._soft_reset import mash_button
 from ._storage import assert_space_for_pokemon
-from ._util import get_battle_mode, get_surrounding_collisions, is_script_running
+from ._util import assert_game_has_started, get_battle_mode, get_surrounding_collisions, is_script_running
 
 MOVE_HEADBUTT = 0x1D
 # `COLL_HEADBUTT_TREE` in pokecrystal's `constants/collision_constants.asm`.
@@ -48,6 +48,7 @@ class Gen2HeadbuttMode(BotMode):
         return game_has_started()
 
     def run(self) -> Generator:
+        assert_game_has_started(self.name())
         if not party_knows_move(MOVE_HEADBUTT):
             raise BotModeError("None of your party Pokémon knows Headbutt.")
         assert_space_for_pokemon()

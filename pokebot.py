@@ -67,6 +67,18 @@ def directory_arg(value: str) -> pathlib.Path:
     return path_obj
 
 
+def describe_profile_names() -> str:
+    """Lists the profiles there are, for messages about a profile name that doesn't exist."""
+    names = sorted(
+        entry.name
+        for entry in PROFILES_DIRECTORY.iterdir()
+        if not entry.name.startswith("_") and (entry / "metadata.yml").is_file()
+    )
+    if len(names) == 0:
+        return "There are no profiles yet: start the bot without --headless to create one."
+    return f"The profiles are: {', '.join(names)}."
+
+
 def parse_arguments(bot_mode_names: list[str]) -> StartupSettings:
     """Parses command-line arguments."""
     parser = argparse.ArgumentParser(description=f"{pokebot_name} {pokebot_version}")
@@ -109,8 +121,20 @@ def parse_arguments(bot_mode_names: list[str]) -> StartupSettings:
     args = parser.parse_args()
 
     preselected_profile: Profile | None = None
-    if args.profile and profile_directory_exists(args.profile):
-        preselected_profile = load_profile_by_name(args.profile)
+    if args.profile:
+        if (PROFILES_DIRECTORY / args.profile / "metadata.yml").is_file():
+            preselected_profile = load_profile_by_name(args.profile)
+        else:
+            message = f"There is no profile called '{args.profile}'. {describe_profile_names()}"
+            if args.headless:
+                parser.error(message)
+            from rich.markup import escape
+
+            from modules.console import console
+
+            console.print(f"[yellow]{escape(message)}[/]", highlight=False)
+    elif args.headless:
+        parser.error(f"--headless needs the name of a profile to start. {describe_profile_names()}")
 
     return StartupSettings(
         profile=preselected_profile,
@@ -144,7 +168,7 @@ if __name__ == "__main__":
     from modules.main import main_loop
     from modules.modes import get_bot_mode_names
     from modules.plugins import load_plugins
-    from modules.profiles import Profile, profile_directory_exists, load_profile_by_name
+    from modules.profiles import PROFILES_DIRECTORY, Profile, load_profile_by_name
 
     register_exception_hook()
     load_plugins()
