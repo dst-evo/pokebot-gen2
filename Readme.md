@@ -164,6 +164,7 @@ Options for `dashboard.py`:
 | `--port`       | `8889`      | Port to listen on |
 | `--database`   | profile's   | Read a different `stats.db` |
 | `--no-browser` | off         | Don't open a browser tab |
+| `--allowed-host` | none      | A host name the dashboard is opened with, besides IP addresses, `localhost` and the machine's name (e.g. behind a reverse proxy). Other names are refused (DNS rebinding). Repeatable. |
 | `--control`    | none        | Where the control helper listens (`unix:/path/to/socket` or `http://127.0.0.1:<port>`). Without it, the Settings page can't change anything. |
 | `--bot-api`    | from `http.yml` | Where the bot's HTTP server listens, for the Play page's buttons and live mode/speed changes. By default taken from `http_server` in the profile's `http.yml`, if it is enabled. |
 

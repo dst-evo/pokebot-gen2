@@ -18,6 +18,9 @@ from PIL import Image
 
 from modules.web import live_view
 
+# What the bot's API asks of every change (see modules/web/request_checks.py).
+BOT_HEADERS = {"X-Pokebot": "1"}
+
 
 class FakeEmulator:
     def __init__(self):
@@ -381,7 +384,7 @@ class TestBotSaveStateApi(unittest.IsolatedAsyncioTestCase):
     async def test_load_saves_first_and_switches_to_manual(self):
         from modules.context import context
 
-        response = await self.client.post("/save_states/load", json={"name": self.state.name})
+        response = await self.client.post("/save_states/load", json={"name": self.state.name}, headers=BOT_HEADERS)
         self.assertEqual(response.status, 200)
         self.assertEqual((await response.json())["loaded"]["label"], "Shiny Wooper")
         self.assertEqual(context.bot_mode, "Manual")
@@ -390,7 +393,7 @@ class TestBotSaveStateApi(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.state.exists())
 
     async def test_load_refuses_unknown_names(self):
-        response = await self.client.post("/save_states/load", json={"name": "../../stats.db"})
+        response = await self.client.post("/save_states/load", json={"name": "../../stats.db"}, headers=BOT_HEADERS)
         self.assertEqual(response.status, 404)
         self.assertEqual(self.calls, [])
 
@@ -437,7 +440,7 @@ class TestHandBack(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(self.client.close)
 
     async def post(self, body):
-        return await self.client.post("/emulator", json=body)
+        return await self.client.post("/emulator", json=body, headers=BOT_HEADERS)
 
     async def test_take_control_and_hand_back(self):
         response = await self.post({"take_control": True})
@@ -457,6 +460,21 @@ class TestHandBack(unittest.IsolatedAsyncioTestCase):
     async def test_nothing_to_hand_back_without_take_control(self):
         await self.post({"bot_mode": "Manual"})
         self.assertEqual((await self.post({"hand_back": True})).status, 409)
+
+    async def test_changes_from_other_pages_are_refused(self):
+        from modules.context import context
+
+        # A form or a simple fetch() from another site: no JSON content type, or no custom header.
+        response = await self.client.post("/emulator", data='{"bot_mode": "Manual"}', headers=BOT_HEADERS)
+        self.assertEqual(response.status, 403)
+        response = await self.client.post("/emulator", json={"bot_mode": "Manual"})
+        self.assertEqual(response.status, 403)
+        self.assertEqual(context.bot_mode, "Spin")
+        # DNS rebinding: a page of its own name, pointing at 127.0.0.1.
+        response = await self.client.get("/emulator", headers={"Host": "evil.example:8888"})
+        self.assertEqual(response.status, 421)
+        for host in ("127.0.0.1:8888", "localhost:8888", "192.168.1.20", "[::1]:8888"):
+            self.assertEqual((await self.client.get("/emulator", headers={"Host": host})).status, 200, host)
 
     async def test_shortcuts_are_sent_alone(self):
         self.assertEqual((await self.post({"take_control": True, "bot_mode": "Spin"})).status, 422)

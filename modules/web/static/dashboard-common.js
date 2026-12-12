@@ -389,7 +389,8 @@ function renderStatusBar() {
 async function controlRequest(path, body, prefix = "control") {
     const options = body === undefined ? {} : {
         method: "POST",
-        headers: {"Content-Type": "application/json", "X-Dashboard": "1"},
+        // Both custom headers: X-Dashboard for dashboard.py, X-Pokebot for the bot's own server.
+        headers: {"Content-Type": "application/json", "X-Dashboard": "1", "X-Pokebot": "1"},
         body: JSON.stringify(body),
     };
     const response = await fetch(`/${prefix}/${path}`, {cache: "no-store", ...options});

@@ -287,6 +287,9 @@ Options:
 - `--no-browser`: do not open a browser
 - `--control unix:/path/to/socket` (or `http://127.0.0.1:<port>`): where the
   [control helper](#settings-page-dashboardsettings) listens; without it, the Settings page can't change anything
+- `--allowed-host <name>`: a name the dashboard is opened with, besides IP addresses, `localhost` and the
+  machine's own name (for example the name of a reverse proxy in front of it). Requests for other names are
+  refused, so that a web page can't reach the dashboard through a name of its own (DNS rebinding). Repeat for more.
 - `--bot-api http://127.0.0.1:8888`: where the bot's HTTP server listens, for the [Play page](#play-page-dashboardplay)
   and live mode and speed changes. By default taken from the profile's `http.yml`, if `http_server` is enabled
 

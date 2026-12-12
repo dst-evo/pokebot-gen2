@@ -45,6 +45,7 @@ from aiohttp import web
 from modules.runtime import get_base_path
 from modules.web.dashboard import DashboardData, about_info, shiny_export_response
 from modules.web.live_view import LiveViewReader, live_view_response, live_view_stream
+from modules.web.request_checks import default_host_names, host_check, is_changing_request_allowed
 
 
 def _query(request: web.Request) -> str:
@@ -60,7 +61,8 @@ class Forwarder:
     - Only the paths in `allowed_get` and `allowed_post` are passed on (`None` allows any path).
     - A request that changes something must be JSON and carry an `X-Dashboard` header. Browsers only
       send such a request from another site after asking first (CORS), and this server never says
-      yes, so another web page cannot make a logged-in browser change anything (CSRF).
+      yes, so another web page cannot make a logged-in browser change anything (CSRF). It is passed
+      on with an `X-Pokebot` header, which the bot's own API asks for in the same way.
     """
 
     def __init__(
@@ -113,7 +115,7 @@ class Forwarder:
             )
         body = None
         if request.method == "POST":
-            if request.content_type != "application/json" or request.headers.get("X-Dashboard") != "1":
+            if not is_changing_request_allowed(request, "X-Dashboard"):
                 return web.json_response({"ok": False, "error": "Refused: not sent by the dashboard."}, status=403)
             body = await request.read()
         try:
@@ -122,7 +124,7 @@ class Forwarder:
                 f"{self._base_url}/{tail}",
                 params=request.query,
                 data=body,
-                headers={"Content-Type": "application/json"} if body is not None else None,
+                headers={"Content-Type": "application/json", "X-Pokebot": "1"} if body is not None else None,
             ) as response:
                 payload = await response.read()
                 return web.Response(
@@ -300,6 +302,14 @@ def main() -> None:
         help="Address to listen on (default: 127.0.0.1, only this machine). Use 0.0.0.0 to allow other devices on the network.",
     )
     parser.add_argument("--port", type=int, default=8889, help="Port to listen on (default: 8889).")
+    parser.add_argument(
+        "--allowed-host",
+        action="append",
+        default=[],
+        help="A host name the dashboard is opened with, besides IP addresses, localhost and this machine's name "
+        "(for example behind a reverse proxy). Requests for other names are refused, against DNS rebinding. "
+        "Repeat for more.",
+    )
     parser.add_argument("--database", help="Path to a stats.db file, in place of the profile's own one.")
     parser.add_argument("--no-browser", action="store_true", help="Do not open the dashboard in a browser.")
     parser.add_argument(
@@ -476,11 +486,17 @@ def main() -> None:
 
     routes.static("/static", static_path)
 
+    # Requests for other host names are refused (DNS rebinding, see modules/web/request_checks.py).
+    allowed_hosts = default_host_names() | {name.lower() for name in args.allowed_host}
+    if args.host not in ("0.0.0.0", "::"):
+        allowed_hosts.add(args.host.lower())
     # public-branch: remove-start
-    app = web.Application(client_max_size=1024 * 1024, middlewares=[play_guard(play_roles, admin_roles)])
+    app = web.Application(
+        client_max_size=1024 * 1024, middlewares=[host_check(allowed_hosts), play_guard(play_roles, admin_roles)]
+    )
     # public-branch: remove-end
     # public-branch: public-only-start
-    # app = web.Application(client_max_size=1024 * 1024)
+    # app = web.Application(client_max_size=1024 * 1024, middlewares=[host_check(allowed_hosts)])
     # public-branch: public-only-end
     app.add_routes(routes)
     for forwarder in (control, bot):

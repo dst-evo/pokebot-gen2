@@ -265,6 +265,8 @@ class HTTPServer(BaseConfig):
     enable: bool = False
     ip: str = "127.0.0.1"
     port: Annotated[int, Field(gt=0, lt=65536)] = 8888
+    # Host names (besides IP addresses, localhost and this machine's name) the server answers to.
+    allowed_hosts: list[str] = []
 
 
 class LiveView(BaseConfig):

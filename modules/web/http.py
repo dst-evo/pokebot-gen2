@@ -156,12 +156,14 @@ def _query(request: web.Request) -> str:
 def http_server(host: str, port: int) -> web.AppRunner:
     """
     Run Flask server to make bot data available via HTTP requests.
+
+    Requests that change something must be JSON and carry an `X-Pokebot` header, and only requests
+    for a known host name are answered (see modules/web/request_checks.py).
     """
 
     if context.config.http.webrtc.enabled and (webrtc_error := _get_webrtc_error()) is not None:
         console.print(webrtc_error, style="yellow", markup=False, highlight=False, soft_wrap=True)
 
-    server = web.Application()
     route = web.RouteTableDef()
 
     @route.get("/player")
@@ -1489,7 +1491,22 @@ def http_server(host: str, port: int) -> web.AppRunner:
 
     route.static("/static", get_base_path() / "modules" / "web" / "static")
 
-    server = web.Application()
+    from modules.web.request_checks import default_host_names, host_check, is_changing_request_allowed
+
+    @web.middleware
+    async def changes_only_from_scripts(request: web.Request, handler):
+        # Another web page can't send a JSON request with a custom header without asking first
+        # (CORS), and this server never says yes. So a change can only come from a script, the
+        # bot's own pages or the dashboard, not from any page open in the same browser.
+        if not is_changing_request_allowed(request, "X-Pokebot"):
+            return web.Response(
+                status=403,
+                text="Changes must be sent as JSON (Content-Type: application/json) with an `X-Pokebot: 1` header.",
+            )
+        return await handler(request)
+
+    allowed_hosts = default_host_names() | set(context.config.http.http_server.allowed_hosts)
+    server = web.Application(middlewares=[host_check(allowed_hosts), changes_only_from_scripts])
     server.add_routes(route)
 
     return web.AppRunner(server)

@@ -27,7 +27,7 @@ EnvironmentFile=-/home/pi/pokebot-gen2/profiles/_service.env
 # The dashboard never changes anything itself. The Settings page's changes are passed on to the
 # control helper (pokebot-control.service) through its Unix socket, which only this user can open.
 # public-branch: remove-start
-ExecStart=/home/pi/pokebot-gen2/.venv/bin/python dashboard.py ${POKEBOT_PROFILE} --host 127.0.0.1 --port 251 --no-browser --play-roles pokebot_play,admin --control unix:/run/pokebot-control/control.sock
+ExecStart=/home/pi/pokebot-gen2/.venv/bin/python dashboard.py ${POKEBOT_PROFILE} --host 127.0.0.1 --port 251 --no-browser --play-roles pokebot_play,admin --allowed-host pk2db.dst-evo.ch --control unix:/run/pokebot-control/control.sock
 # public-branch: remove-end
 # public-branch: public-only-start
 # ExecStart=/home/pi/pokebot-gen2/.venv/bin/python dashboard.py ${POKEBOT_PROFILE} --host 0.0.0.0 --port 8889 --no-browser --control unix:/run/pokebot-control/control.sock
