@@ -44,7 +44,7 @@ class TestHandleEncounter(unittest.TestCase):
             mock.patch.object(context, "testing", False),
             mock.patch.object(context, "set_manual_mode", set_manual_mode),
             mock.patch("modules.encounter.get_game_state", return_value=GameState.BATTLE),
-            mock.patch("modules.encounter.desktop_notification"),
+            mock.patch("modules.gui.desktop_notification.desktop_notification"),
             mock.patch("modules.encounter.log_encounter"),
             mock.patch("modules.encounter._save_pokemon_file"),
             mock.patch("modules.encounter.get_sprites_path", return_value=Path(".")),

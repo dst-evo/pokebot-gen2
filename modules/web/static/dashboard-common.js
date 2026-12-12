@@ -1,4 +1,4 @@
-// Shared by the dashboard pages (live, history, settings and about.)
+// Shared by the dashboard pages (live, history, shinies, guide, profiles, play, settings and about.)
 
 const numberFormat = new Intl.NumberFormat();
 const percentFormat = new Intl.NumberFormat(undefined, {style: "percent", maximumFractionDigits: 1});
@@ -281,7 +281,7 @@ function initStatusBar() {
         <div class="botbar-item" id="botbar-bot" title="The bot's mode, from its HTTP API">
             <span class="dot" id="botbar-bot-dot"></span><span class="label">Mode</span><span class="value" id="botbar-mode">…</span>
         </div>
-        <div class="botbar-item" title="Emulation speed">
+        <div class="botbar-item" title="Emulation speed. ${SPEED_TOOLTIP}">
             <span class="label">Speed</span><span class="value" id="botbar-speed">…</span>
         </div>
         <div class="botbar-item botbar-encounter" id="botbar-encounter">
@@ -316,9 +316,12 @@ async function refreshStatusBar() {
     renderStatusBar();
 }
 
+/** The one label for an emulation speed (a number, or the strings the run options use). 0 is unthrottled. */
 function speedText(speed) {
-    return speed === 0 ? "Max" : `${speed}×`;
+    return Number(speed) === 0 ? "Max" : `${speed}×`;
 }
+
+const SPEED_TOOLTIP = "Max: as fast as the computer can emulate (unthrottled).";
 
 function renderStatusBar() {
     if (!$("botbar")) return;
@@ -386,7 +389,8 @@ function renderStatusBar() {
 async function controlRequest(path, body, prefix = "control") {
     const options = body === undefined ? {} : {
         method: "POST",
-        headers: {"Content-Type": "application/json", "X-Dashboard": "1"},
+        // Both custom headers: X-Dashboard for dashboard.py, X-Pokebot for the bot's own server.
+        headers: {"Content-Type": "application/json", "X-Dashboard": "1", "X-Pokebot": "1"},
         body: JSON.stringify(body),
     };
     const response = await fetch(`/${prefix}/${path}`, {cache: "no-store", ...options});
@@ -397,17 +401,29 @@ async function controlRequest(path, body, prefix = "control") {
             data = JSON.parse(text);
         } catch (error) {
             if (response.ok) return text;
-            throw new Error(response.status === 502
+            throw requestError(response.status, response.status === 502
                 ? "The web server in front of the dashboard answered with HTTP 502: the dashboard may be restarting, or not running."
                 : (text.length < 300 && !text.includes("<") ? text : `The dashboard answered with HTTP ${response.status}.`));
         }
     }
     if (!response.ok || data?.ok === false) {
-        const error = new Error(data?.error || `HTTP ${response.status}`);
-        error.status = response.status;
-        throw error;
+        throw requestError(response.status, data?.error || `HTTP ${response.status}`);
     }
     return data;
+}
+
+function requestError(status, message) {
+    const error = new Error(message);
+    error.status = status;
+    return error;
+}
+
+/**
+ * Whether a request may have reached the server although its answer got lost: the connection broke
+ * (fetch() throws a TypeError without a status), or the web server in front answered 502/504.
+ */
+function isLostReply(error) {
+    return !error.status || error.status === 502 || error.status === 504;
 }
 
 function dvText(dvs) {
@@ -450,4 +466,288 @@ function recordsHtml(records, streak = null) {
 /** Calls the bot's own HTTP API through the dashboard (/bot/...). */
 function botRequest(path, body) {
     return controlRequest(path, body, "bot");
+}
+
+// --- Messages and the page's status line (shared by the Profiles, Play and Settings pages) -----
+
+function showMessage(id, kind, text) {
+    const element = $(id);
+    if (!element) return;
+    element.className = `message ${kind}`;
+    element.textContent = text;
+}
+
+/** Like showMessage(), with HTML (only for text built here, with every value escaped). */
+function showMessageHtml(id, kind, html) {
+    const element = $(id);
+    if (!element) return;
+    element.className = `message ${kind}`;
+    element.innerHTML = html;
+}
+
+function clearMessage(id) {
+    const element = $(id);
+    if (!element) return;
+    element.className = "message";
+    element.textContent = "";
+}
+
+function setStatus(kind, text) {
+    $("status-dot").className = `dot ${kind}`;
+    $("status-text").textContent = text;
+}
+
+const sleep = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
+
+// --- Things more than one page needs -----------------------------------------------------------
+
+/** Save games and mGBA save states, as the Profiles page accepts them (`accept` of a file input). */
+const SAVE_FILE_ACCEPT = ".sav,.ss0,.ss1,.ss2,.ss3,.ss4,.ss5,.ss6,.ss7,.ss8,.ss9,.png";
+
+/** A file from an <input type="file">, as base64 (for the control helper's uploads). */
+function readFileAsBase64(file) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result.split(",", 2)[1] || "");
+        reader.onerror = () => reject(new Error(`Could not read ${file.name}.`));
+        reader.readAsDataURL(file);
+    });
+}
+
+const SERVICE_LABELS = {
+    "pokebot": "Bot",
+    "pokebot-dashboard": "Dashboard",
+    "pokebot-control": "Control helper",
+};
+
+/** Where the Settings page shows a service's log. */
+function serviceLogLink(service) {
+    return `<a href="/dashboard/settings?log=${encodeURIComponent(service)}">${escapeHtml(SERVICE_LABELS[service] || service)} log</a>`;
+}
+
+/**
+ * The card a page shows when the control helper can't be reached, so nothing can be changed.
+ *
+ * @param what  "Settings" or "Profiles"
+ */
+function renderUnavailableCard(card, what, reason) {
+    card.innerHTML = `<h2>${escapeHtml(what)} can't be changed from here</h2>
+        <p class="muted">${escapeHtml(reason)}</p>
+        <p class="muted">The dashboard itself only reads. Changes go through its control helper
+            (<code>control.py</code>), which runs as a separate service on the Raspberry Pi
+            (<code>pokebot-control</code>, installed by <code>pi/update.sh</code>). On a PC, start it with
+            <code>python control.py &lt;profile&gt; --port 8890</code> and the dashboard with
+            <code>--control http://127.0.0.1:8890</code>.</p>`;
+    card.style.display = "";
+}
+
+// --- The popup: the one way the pages ask before doing something --------------------------------
+
+function popupElement() {
+    let popup = $("popup");
+    if (popup) return popup;
+    popup = document.createElement("dialog");
+    popup.className = "popup";
+    popup.id = "popup";
+    popup.setAttribute("aria-labelledby", "popup-title");
+    popup.innerHTML = `<div class="popup-head"><h2 id="popup-title"></h2>
+            <button type="button" class="popup-close" aria-label="Close">×</button></div>
+        <div id="popup-body"></div>
+        <div class="actions" id="popup-actions" style="margin-top: 12px"></div>
+        <div class="message" id="popup-message"></div>`;
+    document.body.append(popup);
+    popup.querySelector(".popup-close").addEventListener("click", () => popup.close());
+    return popup;
+}
+
+/**
+ * Opens the popup with a title, a body (HTML; escape every value) and buttons
+ * ([{label, kind ("primary", "confirm" for something that can't be undone), action}]). A button's
+ * action runs with all buttons disabled; what it throws is shown in the popup. A Cancel (or Close)
+ * button is added.
+ */
+function openPopup(title, bodyHtml, buttons) {
+    const popup = popupElement();
+    $("popup-title").textContent = title;
+    $("popup-body").innerHTML = bodyHtml;
+    clearMessage("popup-message");
+    $("popup-actions").innerHTML = "";
+    for (const {label, kind, action} of buttons) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = `action ${kind || ""}`;
+        button.textContent = label;
+        button.addEventListener("click", async () => {
+            const all = $("popup-actions").querySelectorAll("button");
+            all.forEach(b => b.disabled = true);
+            try {
+                await action();
+            } catch (error) {
+                showMessage("popup-message", "error", error.message);
+            } finally {
+                all.forEach(b => b.disabled = false);
+            }
+        });
+        $("popup-actions").append(button);
+    }
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "action";
+    cancel.textContent = buttons.length ? "Cancel" : "Close";
+    cancel.addEventListener("click", () => popup.close());
+    $("popup-actions").append(cancel);
+    if (!popup.open) popup.showModal();
+    $("popup-body").querySelector("input")?.focus();
+}
+
+function closePopup() {
+    $("popup")?.close();
+}
+
+/** Asks in the popup; resolves to true if `label` was clicked, false if it was cancelled. */
+function confirmAction(title, bodyHtml, label, kind = "primary") {
+    return new Promise(resolve => {
+        let answered = false;
+        openPopup(title, bodyHtml, [{label, kind, action: async () => {
+            answered = true;
+            closePopup();
+            resolve(true);
+        }}]);
+        $("popup").addEventListener("close", () => { if (!answered) resolve(false); }, {once: true});
+    });
+}
+
+// --- Restarting: the same question, messages and reconnect polling on every page ---------------
+
+/** The services' state from the control helper (null if it can't be reached). */
+async function serviceStates() {
+    try {
+        const status = await controlRequest("status");
+        return Object.fromEntries((status.services || []).map(service => [service.name, service]));
+    } catch (error) {
+        return null;
+    }
+}
+
+/**
+ * Restarts the bot (after asking), and waits until it runs again. The bot saves its state when it
+ * stops, and resumes the mode and speed it had.
+ *
+ * @param messageId  Where to say what is going on.
+ * @param reason     Why it should restart (HTML), shown in the question.
+ * @return Whether the bot was restarted and came back.
+ */
+async function restartBot(messageId, reason = "") {
+    const sure = await confirmAction("Restart the bot?",
+        `${reason ? `<p>${reason}</p>` : ""}<p>The bot saves its state when it stops, and carries on with the same
+            mode and speed. This takes a few seconds.</p>`,
+        "Restart the bot");
+    if (!sure) return false;
+    const before = (await serviceStates())?.pokebot;
+    showMessage(messageId, "warn", "The bot is restarting…");
+    try {
+        await controlRequest("service/pokebot/restart", {});
+    } catch (error) {
+        showMessage(messageId, "error", error.message);
+        return false;
+    }
+    const started = Date.now();
+    while (Date.now() - started < 120000) {
+        await sleep(2000);
+        const now = (await serviceStates())?.pokebot;
+        // A new start time: it really restarted (and isn't the old process, still stopping).
+        if (now && now.active === "active" && (!before || now.since !== before.since)) {
+            showMessage(messageId, "ok", "The bot has restarted.");
+            refreshStatusBar();
+            return true;
+        }
+        if (now && now.active === "failed") break;
+    }
+    showMessageHtml(messageId, "error", `The bot hasn't come back. See the ${serviceLogLink("pokebot")}.`);
+    refreshStatusBar();
+    return false;
+}
+
+/** The profile in profiles/_service.env, as the dashboard reads it (null if it can't be reached.) */
+async function activeProfile() {
+    try {
+        const about = await (await fetch("/dashboard_about", {cache: "no-store"})).json();
+        return about.active_profile ?? null;
+    } catch (error) {
+        return null;
+    }
+}
+
+/**
+ * Makes `name` the active profile and restarts the bot, the dashboard and the control helper, then
+ * waits for all three to come back with it and reloads the page. The answer can get lost while they
+ * restart: then the dashboard is asked whether the profile was switched before saying it failed.
+ *
+ * @return {restarting: [...]} as /profiles/activate answers. Throws if it didn't switch.
+ */
+async function restartAll(name, restart, messageId) {
+    let result;
+    try {
+        result = await controlRequest("profiles/activate", {name, restart});
+    } catch (error) {
+        if (!isLostReply(error)) throw error;
+        showMessage(messageId, "warn", "No answer: checking whether the profile was switched…");
+        let active = null;
+        for (let i = 0; i < 10 && active === null; i++) {
+            active = await activeProfile();
+            if (active === null) await sleep(1500);
+        }
+        if (active !== name) throw error;
+        result = {restarting: restart ? ["pokebot", "pokebot-dashboard", "pokebot-control"] : []};
+    }
+    if (result.restarting.length) await waitForProfile(name, result.restarting, messageId);
+    return result;
+}
+
+/** Waits until the services in `services` run with profile `name`, then reloads the page. */
+async function waitForProfile(name, services, messageId) {
+    const back = {};
+    const checks = {
+        "pokebot-dashboard": async () => (await (await fetch("/dashboard_about", {cache: "no-store"})).json()).profile === name,
+        "pokebot-control": async () => (await controlRequest("status")).profile === name,
+        "pokebot": async () => {
+            try {
+                const emulator = await botRequest("emulator");
+                return emulator?.profile?.name === name;
+            } catch (error) {
+                // Without the bot's HTTP API, systemd's word has to do.
+                if (error.status !== 503) throw error;
+                return (await serviceStates())?.pokebot?.active === "active";
+            }
+        },
+    };
+    const progress = () => services.map(service =>
+        `${SERVICE_LABELS[service] || service}: ${back[service] ? "back" : "restarting…"}`).join(" · ");
+    showMessage(messageId, "warn", progress());
+    await sleep(3000);
+    const started = Date.now();
+    while (Date.now() - started < 120000) {
+        for (const service of services) {
+            if (back[service] || !checks[service]) {
+                back[service] = true;
+                continue;
+            }
+            try {
+                back[service] = await checks[service]();
+            } catch (error) {
+                back[service] = false;
+            }
+        }
+        showMessage(messageId, "warn", progress());
+        if (services.every(service => back[service])) {
+            location.reload();
+            return;
+        }
+        await sleep(2000);
+    }
+    const missing = services.filter(service => !back[service]);
+    showMessageHtml(messageId, "error",
+        `${missing.map(service => escapeHtml(SERVICE_LABELS[service] || service)).join(", ")} `
+        + `${missing.length === 1 ? "hasn't" : "haven't"} come back with ${escapeHtml(name)} after two minutes. `
+        + `See the ${missing.map(serviceLogLink).join(", ")} on the Settings page.`);
 }

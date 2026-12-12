@@ -122,9 +122,9 @@ with those again, and `--bot-mode` and `--emulation-speed` are only used when th
 
 ## Debug mode
 
-`--debug` adds a **Debug** menu and a set of tabs next to the game screen. Both come from the Gen 3 bot and read
-Gen 3 memory structures (tasks, save blocks, event flags), so most of them show nothing useful in the Game Boy games
-and their editors should not be used there. The **Emulator** tab (inputs and emulator state) doesn't depend on
-the game.
+`--debug` adds a **Debug** menu and an **Emulator** tab next to the game screen. The tab shows the inputs, frame
+counts, the encounter rate and the game's real-time clock; the menu moves that clock by an hour or a day, and saves
+a state together with the save game. (The Gen 3 bot's other debug tabs, editors and cheats read and wrote Gen 3
+memory structures, so they have been removed.)
 
 Set the environment variable `POKEBOT_UNTHEMED=1` (or pass `--no-theme`) if the GUI theme makes debug mode slow.

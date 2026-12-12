@@ -486,12 +486,20 @@ def _dv_hex(pokemon) -> str:
     return pokemon.data[0x15:0x17].hex().upper()
 
 
+# How long an answer is given again while the database hasn't changed. Some values depend on the
+# time (encounters per hour, how long a phase has lasted), so they are worked out again now and then.
+UNCHANGED_RESULT_MAX_AGE_SECONDS = 30
+
+
 class DashboardData(ShiniesMixin):
     """
     Builds the dashboard's data from a `stats.db` file.
 
     Encounters are read once and then kept in memory, so each refresh only has to read the
-    rows that were added since the previous one. It is safe to call `snapshot()` from
+    rows that were added since the previous one. While the database file hasn't changed, each
+    answer is given again without asking the database at all (for up to
+    UNCHANGED_RESULT_MAX_AGE_SECONDS), so that pages open in several tabs, polling every few
+    seconds, don't slow down the bot on a Raspberry Pi. It is safe to call `snapshot()` from
     several threads.
     """
 
@@ -504,6 +512,8 @@ class DashboardData(ShiniesMixin):
         self._has_game_column = False
         # Last good result per (page, game), shown again while the database is locked.
         self._last_results: dict[tuple[str, str | None], dict] = {}
+        # When each of them was worked out, and what the database files looked like then.
+        self._result_versions: dict[tuple[str, str | None], tuple[float, tuple]] = {}
         self._history_keys: dict[str | None, tuple] = {}
 
     def _connect(self) -> sqlite3.Connection:
@@ -605,8 +615,34 @@ class DashboardData(ShiniesMixin):
         """
         return self._read(lambda connection: self._build_history(connection, game), ("history", game))
 
+    def _database_version(self) -> tuple:
+        """
+        Changes whenever the bot writes to the database: in WAL mode a commit goes to the -wal file,
+        and a checkpoint to the database file. (`PRAGMA data_version` would need one connection kept
+        open all the time; this server opens one per request.)
+        """
+        version = []
+        for suffix in ("", "-wal"):
+            try:
+                stat = Path(f"{self._database_path}{suffix}").stat()
+                version.append((stat.st_mtime_ns, stat.st_size))
+            except OSError:
+                version.append(None)
+        return tuple(version)
+
     def _read(self, build, cache_key: tuple) -> dict:
         with self._lock:
+            version = self._database_version()
+            previous = self._last_results.get(cache_key)
+            built = self._result_versions.get(cache_key)
+            if (
+                previous is not None
+                and "stale" not in previous
+                and built is not None
+                and built[1] == version
+                and time.monotonic() - built[0] < UNCHANGED_RESULT_MAX_AGE_SECONDS
+            ):
+                return dict(previous)
             try:
                 connection = self._connect()
                 try:
@@ -623,6 +659,7 @@ class DashboardData(ShiniesMixin):
                 data["stale"] = str(error)
             else:
                 self._last_results[cache_key] = data
+                self._result_versions[cache_key] = (time.monotonic(), version)
         return dict(data)
 
     def _games(self, connection: sqlite3.Connection) -> list[str]:

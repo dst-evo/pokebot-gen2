@@ -5,22 +5,18 @@ from enum import Enum, auto
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from modules.battle_state import get_encounter_type, EncounterType, BattleOutcome
+from modules.battle_state import EncounterType, BattleOutcome
 from modules.console import console, print_stats, print_stats_gen2
 from modules.context import context
 from modules.files import save_pk1, save_pk2, save_pk3, make_string_safe_for_file_name
-from modules.gui.desktop_notification import desktop_notification
-from modules.map_data import get_map_enum
 from modules.memory import get_game_state, GameState
 from modules.modes import BattleAction
-from modules.player import get_player_avatar
 from modules.plugins import plugin_judge_encounter, plugin_logging_encounter
 from modules.pokedex import get_pokedex
-from modules.roamer import get_roamer
 from modules.runtime import get_sprites_path
 
 if TYPE_CHECKING:
-    from modules.map_data import MapFRLG, MapRSE
+    from modules.map_gen2 import Gen2MapLocation
     from modules.pokemon import Pokemon
 
 
@@ -30,13 +26,14 @@ class EncounterInfo:
     encounter_time: "datetime"
     type: "EncounterType"
     value: "EncounterValue | None"
-    map: "MapRSE | MapFRLG | None"
+    map: "Gen2MapLocation | None"
     coordinates: tuple[int, int] | None
     bot_mode: str
     catch_filters_result: str | None
     battle_action: "BattleAction | None" = None
     battle_outcome: "BattleOutcome | None" = None
     gif_path: Path | None = None
+    # Always `None`: the Gen 3 trading cards are gone. Kept so that older plugins still work.
     tcg_card_path: Path | None = None
 
     @classmethod
@@ -45,35 +42,20 @@ class EncounterInfo:
         if catch_filters_result is True:
             catch_filters_result = "Match"
 
-        if context.rom.is_gb:
-            if context.rom.is_gen1:
-                from modules.map_gen1 import get_current_map, get_player_coordinates
-                from modules.pokemon_gen1 import get_gen1_encounter_type as get_gb_encounter_type
-            else:
-                from modules.map_gen2 import get_current_map, get_player_coordinates
-                from modules.pokemon_gen2 import get_gen2_encounter_type as get_gb_encounter_type
+        if context.rom.is_gen1:
+            from modules.map_gen1 import get_current_map, get_player_coordinates
+            from modules.pokemon_gen1 import get_gen1_encounter_type as get_gb_encounter_type
+        else:
+            from modules.map_gen2 import get_current_map, get_player_coordinates
+            from modules.pokemon_gen2 import get_gen2_encounter_type as get_gb_encounter_type
 
-            return cls(
-                pokemon=pokemon,
-                encounter_time=datetime.now(timezone.utc),
-                type=type if type is not None else get_gb_encounter_type(),
-                value=judge_encounter(pokemon),
-                map=get_current_map(),
-                coordinates=get_player_coordinates(),
-                bot_mode=context.bot_mode,
-                catch_filters_result=catch_filters_result,
-            )
-
-        player_avatar = get_player_avatar()
-        map_enum = get_map_enum(player_avatar.map_group_and_number)
-        local_coordinates = player_avatar.local_coordinates
         return cls(
             pokemon=pokemon,
             encounter_time=datetime.now(timezone.utc),
-            type=type if type is not None else get_encounter_type(),
+            type=type if type is not None else get_gb_encounter_type(),
             value=judge_encounter(pokemon),
-            map=map_enum,
-            coordinates=local_coordinates,
+            map=get_current_map(),
+            coordinates=get_player_coordinates(),
             bot_mode=context.bot_mode,
             catch_filters_result=catch_filters_result,
         )
@@ -169,20 +151,8 @@ def judge_encounter(pokemon: "Pokemon") -> EncounterValue:
     if run_custom_catch_filters(pokemon) is not False:
         return EncounterValue.CustomFilterMatch
 
-    # Gen 2 roamers (Raikou, Entei) are not tracked yet.
-    roamer = get_roamer() if not context.rom.is_gb else None
-    if (
-        roamer is not None
-        and roamer.personality_value == pokemon.personality_value
-        and roamer.species == pokemon.species
-    ):
-        context.config.reload_file("catch_block")
-        block_list = context.config.catch_block.block_list
-        if pokemon.species_name_for_stats in block_list or pokemon.species.name in block_list:
-            return EncounterValue.RoamerOnBlockList
-        else:
-            return EncounterValue.Roamer
-
+    # Gen 2 roamers (Raikou, Entei) are not recognised yet, so `Roamer` and `RoamerOnBlockList`
+    # are never chosen (the Gen 3 roamer code has been removed.)
     return EncounterValue.Trash
 
 
@@ -319,6 +289,10 @@ def handle_encounter(
             / f"{'shiny' if pokemon.is_shiny else 'normal'}"
             / f"{make_string_safe_for_file_name(pokemon.species.name)}.png"
         )
+        # Imported here: `modules.gui` loads libmgba and sounddevice, which the stats and dashboard
+        # code (and their tests) should not need.
+        from modules.gui.desktop_notification import desktop_notification
+
         desktop_notification(title=alert[0], message=alert[1], icon=alert_icon)
 
     battle_is_active = get_game_state() in (GameState.BATTLE, GameState.BATTLE_STARTING, GameState.BATTLE_ENDING)

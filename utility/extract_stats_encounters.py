@@ -13,7 +13,6 @@ sys.path.append(str(Path(__file__).parent.parent))
 from modules.console import console
 from modules.files import make_string_safe_for_file_name
 from modules.game import set_rom
-from modules.map_data import MapRSE, MapFRLG
 from modules.modes import get_bot_mode_names
 from modules.profiles import load_profile_by_name
 from modules.runtime import get_base_path
@@ -56,7 +55,7 @@ if __name__ == "__main__":
         "--map",
         action="append",
         dest="map",
-        help="Only export encounters from a particular map. This can be the (internal) name of the map, or a `group:map` notation used by the game. This can be used multiple times.",
+        help="Only export encounters from a particular map, by the name the dashboard shows (case is ignored). This can be used multiple times.",
     )
     parser.add_argument(
         "--bot-mode",
@@ -113,28 +112,11 @@ if __name__ == "__main__":
     where_parameters = []
 
     if args.map is not None:
+        # Game Boy maps are stored by name (as the dashboard shows them); compared case-insensitively.
         map_where_clause = []
-        if profile.rom.is_rse:
-            map_enum = MapRSE
-        else:
-            map_enum = MapFRLG
-
         for map_name in args.map:
-            if re.match(r"^\d+:\d+$", map_name):
-                map_group, map_number = map_name.split(":")
-                map_group_and_number = int(map_group), int(map_number)
-                if map_group_and_number not in map_enum:
-                    fail(f"Map `{map_name}` could not be found.")
-                else:
-                    map_where_clause.append("map = ?")
-                    where_parameters.append(map_enum(map_group_and_number).name)
-            else:
-                key = map_name.upper()
-                if not hasattr(map_enum, key):
-                    fail(f"Map `{map_name}` could not be found.")
-                else:
-                    map_where_clause.append("map = ?")
-                    where_parameters.append(key)
+            map_where_clause.append("UPPER(map) = ?")
+            where_parameters.append(map_name.upper())
 
         if len(map_where_clause) > 0:
             where_clause.append(f"({' OR '.join(map_where_clause)})")

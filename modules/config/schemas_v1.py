@@ -115,7 +115,6 @@ class Discord(BaseConfig):
     anti_shiny_pokemon_encounter: DiscordWebhook = Field(default_factory=lambda: DiscordWebhook())
     custom_filter_pokemon_encounter: DiscordWebhook = Field(default_factory=lambda: DiscordWebhook())
     pickup: DiscordWebhook = Field(default_factory=lambda: DiscordWebhook(interval=10))
-    tcg_cards: DiscordWebhook = Field(default_factory=lambda: DiscordWebhook())
 
     def is_anything_enabled(self) -> bool:
         return (
@@ -204,7 +203,6 @@ class Logging(BaseConfig):
     log_encounters_to_console: bool = True
     desktop_notifications: bool = True
     shiny_gifs: bool = True
-    tcg_cards: bool = True
     shared_stats_database: str = ""
 
     @model_validator(mode="before")
@@ -265,6 +263,8 @@ class HTTPServer(BaseConfig):
     enable: bool = False
     ip: str = "127.0.0.1"
     port: Annotated[int, Field(gt=0, lt=65536)] = 8888
+    # Host names (besides IP addresses, localhost and this machine's name) the server answers to.
+    allowed_hosts: list[str] = []
 
 
 class LiveView(BaseConfig):

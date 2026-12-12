@@ -18,6 +18,9 @@ from PIL import Image
 
 from modules.web import live_view
 
+# What the bot's API asks of every change (see modules/web/request_checks.py).
+BOT_HEADERS = {"X-Pokebot": "1"}
+
 
 class FakeEmulator:
     def __init__(self):
@@ -178,7 +181,7 @@ class TestBotForwarding(unittest.IsolatedAsyncioTestCase):
 
 
 class TestPlayRoles(unittest.IsolatedAsyncioTestCase):
-    async def start(self, play_roles):
+    async def start(self, play_roles, admin_roles=None):
         import dashboard
 
         async def ok(request):
@@ -187,17 +190,19 @@ class TestPlayRoles(unittest.IsolatedAsyncioTestCase):
         async def access(request):
             return web.json_response({"play": dashboard.play_allowed(request, play_roles)})
 
-        app = web.Application(middlewares=[dashboard.play_guard(play_roles)])
+        app = web.Application(middlewares=[dashboard.play_guard(play_roles, admin_roles)])
         for path in (
             "/dashboard/play",
             "/play/settings",
             "/play/stream",
             "/dashboard_data",
+            "/dashboard_frame",
             "/static/dashboard-play.html",
             "/static/dashboard.html",
         ):
             app.router.add_get(path, ok)
         app.router.add_route("*", "/bot/{tail:.*}", ok)
+        app.router.add_route("*", "/control/{tail:.*}", ok)
         app.router.add_get("/dashboard_access", access)
         client = TestClient(TestServer(app))
         await client.start_server()
@@ -216,6 +221,7 @@ class TestPlayRoles(unittest.IsolatedAsyncioTestCase):
         "/bot/save_states/load",
         "/bot/save_states/preview",
         "/play/../play/stream",
+        "/dashboard_frame",
     ]
 
     async def test_players_and_admins_may_play(self):
@@ -235,11 +241,34 @@ class TestPlayRoles(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(response.status, 403, (headers, path))
             response = await client.post("/bot/input", json={"buttons": ["A"]}, headers={**headers, "X-Dashboard": "1"})
             self.assertEqual(response.status, 403)
+            # Changing the bot's mode or speed is playing too; reading it (status bar) is not.
+            for path in ("/bot/emulator", "/bot/./emulator", "/bot/emulator/"):
+                response = await client.post(path, json={"bot_mode": "Manual"}, headers={**headers, "X-Dashboard": "1"})
+                self.assertEqual(response.status, 403, path)
+            # Nor may they change settings or profiles.
+            for path in ("/control/file/save", "/control/profiles/delete", "/control/service/pokebot/stop"):
+                response = await client.post(path, json={}, headers={**headers, "X-Dashboard": "1"})
+                self.assertEqual(response.status, 403, path)
             access = await (await client.get("/dashboard_access", headers=headers)).json()
             self.assertEqual(access, {"play": False})
             # the rest of the dashboard stays open
             for path in ("/dashboard_data", "/static/dashboard.html", "/bot/emulator"):
                 self.assertEqual((await client.get(path, headers=headers)).status, 200, path)
+
+    async def test_admin_roles(self):
+        client = await self.start({"pokebot_play", "admin"}, {"admin"})
+        post = {"json": {}}
+        for roles, may_change in (("admin", True), ("pokebot_play", False), ("pk2db", False)):
+            headers = {"X-Portal-Roles": roles, "X-Dashboard": "1"}
+            response = await client.post("/control/file/save", headers=headers, **post)
+            self.assertEqual(response.status, 200 if may_change else 403, roles)
+            # Reading settings stays open.
+            self.assertEqual((await client.get("/control/status", headers=headers)).status, 200)
+        # Players may save the mode and speed while the bot is off (Play page).
+        headers = {"X-Portal-Roles": "pokebot_play", "X-Dashboard": "1"}
+        self.assertEqual((await client.post("/control/run_options", headers=headers, **post)).status, 200)
+        headers = {"X-Portal-Roles": "pk2db", "X-Dashboard": "1"}
+        self.assertEqual((await client.post("/control/run_options", headers=headers, **post)).status, 403)
 
     async def test_without_play_roles_everyone_may_play(self):
         client = await self.start(None)
@@ -355,7 +384,7 @@ class TestBotSaveStateApi(unittest.IsolatedAsyncioTestCase):
     async def test_load_saves_first_and_switches_to_manual(self):
         from modules.context import context
 
-        response = await self.client.post("/save_states/load", json={"name": self.state.name})
+        response = await self.client.post("/save_states/load", json={"name": self.state.name}, headers=BOT_HEADERS)
         self.assertEqual(response.status, 200)
         self.assertEqual((await response.json())["loaded"]["label"], "Shiny Wooper")
         self.assertEqual(context.bot_mode, "Manual")
@@ -364,9 +393,92 @@ class TestBotSaveStateApi(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.state.exists())
 
     async def test_load_refuses_unknown_names(self):
-        response = await self.client.post("/save_states/load", json={"name": "../../stats.db"})
+        response = await self.client.post("/save_states/load", json={"name": "../../stats.db"}, headers=BOT_HEADERS)
         self.assertEqual(response.status, 404)
         self.assertEqual(self.calls, [])
+
+
+class TestHandBack(unittest.IsolatedAsyncioTestCase):
+    """The mode to hand back to is kept in the bot, so "Hand back" works from any device."""
+
+    def setUp(self):
+        from modules.context import context
+        from modules.web import http
+
+        speed = {"value": 8}
+        emulator = mock.Mock()
+        emulator.get_throttle = lambda: speed["value"] != 0
+        emulator.get_speed_factor = lambda: speed["value"]
+        emulator.set_throttle = lambda on: speed.update(value=speed["value"] if on else 0)
+        emulator.set_speed_factor = lambda factor: speed.update(value=factor)
+        emulator.get_frame_count.return_value = 0
+        emulator.get_current_fps.return_value = 0
+        emulator.get_current_time_spent_in_bot_fraction.return_value = 0
+        emulator.get_video_enabled.return_value = True
+        emulator.get_audio_enabled.return_value = False
+
+        rom = mock.Mock(is_gen1=False, game_title="PM_CRYSTAL", game_name="Crystal", language="E", revision=0)
+
+        async def run_now(callback):
+            return callback()
+
+        for patch in (
+            mock.patch.object(context, "profile", mock.Mock(path=Path("testing"), rom=rom), create=True),
+            mock.patch.object(context, "emulator", emulator, create=True),
+            mock.patch.object(context, "_current_bot_mode", "Spin"),
+            mock.patch.object(context, "_update_gui", lambda: None),
+            mock.patch.object(http, "_run_via_work_queue", run_now),
+            mock.patch.object(http, "hand_back_to", None),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.app = http.http_server("127.0.0.1", 0).app
+
+    async def asyncSetUp(self):
+        self.client = TestClient(TestServer(self.app))
+        await self.client.start_server()
+        self.addAsyncCleanup(self.client.close)
+
+    async def post(self, body):
+        return await self.client.post("/emulator", json=body, headers=BOT_HEADERS)
+
+    async def test_take_control_and_hand_back(self):
+        response = await self.post({"take_control": True})
+        self.assertEqual(response.status, 200)
+        state = await response.json()
+        self.assertEqual((state["bot_mode"], state["emulation_speed"]), ("Manual", 1))
+        self.assertEqual(state["hand_back"], {"bot_mode": "Spin", "emulation_speed": 8})
+        # Another device (another client) can hand back.
+        response = await self.post({"hand_back": True})
+        self.assertEqual(response.status, 200)
+        state = await response.json()
+        self.assertEqual((state["bot_mode"], state["emulation_speed"]), ("Spin", 8))
+        self.assertIsNone(state["hand_back"])
+        # Nothing to hand back now.
+        self.assertEqual((await self.post({"hand_back": True})).status, 409)
+
+    async def test_nothing_to_hand_back_without_take_control(self):
+        await self.post({"bot_mode": "Manual"})
+        self.assertEqual((await self.post({"hand_back": True})).status, 409)
+
+    async def test_changes_from_other_pages_are_refused(self):
+        from modules.context import context
+
+        # A form or a simple fetch() from another site: no JSON content type, or no custom header.
+        response = await self.client.post("/emulator", data='{"bot_mode": "Manual"}', headers=BOT_HEADERS)
+        self.assertEqual(response.status, 403)
+        response = await self.client.post("/emulator", json={"bot_mode": "Manual"})
+        self.assertEqual(response.status, 403)
+        self.assertEqual(context.bot_mode, "Spin")
+        # DNS rebinding: a page of its own name, pointing at 127.0.0.1.
+        response = await self.client.get("/emulator", headers={"Host": "evil.example:8888"})
+        self.assertEqual(response.status, 421)
+        for host in ("127.0.0.1:8888", "localhost:8888", "192.168.1.20", "[::1]:8888"):
+            self.assertEqual((await self.client.get("/emulator", headers={"Host": host})).status, 200, host)
+
+    async def test_shortcuts_are_sent_alone(self):
+        self.assertEqual((await self.post({"take_control": True, "bot_mode": "Spin"})).status, 422)
+        self.assertEqual((await self.post({"hand_back": False})).status, 422)
 
 
 if __name__ == "__main__":

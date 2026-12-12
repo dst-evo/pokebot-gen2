@@ -4,6 +4,10 @@ http_server:
   enable: false
   ip: 127.0.0.1
   port: 8888
+  # The server only answers requests for an IP address, localhost or this computer's own name,
+  # so that other web pages can't reach it through a name of their own (DNS rebinding).
+  # Add any other name you open it with, for example [pokebot.example.org].
+  allowed_hosts: []
 
 # Live video of the game screen on the dashboard's Play page.
 # The bot only takes screenshots while a Play page is open, and at most

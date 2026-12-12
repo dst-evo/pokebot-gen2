@@ -1,5 +1,8 @@
+import contextlib
+import time
 from collections import deque
-from tkinter import Button, PhotoImage, Tk
+from tkinter import Button, Canvas, PhotoImage, Tk, ttk
+from typing import Union
 
 import PIL.Image
 import PIL.ImageTk
@@ -12,7 +15,8 @@ try:
 except ImportError:
     can_use_opengl = False
 
-from modules.gui.debug_tabs import *
+from modules.context import context
+from modules.gui.debug_tabs import EmulatorTab
 from modules.gui.emulator_controls import DebugEmulatorControls, EmulatorControls
 from modules.gui.scaling import get_integer_ui_scale, scaled
 from modules.sprites import generate_placeholder_image
@@ -56,14 +60,6 @@ class EmulatorScreen:
     def _initialise_controls(self, debug: bool = False) -> None:
         if debug:
             controls = DebugEmulatorControls(self.window)
-            controls.add_tab(TasksTab())
-            controls.add_tab(BattleTab())
-            controls.add_tab(PlayerTab())
-            controls.add_tab(MapTab(self.canvas))
-            controls.add_tab(MiscTab())
-            controls.add_tab(SymbolsTab())
-            controls.add_tab(EventFlagsTab())
-            controls.add_tab(EventVarsTab())
             controls.add_tab(EmulatorTab())
         else:
             controls = EmulatorControls(self.window)

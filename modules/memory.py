@@ -6,7 +6,6 @@ from modules.game import (
     get_event_flag_offset,
     get_event_var_offset,
     get_symbol,
-    get_symbol_name,
     get_symbol_name_before,
     event_flag_exists,
     event_var_exists,
@@ -148,30 +147,6 @@ def get_save_block(num: int = 1, offset: int = 0, size: int = 0) -> bytes:
         return context.emulator.read_bytes(save_block_pointer + offset, size)
 
 
-def write_to_save_block(data: bytes, num: int = 1, offset: int = 0) -> bool:
-    """
-    Writes data to one of the two 'save blocks'.
-
-    As with any operation that modifies the in-game memory, this comes with a high
-    risk of corrupting some in-game state, so use this with care.
-
-    See comment in `get_save_block` about what 'save blocks' are.
-
-    :param data: Data to write to the save block.
-    :param num: Number of the save block to write to (can only be 1 or 2)
-    :param offset: Offset from the start of the save block that should be written to.
-    :return: Whether writing was successful. It can fail, for example, if the game is
-             currently without a loaded game in the title screen.
-    """
-    if context.rom.is_rs:
-        return write_symbol(f"gSaveBlock{num}", data, offset)
-    else:
-        save_block_pointer = unpack_uint32(read_symbol(f"gSaveBlock{num}Ptr"))
-        if save_block_pointer == 0:
-            return False
-        return context.emulator.write_bytes(save_block_pointer + offset, data)
-
-
 def get_encryption_key() -> int:
     """
     On Emerald and FR/LG, certain values in memory are 'encrypted' by XORing
@@ -241,87 +216,12 @@ class GameState(IntEnum):
     QUEST_LOG = auto()
 
 
-def get_game_state_symbol() -> str:
-    callback2 = read_symbol("gMain", 4, 4)  # gMain.callback2
-    addr = unpack_uint32(callback2) - 1
-    callback_name = get_symbol_name(addr)
-    context.state_cache.callback2 = callback_name
-    return callback_name
-
-
 def get_game_state() -> GameState:
     if context.state_cache.game_state.age_in_frames == 0:
         return context.state_cache.game_state.value
 
-    if context.rom.is_gb:
-        result = _get_gen2_game_state()
-        context.state_cache.game_state = result
-        return result
-
-    match get_game_state_symbol():
-        case (
-            "CB2_SETUPOVERWORLDFORQLPLAYBACKWITHWARPEXIT"
-            | "CB2_SETUPOVERWORLDFORQLPLAYBACK"
-            | "CB2_LOADMAPFORQLPLAYBACK"
-            | "CB2_ENTERFIELDFROMQUESTLOG"
-        ):
-            result = GameState.QUEST_LOG
-        case "CB2_OVERWORLD":
-            result = GameState.OVERWORLD
-        case "BATTLEMAINCB2":
-            result = GameState.BATTLE
-        case "CB2_BAGMENURUN" | "SUB_80A3118":
-            result = GameState.BAG_MENU
-        case "CB2_UPDATEPARTYMENU" | "CB2_PARTYMENUMAIN":
-            result = GameState.PARTY_MENU
-        case "CB2_INITBATTLE" | "CB2_HANDLESTARTBATTLE" | "CB2_OVERWORLDBASIC":
-            result = GameState.BATTLE_STARTING
-        case "CB2_ENDWILDBATTLE":
-            result = GameState.BATTLE_ENDING
-        case "CB2_LOADMAP" | "CB2_LOADMAP2" | "CB2_DOCHANGEMAP" | "SUB_810CC80":
-            result = GameState.CHANGE_MAP
-        case "CB2_STARTERCHOOSE" | "CB2_CHOOSESTARTER":
-            result = GameState.CHOOSE_STARTER
-        case (
-            "CB2_INITCOPYRIGHTSCREENAFTERBOOTUP"
-            | "CB2_WAITFADEBEFORESETUPINTRO"
-            | "CB2_SETUPINTRO"
-            | "CB2_INTRO"
-            | "CB2_INITTITLESCREEN"
-            | "CB2_TITLESCREENRUN"
-            | "CB2_INITCOPYRIGHTSCREENAFTERTITLESCREEN"
-            | "CB2_INITMAINMENU"
-            | "MAINCB2"
-            | "MAINCB2_INTRO"
-        ):
-            result = GameState.TITLE_SCREEN
-        case "CB2_MAINMENU":
-            result = GameState.MAIN_MENU
-        case "CB2_EVOLUTIONSCENEUPDATE":
-            result = GameState.EVOLUTION
-        case "CB2_EGGHATCH" | "CB2_LOADEGGHATCH" | "CB2_EGGHATCH_0" | "CB2_EGGHATCH_1":
-            result = GameState.EGG_HATCH
-        case "CB2_WHITEOUT":
-            result = GameState.WHITEOUT
-        case "CB2_LOADNAMINGSCREEN" | "CB2_NAMINGSCREEN" | "SUB_80B5AA0":
-            result = GameState.NAMING_SCREEN
-        case (
-            "CB2_SHOWPOKEMONSUMMARYSCREEN"
-            | "CB2_INITSUMMARYSCREEN"
-            | "MAINCB2_SUMMARYSCREEN"
-            | "CB2_RETURNTOPARTYMENUFROMSUMMARYSCREEN"
-            | "CB2_SETUPPSS"
-            | "CB2_RUNPOKEMONSUMMARYSCREEN"
-            | "SUB_809DE44"
-            | "SUB_809D844"
-            | "SUB_8089F14"
-        ):
-            result = GameState.POKEMON_SUMMARY_SCREEN
-        case "CB2_POKESTORAGE":
-            result = GameState.POKE_STORAGE
-        case _:
-            result = GameState.UNKNOWN
-
+    # Gen 1 and Gen 2 have no equivalent of Gen 3's `gMain.callback2`, see `_get_gen2_game_state()`.
+    result = _get_gen2_game_state()
     context.state_cache.game_state = result
     return result
 
@@ -367,15 +267,9 @@ def game_has_started() -> bool:
         # of the current map's header, never 0) is only set once a map has been loaded.
         return read_symbol("hMapROMBank", size=1)[0] != 0
 
-    if context.rom.is_gen2:
-        # The game clears WRAM on boot/soft reset, and the map ID is only set once a
-        # save has been loaded or a new game has been started. (Map group 0 is unused.)
-        return read_symbol("wMapGroup", size=1)[0] != 0
-
-    return (
-        read_symbol("sPlayTimeCounterState") != b"\x00"
-        and int.from_bytes(read_symbol("gObjectEvents", 0x10, 9), byteorder="little") != 0
-    )
+    # Gen 2: the game clears WRAM on boot/soft reset, and the map ID is only set once a
+    # save has been loaded or a new game has been started. (Map group 0 is unused.)
+    return read_symbol("wMapGroup", size=1)[0] != 0
 
 
 def get_event_flag(flag_name: str) -> bool:
@@ -383,13 +277,8 @@ def get_event_flag(flag_name: str) -> bool:
         return False
 
     flag_offset = get_event_flag_offset(flag_name)
-    if context.rom.is_gb:
-        # Game Boy event flags are a bit field in WRAM (`wEventFlags`), see `_load_gb_event_flags()`.
-        flag_byte = read_symbol("wEventFlags", offset=flag_offset[0], size=1)
-        return bool((flag_byte[0] >> (flag_offset[1])) & 1)
-
-    flag_byte = get_save_block(1, offset=flag_offset[0], size=1)
-
+    # Game Boy event flags are a bit field in WRAM (`wEventFlags`), see `_load_gb_event_flags()`.
+    flag_byte = read_symbol("wEventFlags", offset=flag_offset[0], size=1)
     return bool((flag_byte[0] >> (flag_offset[1])) & 1)
 
 
@@ -413,12 +302,8 @@ def set_event_flag(flag_name: str, new_value: bool | None = None) -> bool:
         return False
 
     flag_offset = get_event_flag_offset(flag_name)
-    if context.rom.is_gb:
-        flag_address = get_symbol("wEventFlags")[0] + flag_offset[0]
-        flag_byte = context.emulator.read_bytes(flag_address, 1)[0]
-    else:
-        flag_address = None
-        flag_byte = get_save_block(1, offset=flag_offset[0], size=1)[0]
+    flag_address = get_symbol("wEventFlags")[0] + flag_offset[0]
+    flag_byte = context.emulator.read_bytes(flag_address, 1)[0]
 
     if new_value is None:
         new_byte = flag_byte ^ (1 << flag_offset[1])
@@ -427,26 +312,8 @@ def set_event_flag(flag_name: str, new_value: bool | None = None) -> bool:
     else:
         new_byte = flag_byte & ((1 << flag_offset[1]) ^ 0xFF)
 
-    if flag_address is not None:
-        context.emulator.write_bytes(flag_address, int.to_bytes(new_byte))
-        return True
-
-    write_to_save_block(int.to_bytes(new_byte), 1, offset=flag_offset[0])
+    context.emulator.write_bytes(flag_address, int.to_bytes(new_byte))
     return True
-
-
-def set_event_flag_by_number(flag_number: int) -> None:
-    if context.rom.is_rs:
-        offset = 0x1220
-    elif context.rom.is_emerald:
-        offset = 0x1270
-    else:
-        offset = 0x0EE0
-
-    flag_offset = offset + (flag_number // 8)
-    flag_bit = 1 << (flag_number % 8)
-    flag_byte = get_save_block(1, offset=flag_offset, size=1)[0]
-    write_to_save_block(bytes([flag_byte ^ flag_bit]), num=1, offset=flag_offset)
 
 
 def get_event_var(var_name: str) -> int:
@@ -454,25 +321,3 @@ def get_event_var(var_name: str) -> int:
         return -1
     else:
         return unpack_uint16(get_save_block(1, offset=get_event_var_offset(var_name), size=2))
-
-
-def get_event_var_by_number(var_number: int) -> int:
-    if context.rom.is_rs:
-        vars_offset = 0x1340
-    elif context.rom.is_emerald:
-        vars_offset = 0x139C
-    else:
-        vars_offset = 0x1000
-
-    return unpack_uint16(get_save_block(1, offset=vars_offset + (var_number * 2), size=2))
-
-
-def set_event_var(var_name: str, new_value: int) -> bool:
-    if not event_var_exists(var_name):
-        return False
-
-    if new_value < 0 or new_value > 2**16 - 1:
-        raise ValueError(f"Event Var values must be between 0 and {2 ** 16 - 1}, but '{new_value}' was given.")
-
-    write_to_save_block(pack_uint16(new_value), 1, offset=get_event_var_offset(var_name))
-    return True

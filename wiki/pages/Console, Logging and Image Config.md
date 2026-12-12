@@ -52,8 +52,10 @@ shiny once it is moved to Gen 2.
 - `custom` - write Pokémon that match your custom catch filters.
 - `roamer` - has no effect yet: the bot doesn't recognise Raikou and Entei as roamers.
 
-## Shiny GIFs and TCG cards
+## Shiny GIFs
 
-`shiny_gifs` and `tcg_cards` come from the Gen 3 bot, which records a GIF of the battle intro and draws a trading
-card for each shiny. Neither is made in the Game Boy games yet: the events they hook into aren't sent there, and the
-card layout is built from Gen 3 Pokémon data. Leaving them on does no harm.
+`shiny_gifs` comes from the Gen 3 bot, which records a GIF of the battle intro for each shiny. It isn't made in the
+Game Boy games yet: the events it hooks into aren't sent there. Leaving it on does no harm.
+
+The Gen 3 bot's trading cards (`tcg_cards`) were drawn from Gen 3 Pokémon data and have been removed; the setting is
+ignored if an older config file still has it.

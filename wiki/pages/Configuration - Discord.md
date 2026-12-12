@@ -48,7 +48,6 @@ the user or role > **Copy ID**.
 | `phase_summary` | A summary of the current phase after `first_interval` encounters, then every `consequent_interval` | ✅ |
 | `anti_shiny_pokemon_encounter` | Anti-shinies, a Gen 3 fan concept | ❌ Never sent: Gen 1/2 have no shiny value to invert |
 | `pickup` | Items found with Pickup | ❌ No Pickup ability in Gen 1/2 |
-| `tcg_cards` | The [TCG card](Console,%20Logging%20and%20Image%20Config.md#shiny-gifs-and-tcg-cards) of a shiny | ❌ Cards aren't made yet |
 
 In the Game Boy games, the messages show a DV table (HP, Atk, Def, Spe, Spc) and the DV sum instead of nature and
 IVs. Where a message shows "SV", it is the [shiny distance](Shinies%20in%20Gen%201%20and%20Gen%202.md#what-the-bot-logs):

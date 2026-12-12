@@ -5,13 +5,11 @@ from dataclasses import dataclass
 from functools import cached_property
 from typing import Literal, TYPE_CHECKING
 
-from modules.berry_trees import get_berry_tree_by_id
 from modules.context import context
-from modules.game import decode_string, get_event_flag_name, get_event_var_name
+from modules.game import decode_string, get_event_flag_name, get_event_var_name, get_symbol_name
 from modules.items import get_item_by_name
 from modules.memory import (
     get_save_block,
-    get_symbol_name,
     read_symbol,
     unpack_uint16,
     unpack_uint32,
@@ -1729,11 +1727,7 @@ class ObjectEventTemplate:
             else:
                 return f"Trainer {defeated} at {self.local_coordinates}"
         elif self.movement_type == "BERRY_TREE_GROWTH":
-            berry_tree = get_berry_tree_by_id(self.berry_tree_id)
-            if berry_tree.berry is not None:
-                return f"Berry Tree ({berry_tree.berry.name}, {berry_tree.stage.name})"
-            else:
-                return "Berry Tree Spot (empty)"
+            return f"Berry Tree at {self.local_coordinates}"
         else:
             return f"Entity at {self.local_coordinates}"
 

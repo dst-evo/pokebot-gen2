@@ -1,4 +1,3 @@
-import datetime
 import sys
 from dataclasses import dataclass
 from datetime import datetime
@@ -9,7 +8,7 @@ from zipfile import ZipFile
 import requests
 
 from modules.console import console
-from modules.runtime import get_base_path
+from modules.runtime import get_base_path, is_interactive
 from modules.version import pokebot_version
 
 # Module `exceptions` is not being used, but it needs to be imported because otherwise `modules.console`
@@ -115,6 +114,12 @@ def run_updater(ignore_last_update: bool = False) -> None:
                 f"The most recent version is [cyan bold]{release_info.tag_name}[/], "
                 f"released on [yellow]{str(release_info.created_at)}[/].\n"
             )
+            if not is_interactive():
+                # Nobody can answer (headless, or a service): just say so.
+                console.print(
+                    f"Not asking whether to download it (no one can answer here): {release_info.release_url}\n"
+                )
+                return
             response = input("Download now? [y/N] ")
             if response in ["y", "Y"]:
                 if fetch_release_from_github(release_info) and extract_update_file(release_info):

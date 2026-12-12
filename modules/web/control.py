@@ -32,12 +32,23 @@ from pathlib import Path
 
 from aiohttp import web
 
+from modules.last_run import EMULATION_SPEEDS as _SPEEDS
+
+# The one list of emulation speeds (from modules/last_run.py), as the strings the run options use.
+EMULATION_SPEEDS = [str(speed) for speed in _SPEEDS]
 MAX_FILE_SIZE = 256 * 1024
 BACKUPS_TO_KEEP = 20
 BACKUP_DIRECTORY_NAME = "_config-backups"
 RUN_OPTIONS_FILE_NAME = "_service.env"
-EMULATION_SPEEDS = ["0", "1", "2", "3", "4", "8", "16", "32"]
 SERVICE_ACTIONS = ("start", "stop", "restart")
+# Restarting these stops this helper (or the dashboard that passes its answer on) straight away,
+# so they are only restarted once the answer is on its way (see `run_after_reply()`).
+SELF_RESTARTING_SERVICES = ("pokebot-control", "pokebot-dashboard")
+# How long to wait after sending an answer before running systemctl, so that the dashboard has
+# passed the answer on to the browser before it is stopped.
+REPLY_DELAY_SECONDS = 0.5
+# web.RequestKey is newer than some aiohttp versions the bot accepts; a plain string works there.
+_AFTER_REPLY = web.RequestKey("after_reply", object) if hasattr(web, "RequestKey") else "after_reply"
 # The battle.yml settings the Settings page's "When the bot finds a shiny" card changes.
 CATCHING_SETTINGS = ["auto_catch", "save_after_catching"]
 
@@ -428,6 +439,23 @@ def _write_atomically(path: Path, content: str) -> None:
 _ENV_LINE = re.compile(r'^\s*([A-Z_]+)\s*=\s*"?([^"\n]*)"?\s*$')
 _MODE_NAME = re.compile(r'def name\([^)]*\)[^:]*:\s*(?:"""[^"]*"""\s*)?return "([^"]+)"', re.S)
 SAFE_VALUE = re.compile(r"^[A-Za-z0-9 _.\-é]{1,64}$")
+# The Gen 1 games (game codes in metadata.yml) and the files of the modes they have (see
+# `get_gen1_bot_modes()` in modules/modes/gen2/__init__.py). Gen 2 games have every other mode.
+GEN1_GAME_CODES = ("APS", "APA", "APE")
+GEN1_ONLY_MODE_FILES = ("fishing_gen1.py",)
+GEN2_ONLY_MODE_FILES = ("fishing.py", "headbutt.py", "rock_smash.py")
+
+
+def active_profile(profiles_path: Path) -> str | None:
+    """The profile in `profiles/_service.env` (None without one). The dashboard reads this too."""
+    try:
+        content = (profiles_path / RUN_OPTIONS_FILE_NAME).read_text(encoding="utf-8")
+    except OSError:
+        return None
+    for line in content.splitlines():
+        if (match := _ENV_LINE.match(line)) and match.group(1) == "POKEBOT_PROFILE":
+            return match.group(2)
+    return None
 
 
 class RunOptions:
@@ -452,13 +480,30 @@ class RunOptions:
             if entry.is_dir() and not entry.name.startswith(("_", ".")) and (entry / "metadata.yml").is_file()
         )
 
-    def bot_modes(self) -> list[str]:
-        """Read from the mode files instead of importing them (that would need the emulator)."""
+    def game_code(self, profile: str) -> str:
+        """The profile's game code (such as BYT for Crystal) from its metadata.yml, or ""."""
+        from ruamel.yaml import YAML
+
+        try:
+            data = YAML(typ="safe").load((self.profiles_path / profile / "metadata.yml").read_text(encoding="utf-8"))
+            return str(((data or {}).get("rom") or {}).get("game_code", ""))
+        except Exception:
+            return ""
+
+    def bot_modes(self, profile: str | None = None) -> list[str]:
+        """
+        The bot modes the profile's game has (Gen 1 has fewer), read from the mode files instead
+        of importing them (that would need the emulator). Without a profile: the Gen 2 ones.
+        """
+        is_gen1 = profile is not None and self.game_code(profile) in GEN1_GAME_CODES
+        skipped = GEN2_ONLY_MODE_FILES if is_gen1 else GEN1_ONLY_MODE_FILES
         names = ["Manual"]
         for folder in self.mode_folders:
             if not folder.is_dir():
                 continue
             for source in sorted(folder.glob("*.py")):
+                if source.name in skipped and folder.name == "gen2":
+                    continue
                 with_errors_ignored = source.read_text(encoding="utf-8", errors="ignore")
                 for name in _MODE_NAME.findall(with_errors_ignored):
                     if name not in names and SAFE_VALUE.match(name):
@@ -473,15 +518,16 @@ class RunOptions:
                     key, value = match.groups()
                     if key in ("POKEBOT_PROFILE", "POKEBOT_MODE", "POKEBOT_SPEED"):
                         values[key] = value
+        profile = values.get("POKEBOT_PROFILE", "")
         return {
-            "profile": values.get("POKEBOT_PROFILE", ""),
+            "profile": profile,
             "mode": values.get("POKEBOT_MODE", ""),
             "speed": values.get("POKEBOT_SPEED", ""),
-            "last_run": self.last_run(values.get("POKEBOT_PROFILE", "")),
+            "last_run": self.last_run(profile),
             "file_exists": self.path.is_file(),
             "path": self.path.relative_to(self.profiles_path.parent).as_posix(),
             "profiles": self.profiles(),
-            "modes": self.bot_modes(),
+            "modes": self.bot_modes(profile if profile in self.profiles() else None),
             "speeds": EMULATION_SPEEDS,
         }
 
@@ -496,27 +542,70 @@ class RunOptions:
             return None
         return {"mode": last_run.bot_mode, "speed": str(last_run.emulation_speed), "saved_at": last_run.saved_at}
 
-    def write(self, profile: str, mode: str, speed: str) -> None:
+    def _check(self, profile: str, mode: str, speed: str) -> None:
         if profile not in self.profiles():
             raise ConfigError(f"There is no profile called '{profile}'.")
-        if mode not in self.bot_modes():
-            raise ConfigError(f"There is no bot mode called '{mode}'.")
+        if mode not in self.bot_modes(profile):
+            raise ConfigError(f"The game of profile '{profile}' has no bot mode called '{mode}'.")
         if speed not in EMULATION_SPEEDS:
             raise ConfigError(f"The emulation speed must be one of {', '.join(EMULATION_SPEEDS)}.")
+
+    def _write_file(self, profile: str, mode: str, speed: str) -> None:
         content = (
-            "# Written by the dashboard's Settings page. pokebot.service and pokebot-dashboard.service\n"
-            "# read this file when they start (see pi/pokebot.service).\n"
+            "# Written by the dashboard (Profiles page, and mode and speed on the Play page).\n"
+            "# pokebot.service, pokebot-dashboard.service and pokebot-control.service read this file\n"
+            "# when they start (see pi/pokebot.service).\n"
             f'POKEBOT_PROFILE="{profile}"\n'
             f'POKEBOT_MODE="{mode}"\n'
             f'POKEBOT_SPEED="{speed}"\n'
         )
         _write_atomically(self.path, content)
+
+    def write(self, profile: str, mode: str, speed: str) -> None:
+        """Sets the profile, mode and speed the bot starts with, and the mode and speed it resumes."""
+        self._check(profile, mode, speed)
+        self._write_file(profile, mode, speed)
         # The bot resumes the mode and speed it last ran with (`--resume`); what is saved here
         # was chosen on purpose, so it becomes the one to resume.
         from modules.last_run import save_last_run
 
         if not save_last_run(self.profiles_path / profile, mode, speed):
             raise ConfigError(f"Saved, but profiles/{profile}/last_run.json could not be updated.")
+
+    def save_mode_and_speed(self, mode: str, speed: str, profile: str | None = None) -> None:
+        """
+        Changes the mode and speed the bot starts (and resumes) with, for the current profile only.
+        Switching profiles is only done by `switch_profile()` (Profiles page), which also restarts
+        the dashboard and this helper, since they are tied to the profile they were started with.
+        """
+        current = self.read()["profile"]
+        if profile is not None and profile != current:
+            raise ConfigError("The profile can only be changed on the Profiles page (Make active).", 409)
+        self.write(current, mode, speed)
+
+    def switch_profile(self, profile: str) -> None:
+        """
+        Makes `profile` the one the services start with. A profile that has run before keeps the
+        mode and speed it left off with (its `last_run.json`). Only a profile without one gets the
+        current mode and speed, or Manual if its game doesn't have that mode.
+        """
+        from modules.last_run import load_last_run, save_last_run
+
+        if profile not in self.profiles():
+            raise ConfigError(f"There is no profile called '{profile}'.")
+        last_run = load_last_run(self.profiles_path / profile)
+        if last_run is not None:
+            mode, speed = last_run.bot_mode, str(last_run.emulation_speed)
+        else:
+            current = self.read()
+            mode, speed = current["mode"], current["speed"]
+            if speed not in EMULATION_SPEEDS:
+                speed = "1"
+        if mode not in self.bot_modes(profile):
+            mode = "Manual"
+        self._write_file(profile, mode, speed)
+        if last_run is None and not save_last_run(self.profiles_path / profile, mode, speed):
+            raise ConfigError(f"Saved, but profiles/{profile}/last_run.json could not be written.")
 
 
 # --- Services -------------------------------------------------------------------------------
@@ -588,20 +677,38 @@ class Services:
             )
         return result
 
-    async def act(self, name: str, action: str) -> None:
+    def check_action(self, name: str, action: str) -> str:
         unit = self.check(name)
         if action not in self.allowed[name]:
             raise ConfigError(f"The Settings page may not {action} {unit}.", 403)
         if not self.available:
             raise ConfigError("There is no systemd here, so the services cannot be controlled.", 501)
-        # --no-block: the request comes back right away, even when the dashboard restarts itself.
-        code, output = await self._run(self.systemctl, action, "--no-block", "--no-ask-password", unit)
+        return unit
+
+    async def systemctl_no_block(self, action: str, *units: str) -> None:
+        """`systemctl <action> --no-block <units>`: queues the jobs (in this order) and returns."""
+        code, output = await self._run(self.systemctl, action, "--no-block", "--no-ask-password", *units)
         if code != 0:
             raise ConfigError(
-                f"systemctl {action} {unit} failed: {output.strip()}\n"
+                f"systemctl {action} {' '.join(units)} failed: {output.strip()}\n"
                 "Is the polkit rule from pi/update.sh installed?",
                 502,
             )
+
+    async def act(self, name: str, action: str, request: web.Request | None = None) -> bool:
+        """
+        Starts, stops or restarts a service. Restarting this helper or the dashboard would cut off
+        the answer (and could kill systemctl itself, which runs in this helper's process group), so
+        with a `request`, that only happens once the answer has been sent.
+
+        :return: Whether the action was put off until after the answer.
+        """
+        unit = self.check_action(name, action)
+        if request is not None and name in SELF_RESTARTING_SERVICES:
+            run_after_reply(request, lambda: self.systemctl_no_block(action, unit))
+            return True
+        await self.systemctl_no_block(action, unit)
+        return False
 
     async def logs(self, name: str, lines: int) -> str:
         unit = self.check(name)
@@ -621,6 +728,36 @@ class Services:
 
 
 # --- HTTP API (served on a Unix socket, see control.py) ---------------------------------------
+
+
+def run_after_reply(request: web.Request, action) -> None:
+    """
+    Runs `action` (a function returning a coroutine) once the answer to `request` has been sent,
+    and REPLY_DELAY_SECONDS later, so the dashboard has passed it on before anything restarts.
+    Errors can't be answered any more then, so they are only logged.
+    """
+    request[_AFTER_REPLY] = action
+
+
+_background_tasks: set = set()
+
+
+async def _send_then_run(request: web.Request, response: web.StreamResponse, action) -> None:
+    await response.prepare(request)
+    await response.write_eof()
+
+    async def run():
+        try:
+            await action()
+        except Exception as error:
+            print(f"After answering {request.path}: {error}", file=sys.stderr, flush=True)
+
+    def start():
+        task = asyncio.ensure_future(run())
+        _background_tasks.add(task)
+        task.add_done_callback(_background_tasks.discard)
+
+    asyncio.get_running_loop().call_later(REPLY_DELAY_SECONDS, start)
 
 
 def build_control_app(config_files: ConfigFiles, run_options: RunOptions, services: Services) -> web.Application:
@@ -710,14 +847,18 @@ def build_control_app(config_files: ConfigFiles, run_options: RunOptions, servic
 
     @routes.post("/run_options")
     async def write_run_options(request: web.Request):
+        # Only the mode and speed: the profile is switched on the Profiles page (/profiles/activate).
         body = await json_body(request)
-        run_options.write(text_field(body, "profile"), text_field(body, "mode"), text_field(body, "speed"))
+        profile = body.get("profile")
+        if profile is not None and not isinstance(profile, str):
+            raise ConfigError("'profile' must be a profile name.")
+        run_options.save_mode_and_speed(text_field(body, "mode"), text_field(body, "speed"), profile)
         return web.json_response({"ok": True, "run_options": run_options.read()})
 
     @routes.post("/service/{name}/{action}")
     async def service_action(request: web.Request):
-        await services.act(request.match_info["name"], request.match_info["action"])
-        return web.json_response({"ok": True})
+        later = await services.act(request.match_info["name"], request.match_info["action"], request)
+        return web.json_response({"ok": True, "after_reply": later})
 
     @routes.get("/service/{name}/logs")
     async def service_logs(request: web.Request):
@@ -730,9 +871,13 @@ def build_control_app(config_files: ConfigFiles, run_options: RunOptions, servic
     @web.middleware
     async def errors(request: web.Request, handler):
         try:
-            return await handler(request)
+            response = await handler(request)
         except ConfigError as error:
             return web.json_response({"ok": False, "error": str(error)}, status=error.status)
+        action = request.get(_AFTER_REPLY)
+        if action is not None:
+            await _send_then_run(request, response, action)
+        return response
 
     app = web.Application(middlewares=[errors], client_max_size=MAX_FILE_SIZE * 2)
     app.add_routes(routes)

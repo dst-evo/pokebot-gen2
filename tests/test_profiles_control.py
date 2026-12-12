@@ -11,6 +11,7 @@ import binascii
 import sqlite3
 import tempfile
 import unittest
+import unittest.mock
 import zlib
 from pathlib import Path
 
@@ -56,7 +57,7 @@ class TestProfiles(unittest.TestCase):
 
         self.rom_file = root / "crystal.gbc"
         self.rom_file.write_bytes(b"not really a ROM")
-        self.rom = RomInfo(self.rom_file, "Pokémon Crystal", "BYT", 0, "E")
+        self.rom = RomInfo(self.rom_file, "Pokémon Crystal (E)", "BYT", 0, "E")
         self.run_options = RunOptions(
             self.profiles_path,
             MODE_FOLDERS,
@@ -79,6 +80,8 @@ class TestProfiles(unittest.TestCase):
         self.assertEqual(1, by_name["spare"]["save_backups"])
         self.assertEqual("crystal", by_name["yellow"]["shared_stats_database"])
         self.assertEqual(["crystal.gbc"], [rom["id"] for rom in overview["roms"]])
+        self.assertEqual("Pokémon Crystal", overview["roms"][0]["display_name"])
+        self.assertIsNone(by_name["spare"]["last_run"])
 
     def test_create_a_new_game(self):
         self.profiles.create("new", "crystal.gbc", None)
@@ -158,11 +161,34 @@ class TestProfiles(unittest.TestCase):
         self.assertEqual(b"save", (self.profiles_path / "spare" / "current_save.sav").read_bytes())
         self.assertEqual([], self.profiles.trash())
 
-    def test_activate_writes_the_run_options(self):
+    def test_activate_gives_a_new_profile_the_current_mode_and_speed(self):
         result = asyncio.run(self.profiles.activate("spare", restart=True))
         self.assertEqual([], result["restarting"])  # no services configured here
         options = self.run_options.read()
         self.assertEqual(("spare", "Soft Resets", "8"), (options["profile"], options["mode"], options["speed"]))
+        self.assertEqual(("Soft Resets", "8"), (options["last_run"]["mode"], options["last_run"]["speed"]))
+
+    def test_activate_keeps_the_new_profiles_own_mode_and_speed(self):
+        from modules.last_run import load_last_run, save_last_run
+
+        self.run_options.write("crystal", "Spin", "8")
+        save_last_run(self.profiles_path / "spare", "Fishing", 4)
+        asyncio.run(self.profiles.activate("spare", restart=False))
+        options = self.run_options.read()
+        self.assertEqual(("spare", "Fishing", "4"), (options["profile"], options["mode"], options["speed"]))
+        last_run = load_last_run(self.profiles_path / "spare")
+        self.assertEqual(("Fishing", 4), (last_run.bot_mode, last_run.emulation_speed))
+        # The old profile still resumes where it left off.
+        self.assertEqual("Spin", load_last_run(self.profiles_path / "crystal").bot_mode)
+
+    def test_activate_does_not_copy_a_mode_the_game_does_not_have(self):
+        (self.profiles_path / "spare" / "metadata.yml").write_text(
+            METADATA.replace("BYT", "APS").replace("crystal.gbc", "yellow.gbc"), encoding="utf-8"
+        )
+        self.run_options.write("crystal", "Headbutt", "8")
+        asyncio.run(self.profiles.activate("spare", restart=False))
+        options = self.run_options.read()
+        self.assertEqual(("spare", "Manual", "8"), (options["profile"], options["mode"], options["speed"]))
 
     def test_downloads_only_saves_and_states(self):
         self.assertEqual(("spare - current_save.sav", b"save"), self.profiles.download("spare", "", "current_save.sav"))
@@ -259,6 +285,90 @@ class TestProfileRoutes(unittest.IsolatedAsyncioTestCase):
         self.assertFalse((await response.json())["ok"])
         response = await self.client.get("/profiles/download", params={"name": "nope", "file": "current_save.sav"})
         self.assertEqual(404, response.status)
+
+
+FAKE_SYSTEMCTL = """#!/bin/sh
+echo "$@" >> "{log}"
+"""
+
+
+class TestRestartAfterReply(unittest.IsolatedAsyncioTestCase):
+    """Restarting the helper (or the dashboard) only starts once the answer has been sent."""
+
+    async def asyncSetUp(self):
+        import sys
+
+        if not sys.platform.startswith("linux"):
+            self.skipTest("Needs a shell script as a fake systemctl.")
+        from modules.web import control
+
+        self._directory = tempfile.TemporaryDirectory()
+        root = Path(self._directory.name)
+        profiles_path = root / "profiles"
+        for name in ("crystal", "spare"):
+            (profiles_path / name).mkdir(parents=True)
+            (profiles_path / name / "metadata.yml").write_text(METADATA, encoding="utf-8")
+        self.log = root / "systemctl.log"
+        systemctl = root / "systemctl"
+        systemctl.write_text(FAKE_SYSTEMCTL.format(log=self.log))
+        systemctl.chmod(0o755)
+        services = Services(["pokebot", "pokebot-dashboard:restart", "pokebot-control:restart"])
+        services.systemctl = str(systemctl)
+        self.delay = 0.3
+        patch = unittest.mock.patch.object(control, "REPLY_DELAY_SECONDS", self.delay)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+        run_options = RunOptions(profiles_path, MODE_FOLDERS, {"POKEBOT_PROFILE": "crystal"})
+        from modules.web.control import ConfigFiles, build_control_app
+
+        app = build_control_app(ConfigFiles(profiles_path, "crystal", REPOSITORY_ROOT), run_options, services)
+        add_profile_routes(app, Profiles(profiles_path, "crystal", run_options, services, lambda: []))
+        self.client = TestClient(TestServer(app))
+        await self.client.start_server()
+
+    async def asyncTearDown(self):
+        await self.client.close()
+        self._directory.cleanup()
+
+    async def wait_for_log(self) -> list[str]:
+        for _ in range(50):
+            if self.log.exists():
+                return self.log.read_text().splitlines()
+            await asyncio.sleep(0.05)
+        self.fail("systemctl was not called")
+
+    async def test_activate_answers_first_and_restarts_the_helper_last(self):
+        response = await self.client.post("/profiles/activate", json={"name": "spare", "restart": True})
+        self.assertEqual(200, response.status)
+        self.assertEqual(["pokebot", "pokebot-dashboard", "pokebot-control"], (await response.json())["restarting"])
+        self.assertFalse(self.log.exists(), "systemctl ran before the answer was sent")
+        lines = await self.wait_for_log()
+        self.assertEqual(
+            ["restart --no-block --no-ask-password pokebot.service pokebot-dashboard.service pokebot-control.service"],
+            lines,
+        )
+
+    async def test_restarting_the_helper_from_the_services_card_answers_first(self):
+        for name in ("pokebot-control", "pokebot-dashboard"):
+            self.log.unlink(missing_ok=True)
+            response = await self.client.post(f"/service/{name}/restart", json={})
+            self.assertEqual(200, response.status)
+            self.assertTrue((await response.json())["after_reply"])
+            self.assertFalse(self.log.exists())
+            self.assertEqual([f"restart --no-block --no-ask-password {name}.service"], await self.wait_for_log())
+
+    async def test_the_bot_is_restarted_straight_away(self):
+        response = await self.client.post("/service/pokebot/restart", json={})
+        self.assertEqual(200, response.status)
+        self.assertFalse((await response.json())["after_reply"])
+        self.assertEqual(["restart --no-block --no-ask-password pokebot.service"], self.log.read_text().splitlines())
+
+    async def test_refused_actions_are_still_answered_with_an_error(self):
+        response = await self.client.post("/service/pokebot-control/stop", json={})
+        self.assertEqual(403, response.status)
+        await asyncio.sleep(self.delay + 0.2)
+        self.assertFalse(self.log.exists())
 
 
 if __name__ == "__main__":

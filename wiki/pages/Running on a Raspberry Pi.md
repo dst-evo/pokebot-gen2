@@ -87,7 +87,8 @@ When the service stops, the bot writes a save state first, so the next start pic
 
 To watch the game on the dashboard, set `live_view.enable: true` in `http.yml` (on the Settings page) and restart
 the bot there. 1 or 2 frames per second are plenty on a Pi. Both services run as the same
-user and share `/tmp`, which the live video needs.
+user and share the folder `/run/pokebot-live-view` (in RAM, and only that user can open it), which the live
+video needs.
 
 ## Not on a Pi?
 

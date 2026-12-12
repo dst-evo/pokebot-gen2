@@ -136,18 +136,8 @@ def discord_rich_presence_loop() -> None:
     rpc.connect()
     start = time.time()
 
-    if context.rom.is_ruby:
-        large_image = "groudon"
-    elif context.rom.is_sapphire:
-        large_image = "kyogre"
-    elif context.rom.is_emerald:
-        large_image = "rayquaza"
-    elif context.rom.is_fr:
-        large_image = "charizard"
-    elif context.rom.is_lg:
-        large_image = "venusaur"
-    else:
-        large_image = None
+    # The Gen 3 bot showed the box legendary; there are no Game Boy images in the Discord app yet.
+    large_image = None
 
     while True:
         location = "N/A"

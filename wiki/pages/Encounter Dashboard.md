@@ -104,13 +104,16 @@ progress.
 ## Settings page (`/dashboard/settings`)
 
 - **Services**: the state of the bot, the dashboard and the control helper, with buttons to
-  restart them (and to stop and start the bot), and their last 200 log lines.
-- **Run options**: the profile, bot mode and emulation speed the bot starts with. With the bot's HTTP
-  server on, **Apply now, without restart** also changes the running bot's mode and speed.
+  restart them (and to stop and start the bot), and their last 200 log lines. Other pages link to a
+  service's log as `/dashboard/settings?log=<service>`.
+- **Profile**: which profile this page changes. Profiles are switched on the Profiles page, and the
+  bot mode and speed are set on the Play page.
 - **When the bot finds a shiny**: catch it and keep hunting (optionally saving the game after each
   catch), or stop and switch to Manual mode. Saved as `auto_catch` and `save_after_catching` in
   `battle.yml` (the profile's own file if it has one), with a backup like any other save. The bot
   uses them from the next shiny on, without a restart.
+- **Video**: turns the Play page's picture on or off, and sets its frames per second (`live_view` in
+  `http.yml`, see [Video](#video)).
 - **Config files**: the bot's YAML files (`battle.yml`, `discord.yml`, `http.yml`, ...), shared in
   `profiles/` or the profile's own copy in `profiles/<profile>/` (which replaces the shared one).
   Before saving, the file is checked against the same rules the bot uses, so a typo can't stop the
@@ -121,7 +124,7 @@ progress.
   `http.yml`); the bot then uses their defaults. The editor says which ones are missing and can add
   them, with their comments and defaults from the current template.
 
-The bot reads its config when it starts, so restart it after saving.
+The bot reads its config when it starts, so restart it after saving (the page offers to).
 
 The dashboard itself never changes anything: it only reads. The Settings page's changes go through
 a separate small program, the **control helper** (`control.py`), which listens on a Unix socket that
@@ -141,9 +144,11 @@ for longer.) The bot's own `/dashboard` has the menu too, but its Settings page 
 Every profile in `profiles/`, with its game, when it was last played, its save backups and states,
 and its size. **Active** marks the profile the bot starts with.
 
-- **Make active**: the bot starts with this profile from now on (its bot mode and speed stay as
-  they are). The bot, the dashboard and the control helper restart, and the page reloads once
-  the dashboard is back with the new profile.
+- **Make active**: the bot starts with this profile from now on. A profile that ran before carries on
+  with the bot mode and speed it left off with; a new one gets the bot's current ones (or Manual, if
+  its game doesn't have that mode). The bot, the dashboard and the control helper restart, and the
+  page reloads once all three are back with the new profile. If one doesn't come back within two
+  minutes, the page says which, with a link to its log.
 - **Files**: the current save game and save state, the save backups (the bot keeps the newest 25)
   and the states, each to download.
   - **Load** a save backup or a state, or a `.sav` or mGBA save state from your computer, to make it
@@ -196,8 +201,11 @@ Watch the game and play it yourself:
   Manual at 1× (**Hand back to the bot** returns to the mode it had). Where the game was is saved as a new save
   state first (`..._BeforeLoad.ss1`), so it becomes the last savestate and nothing is lost; no save state is deleted.
 - **Take control** switches the bot to Manual at 1× speed (the bot only takes button presses in Manual mode).
-  **Hand back to the bot** returns to the mode and speed it had before. The bot mode and speed can also be changed
-  directly; that lasts until the bot restarts (the Settings page sets what it starts with).
+  **Hand back to the bot** returns to the mode and speed it had before. The bot remembers them, so this also works
+  from another device.
+- **Bot mode and speed**: the one place to change them. While the bot runs, they change right away, and the bot
+  carries on with them after a restart. While it doesn't (or its HTTP server can't be reached), they are saved for
+  its next start (`profiles/_service.env` and the profile's `last_run.json`).
 
 The buttons, and the mode and speed, need the bot's [HTTP server](Configuration%20-%20HTTP%20Server.md)
 (`http_server.enable: true`, on `127.0.0.1`). The standalone dashboard finds it through the profile's `http.yml`
@@ -206,7 +214,7 @@ The buttons, and the mode and speed, need the bot's [HTTP server](Configuration%
 
 ### Video
 
-Turn it on in the **Video** box on the Play page: it saves `live_view` to the `http.yml` the bot uses
+Turn it on in the **Video** card on the Settings page: it saves `live_view` to the `http.yml` the bot uses
 (the profile's own, or the shared one), with a backup like any other save, and offers to restart the
 bot, which is when the change takes effect. Or set it in `http.yml` yourself:
 
@@ -279,6 +287,9 @@ Options:
 - `--no-browser`: do not open a browser
 - `--control unix:/path/to/socket` (or `http://127.0.0.1:<port>`): where the
   [control helper](#settings-page-dashboardsettings) listens; without it, the Settings page can't change anything
+- `--allowed-host <name>`: a name the dashboard is opened with, besides IP addresses, `localhost` and the
+  machine's own name (for example the name of a reverse proxy in front of it). Requests for other names are
+  refused, so that a web page can't reach the dashboard through a name of its own (DNS rebinding). Repeat for more.
 - `--bot-api http://127.0.0.1:8888`: where the bot's HTTP server listens, for the [Play page](#play-page-dashboardplay)
   and live mode and speed changes. By default taken from the profile's `http.yml`, if `http_server` is enabled
 
@@ -295,6 +306,18 @@ the dashboard. To open it from other devices on your local network:
   choice to share on the network.
 
 Your firewall may ask whether to allow Python to accept connections the first time.
+
+Opened to the network, anyone there can use the standalone dashboard, including its Settings, Profiles and
+Play pages (when the control helper and the bot's HTTP server are set up). To ask for a password first, write
+one into `profiles/_dashboard_password` on the computer the dashboard runs on:
+
+```
+echo 'a long password' > profiles/_dashboard_password
+```
+
+The dashboard then shows a login page, and remembers each browser that logged in for a year (in a cookie that
+holds no password). Changing the file logs everyone out; removing it turns the login off. Neither needs a restart.
+`--password-file` uses another file.
 
 ## Running it on another computer
 

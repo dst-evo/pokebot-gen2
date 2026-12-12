@@ -45,7 +45,7 @@
 
         <aside class="stack">
             <section class="card">
-                <h2>Control</h2>
+                <h2>Control, mode &amp; speed</h2>
                 <div class="actions" style="margin-bottom: 12px">
                     <button class="action primary" id="take-control" type="button">Take control</button>
                     <button class="action" id="hand-back" type="button">Hand back to the bot</button>
@@ -54,25 +54,14 @@
                     <div class="field"><label for="bot-mode">Bot mode</label><select class="input" id="bot-mode" disabled></select></div>
                     <div class="field"><label for="bot-speed">Speed</label><select class="input" id="bot-speed" disabled></select></div>
                 </div>
-                <div class="muted" style="font-size: 12px">Changes here apply right away, until the bot restarts
-                    (the <a href="/dashboard/settings">Settings</a> page sets what it starts with). The buttons only work in
-                    Manual mode.</div>
+                <div class="muted" style="font-size: 12px" id="mode-note">While the bot runs, changes apply right away, and it
+                    carries on with them after a restart. The buttons only work in Manual mode.</div>
                 <div class="message" id="control-message"></div>
             </section>
 
             <section class="card">
                 <h2>Video</h2>
-                <label class="check"><input type="checkbox" id="video-enable"> Video on</label>
-                <div class="field" style="margin-top: 10px">
-                    <label for="video-fps">Frames per second</label>
-                    <select class="input" id="video-fps"></select>
-                </div>
-                <div class="actions" style="margin-top: 10px">
-                    <button class="action primary" id="video-save" type="button" disabled>Save to http.yml</button>
-                    <button class="action" id="video-restart" type="button" style="display: none">Restart the bot</button>
-                </div>
-                <div class="note" id="video-note"></div>
-                <div class="message" id="video-message"></div>
+                <div class="note" id="video-note" style="margin-top: 0"></div>
             </section>
 
             <section class="card">
@@ -91,21 +80,10 @@
     initMenu("play");
 
     const BUTTONS = ["Up", "Down", "Left", "Right", "A", "B", "Start", "Select"];
-    const SPEEDS = [1, 2, 3, 4, 8, 16, 32, 0];
-    const PREVIOUS_KEY = "play.previous";
 
     let settings = null;
-    let emulator = null;            // the bot's /emulator answer: bot_mode, emulation_speed, ...
-
-    function setStatus(kind, text) {
-        $("status-dot").className = `dot ${kind}`;
-        $("status-text").textContent = text;
-    }
-
-    function showMessage(id, kind, text) {
-        $(id).className = `message ${kind}`;
-        $(id).textContent = text;
-    }
+    let emulator = null;            // the bot's /emulator answer: bot_mode, emulation_speed, hand_back, ...
+    let runOptions = null;          // while the bot can't be reached: what it starts with (control helper)
 
     // --- Video ----------------------------------------------------------------------------
     // One long-lived request (/play/stream) that only carries a frame when the picture changed.
@@ -138,8 +116,8 @@
         overlay("");
     }
 
-    const NO_PICTURE = `No picture from the bot.<br><small>Is it running, with the video turned on (in the Video box,
-        or <code>live_view</code> in <code>http.yml</code>)? That takes effect when the bot restarts.</small>`;
+    const NO_PICTURE = `No picture from the bot.<br><small>Is it running, with the video turned on (on the
+        <a href="/dashboard/settings">Settings</a> page, or <code>live_view</code> in <code>http.yml</code>)? That takes effect when the bot restarts.</small>`;
 
     function indexOf(haystack, needle, from) {
         outer: for (let i = from; i <= haystack.length - needle.length; i++) {
@@ -261,66 +239,16 @@
         return Math.min(30, Math.max(1, Number(settings?.live_view?.fps) || 2));
     }
 
-    // --- Video settings: written to the http.yml the bot uses, through the control helper ---
-
-    const FPS_CHOICES = [1, 2, 5, 10, 15, 20, 30];
+    // --- Video settings: shown here, changed on the Settings page ----------------------------
 
     function renderVideoSettings() {
         const liveView = settings.live_view;
-        const fps = Number(liveView.fps);
-        const choices = FPS_CHOICES.includes(fps) ? FPS_CHOICES : [...FPS_CHOICES, fps].sort((a, b) => a - b);
-        $("video-fps").innerHTML = choices.map(value => `<option value="${value}">${value}</option>`).join("");
-        $("video-fps").value = String(fps);
-        $("video-enable").checked = liveView.enable;
-        const editable = settings.control;
-        $("video-enable").disabled = $("video-fps").disabled = !editable;
-        $("video-note").textContent = editable
-            ? (liveView.enable
-                ? `The bot sends up to ${fps} frames per second, and only when the picture changes. 10-15 is good for playing.`
-                : "Video is off in http.yml.")
-            : "Change live_view in http.yml to turn the video on or off (this page can't save it here).";
-        updateVideoSave();
+        $("video-note").innerHTML = (liveView.enable
+            ? `The bot sends up to ${escapeHtml(liveView.fps)} frames per second, and only when the picture changes.`
+            : "Video is off (<code>live_view</code> in <code>http.yml</code>).")
+            + (settings.control ? ' Change it on the <a href="/dashboard/settings">Settings</a> page.' : "");
     }
 
-    function updateVideoSave() {
-        const liveView = settings.live_view;
-        $("video-save").disabled = !settings.control || ($("video-enable").checked === liveView.enable
-            && Number($("video-fps").value) === Number(liveView.fps));
-    }
-
-    async function saveVideoSettings() {
-        $("video-save").disabled = true;
-        try {
-            const result = await controlRequest("live_view", {
-                enable: $("video-enable").checked,
-                fps: Number($("video-fps").value),
-            });
-            settings.live_view = {enable: $("video-enable").checked, fps: Number($("video-fps").value)};
-            renderVideoSettings();
-            showMessage("video-message", "ok", `Saved to ${result.path}. The bot uses it from its next start.`);
-            $("video-restart").style.display = "";
-        } catch (error) {
-            showMessage("video-message", "error", error.message);
-            updateVideoSave();
-        }
-    }
-
-    $("video-enable").addEventListener("change", updateVideoSave);
-    $("video-fps").addEventListener("change", () => { updateVideoSave(); $("video-fps").blur(); });
-    $("video-save").addEventListener("click", saveVideoSettings);
-    $("video-restart").addEventListener("click", async () => {
-        $("video-restart").disabled = true;
-        try {
-            await controlRequest("service/pokebot/restart", {});
-            showMessage("video-message", "ok", "The bot is restarting. The picture comes back in a few seconds.");
-            $("video-restart").style.display = "none";
-            setTimeout(runStream, 8000);
-        } catch (error) {
-            showMessage("video-message", "error", error.message);
-        } finally {
-            $("video-restart").disabled = false;
-        }
-    });
     new ResizeObserver(fitScreen).observe($("screen-box"));
 
     // --- Buttons --------------------------------------------------------------------------
@@ -442,6 +370,23 @@
     window.addEventListener("blur", releaseAll);
 
     // --- Bot mode and speed ---------------------------------------------------------------
+    // The one place to change them. While the bot runs, through its HTTP API (right away; the bot keeps
+    // them after a restart). While it doesn't, through the control helper: saved for its next start.
+
+    function fillSelect(select, values, label) {
+        const signature = values.join("|");
+        if (select.dataset.signature === signature) return;
+        select.dataset.signature = signature;
+        select.innerHTML = values.map(value => `<option value="${escapeHtml(value)}">${escapeHtml(label(value))}</option>`).join("");
+    }
+
+    function speedChoices() {
+        const speeds = (settings?.speeds || runOptions?.speeds || []).map(Number);
+        // Max (0) at the end of the list.
+        return [...speeds.filter(speed => speed !== 0), ...speeds.filter(speed => speed === 0)];
+    }
+
+    let liveModes = null;           // the bot's /bot_modes
 
     function renderEmulator() {
         const manual = emulator && emulator.bot_mode === "Manual";
@@ -451,29 +396,58 @@
                 : `The bot is playing (${emulator.bot_mode}). Take control to use the buttons.`;
         $("take-control").disabled = !emulator || manual;
         $("hand-back").disabled = !emulator || !manual;
-        if (emulator && document.activeElement !== $("bot-mode")) $("bot-mode").value = emulator.bot_mode;
-        if (emulator && document.activeElement !== $("bot-speed")) $("bot-speed").value = String(emulator.emulation_speed);
-        $("bot-mode").disabled = $("bot-speed").disabled = !emulator;
+        $("hand-back").title = emulator?.hand_back
+            ? `Back to ${emulator.hand_back.bot_mode} at ${speedText(emulator.hand_back.emulation_speed)}`
+            : "Pick the mode to hand back to in the list below.";
+
+        const modes = emulator ? liveModes : runOptions?.modes;
+        const mode = emulator ? emulator.bot_mode : runOptions?.mode;
+        const speed = emulator ? emulator.emulation_speed : runOptions?.speed;
+        if (modes) fillSelect($("bot-mode"), modes.includes(mode) || !mode ? modes : [mode, ...modes], value => value);
+        fillSelect($("bot-speed"), speedChoices(), speedText);
+        $("bot-speed").title = SPEED_TOOLTIP;
+        if (mode !== undefined && document.activeElement !== $("bot-mode")) $("bot-mode").value = mode;
+        if (speed !== undefined && document.activeElement !== $("bot-speed")) $("bot-speed").value = String(speed);
+        $("bot-mode").disabled = $("bot-speed").disabled = !emulator && !runOptions;
+        $("mode-note").textContent = emulator
+            ? "Changes apply right away, and the bot carries on with them after a restart. The buttons only work in Manual mode."
+            : runOptions
+                ? "The bot can't be reached right now: changes are saved for its next start."
+                : "The bot can't be reached, and neither can the control helper, so nothing can be changed.";
     }
 
     async function refreshEmulator() {
         try {
-            emulator = await botRequest("emulator");
+            emulator = settings.bot_api ? await botRequest("emulator") : null;
+        } catch (error) {
+            emulator = null;
+        }
+        if (emulator) {
+            runOptions = null;
+            if (!liveModes) liveModes = await botRequest("bot_modes").catch(() => null);
             // Mode and speed are in the status bar; here: who has the buttons.
             setStatus(emulator.bot_mode === "Manual" ? "live" : "idle",
                 emulator.bot_mode === "Manual" ? "You have control" : "Watching the bot");
-        } catch (error) {
-            emulator = null;
-            setStatus("error", "Can't reach the bot");
-            showMessage("control-message", "error", error.message);
+        } else {
+            liveModes = null;
+            runOptions = settings.control ? await controlRequest("status").then(status => status.run_options).catch(() => null) : null;
+            setStatus("error", settings.bot_api ? "Can't reach the bot" : "Watching only");
         }
         renderEmulator();
     }
 
     async function changeEmulator(changes) {
         try {
-            await botRequest("emulator", changes);
-            $("control-message").className = "message";
+            if (emulator || changes.take_control || changes.hand_back) {
+                await botRequest("emulator", changes);
+                clearMessage("control-message");
+            } else if (runOptions) {
+                await controlRequest("run_options", {
+                    mode: changes.bot_mode ?? $("bot-mode").value,
+                    speed: String(changes.emulation_speed ?? $("bot-speed").value),
+                });
+                showMessage("control-message", "ok", "Saved: the bot starts with these next time.");
+            }
         } catch (error) {
             showMessage("control-message", "error", error.message);
         }
@@ -483,27 +457,25 @@
 
     $("take-control").addEventListener("click", async () => {
         if (!emulator) return;
-        localStorage.setItem(PREVIOUS_KEY, JSON.stringify({bot_mode: emulator.bot_mode, emulation_speed: emulator.emulation_speed}));
-        await changeEmulator({bot_mode: "Manual", emulation_speed: 1});
+        // The bot remembers the mode and speed it had, so "Hand back" also works from another device.
+        await changeEmulator({take_control: true});
         canvas.focus();
     });
     $("hand-back").addEventListener("click", async () => {
         releaseAll();
-        let previous = null;
-        try { previous = JSON.parse(localStorage.getItem(PREVIOUS_KEY)); } catch (error) { /* none */ }
-        if (!previous || previous.bot_mode === "Manual") {
-            showMessage("control-message", "warn", "Pick the bot mode to hand back to in the list above.");
+        if (!emulator?.hand_back) {
+            showMessage("control-message", "warn", "Pick the bot mode to hand back to in the list below.");
             $("bot-mode").focus();
             return;
         }
-        await changeEmulator(previous);
+        await changeEmulator({hand_back: true});
     });
     $("bot-mode").addEventListener("change", () => { changeEmulator({bot_mode: $("bot-mode").value}); $("bot-mode").blur(); });
     $("bot-speed").addEventListener("change", () => { changeEmulator({emulation_speed: Number($("bot-speed").value)}); $("bot-speed").blur(); });
 
     // --- Play from savestate ---------------------------------------------------------------
     // The newest save state, and the newest one the bot made for a shiny. Loading one switches the bot
-    // to Manual at 1x; the mode it had is remembered like "Take control" does, for "Hand back".
+    // to Manual at 1x; the bot remembers the mode it had, like "Take control" does, for "Hand back".
 
     let saveStates = null;
 
@@ -560,9 +532,6 @@
     async function loadSaveState(name, button) {
         $("savestates").querySelectorAll("button").forEach(b => b.disabled = true);
         releaseAll();
-        if (emulator && emulator.bot_mode !== "Manual") {
-            localStorage.setItem(PREVIOUS_KEY, JSON.stringify({bot_mode: emulator.bot_mode, emulation_speed: emulator.emulation_speed}));
-        }
         showMessage("savestate-message", "warn", "Loading…");
         try {
             const result = await botRequest("save_states/load", {name});
@@ -583,25 +552,16 @@
             const response = await fetch("/play/settings", {cache: "no-store"});
             settings = await response.json();
         } catch (error) {
-            settings = {keys: {}, live_view: {enable: false, fps: 2}, bot_api: false, control: false};
+            settings = {keys: {}, live_view: {enable: false, fps: 2}, speeds: [], bot_api: false, control: false};
         }
         buildKeyMatchers();
         renderVideoSettings();
         if (!settings.bot_api) {
-            setStatus("error", "Watching only");
             showMessage("control-message", "warn", "The bot's HTTP server is off, so the buttons can't reach it. Turn on http_server in http.yml (on 127.0.0.1), then restart the bot and the dashboard.");
-            $("pad").classList.add("inactive");
-            ["take-control", "hand-back"].forEach(id => $(id).disabled = true);
-        } else {
-            try {
-                const modes = await botRequest("bot_modes");
-                $("bot-mode").innerHTML = modes.map(mode => `<option>${escapeHtml(mode)}</option>`).join("");
-            } catch (error) { /* shown by refreshEmulator */ }
-            $("bot-speed").innerHTML = SPEEDS.map(speed => `<option value="${speed}">${speed === 0 ? "Max" : `${speed}×`}</option>`).join("");
-            await refreshEmulator();
-            setInterval(() => { if (!document.hidden) refreshEmulator(); }, 5000);
-            setInterval(() => { if (!document.hidden) refreshSaveStates(); }, 60000);
         }
+        await refreshEmulator();
+        setInterval(() => { if (!document.hidden) refreshEmulator(); }, 5000);
+        if (settings.bot_api) setInterval(() => { if (!document.hidden) refreshSaveStates(); }, 60000);
         refreshSaveStates();
         runStream();
     }
