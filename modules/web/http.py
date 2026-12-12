@@ -680,6 +680,30 @@ def http_server(host: str, port: int) -> web.AppRunner:
             dashboard_data = DashboardData(database_path, context.profile.path.name)
         return dashboard_data
 
+    @route.get("/dashboard_status")
+    async def http_get_dashboard_status(request: web.Request):
+        """
+        ---
+        get:
+          description: The newest encounter and the current shiny phase's length, for the status bar at the top of every dashboard page (read-only.)
+          parameters:
+            - in: query
+              name: game
+              required: false
+              schema:
+                type: string
+              description: Only look at this game's encounters, in a stats database that several games share.
+          responses:
+            200:
+              content:
+                application/json: {}
+          tags:
+            - stats
+        """
+
+        game = request.query.get("game") or getattr(context.stats, "game", None) or None
+        return web.json_response(await asyncio.to_thread(get_dashboard_data().status, game))
+
     @route.get("/dashboard_shinies")
     async def http_get_dashboard_shinies(request: web.Request):
         """

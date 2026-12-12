@@ -147,6 +147,31 @@ tr.new td { animation: flash 1.5s ease-out; }
 .banner { background: var(--surface-1); border: 1px solid var(--critical); border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; display: none; }
     
 
+/* The status bar at the top of every page (built by initStatusBar() in dashboard-common.js) */
+.botbar {
+    position: sticky; top: 0; z-index: 10;
+    display: flex; align-items: center; flex-wrap: wrap; gap: 6px 18px;
+    margin: -20px -20px 14px; padding: 8px 20px;
+    background: var(--panel); backdrop-filter: blur(6px);
+    border-bottom: 1px solid var(--border);
+    font-size: 13px; color: var(--text-secondary);
+}
+.botbar-item { display: inline-flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; }
+.botbar-item .label { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
+.botbar-item .value { color: var(--text-primary); font-weight: 600; display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.botbar-item .value .muted { font-weight: 400; }
+.botbar-encounter { min-width: 0; }
+.botbar-encounter .value { overflow: hidden; text-overflow: ellipsis; }
+.botbar-encounter img { width: 24px; height: 24px; margin: -6px 0; image-rendering: pixelated; }
+.botbar-encounter .species.shiny { color: var(--shiny); }
+.botbar-encounter.idle .value { color: var(--warning); }
+.botbar-page { margin-left: auto; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.botbar-page .status { font-size: 13px; }
+@media (max-width: 700px) {
+    .botbar { gap: 4px 14px; }
+    .botbar-page { margin-left: 0; flex-basis: 100%; }
+}
+
 /* Page navigation: the burger menu (built by initMenu() in dashboard-common.js) */
 .title-row { display: flex; align-items: center; gap: 12px 16px; flex-wrap: wrap; }
 .menu-button {

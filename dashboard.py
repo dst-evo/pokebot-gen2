@@ -329,6 +329,10 @@ def main() -> None:
             await asyncio.to_thread(dashboard_data.snapshot, None, request.query.get("game") or None)
         )
 
+    @routes.get("/dashboard_status")
+    async def status(request: web.Request):
+        return web.json_response(await asyncio.to_thread(dashboard_data.status, request.query.get("game") or None))
+
     @routes.get("/dashboard_history")
     async def history(request: web.Request):
         return web.json_response(await asyncio.to_thread(dashboard_data.history, request.query.get("game") or None))

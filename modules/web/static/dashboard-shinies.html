@@ -86,11 +86,6 @@
     let filter = "all";
     let showOtherGames = false;
 
-    function prettyMap(name) {
-        if (!name) return "";
-        return name.toLowerCase().split("_").map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
-    }
-
     function dvCells(dvs) {
         return `<span class="dvs">${[dvs.hp, dvs.attack, dvs.defense, dvs.speed, dvs.special]
             .map(value => `<span class="dv">${value}</span>`).join("")}</span>`;
@@ -186,7 +181,7 @@
             : "Greyed out: no shiny of this Pokémon caught yet. A Gen 1 Pokémon counts as shiny if it is shiny once moved to Gen 2.";
         renderTable(data);
         $("status-dot").className = data.stale ? "dot idle" : "dot live";
-        $("status-text").textContent = `Updated ${timeFormat.format(new Date(data.generated_at))}${data.stale ? " · database busy, showing previous data" : ""}`;
+        $("status-text").textContent = `${totals.species_caught} / ${totals.species_in_game} shiny species · updated ${timeFormat.format(new Date(data.generated_at))}${data.stale ? " · database busy, showing previous data" : ""}`;
     }
 
     async function refresh() {
