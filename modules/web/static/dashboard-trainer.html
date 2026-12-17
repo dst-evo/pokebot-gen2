@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Trainer · Encounter dashboard</title>
+    <link rel="icon" type="image/svg+xml" href="/static/dashboard-icon.svg">
+    <link rel="stylesheet" href="/static/dashboard-common.css">
+    <style>
+        /* Trainer page (kept here so that it doesn't touch the shared stylesheet.) */
+        .px { image-rendering: pixelated; }
+        .kpi .value.small { font-size: 20px; }
+        /* The badges tile is wider than the others: a row of 8 badges needs 250px with the tile's padding. */
+        .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(250px, 1.2fr) repeat(2, minmax(0, 1fr)); }
+        @media (max-width: 960px) {
+            /* Two rows: trainer, money and play time, then badges and Pokédex. */
+            .kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+            .kpis > .kpi { grid-column: span 2; }
+            .kpis > .badge-card, .kpis > .dex-card { grid-column: span 3; order: 1; }
+        }
+        @media (max-width: 600px) {
+            .kpis { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+            .kpis > .kpi, .kpis > .dex-card { grid-column: auto; order: 0; }
+            .kpis > .badge-card { grid-column: 1 / -1; order: 0; }
+        }
+        /* 24px each, or smaller where the tile has less room: never wider than the tile. */
+        .badges { display: grid; grid-template-columns: repeat(8, minmax(0, 24px)); gap: 3px; margin-top: 6px; }
+        .badges img { display: block; width: 100%; aspect-ratio: 1; image-rendering: pixelated; }
+        .badges img.missing { filter: grayscale(1); opacity: .2; }
+
+        .trainer-two { grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); margin-bottom: 12px; }
+        .trainer-two > .stack { align-content: start; }
+        @media (max-width: 1000px) { .trainer-two { grid-template-columns: minmax(0, 1fr); } }
+
+        .party { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+        .mon { background: var(--surface-2); border-radius: 8px; padding: 10px 12px; display: grid; gap: 6px; min-width: 0; }
+        .mon.shiny { background: var(--shiny-bg); outline: 1px solid color-mix(in srgb, var(--hot) 40%, transparent); }
+        .mon.fainted > .mon-top img.sprite { filter: grayscale(1); opacity: .5; }
+        .mon-top { display: flex; gap: 10px; align-items: center; min-width: 0; }
+        .mon-top img.sprite { width: 56px; height: 56px; image-rendering: pixelated; flex: none; }
+        .mon-name { font-weight: 600; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .mon-name .shiny-star { color: var(--shiny); }
+        .mon-sub { color: var(--text-secondary); font-size: 12px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+        .mon-sub img { image-rendering: pixelated; }
+        .lead { font-size: 11px; color: var(--good); border: 1px solid color-mix(in srgb, var(--good) 50%, transparent); border-radius: 4px; padding: 0 4px; }
+
+        .meter { display: grid; grid-template-columns: 28px 1fr auto; gap: 6px; align-items: center; font-size: 12px; }
+        .meter .label { color: var(--text-secondary); }
+        .meter .bar { height: 6px; background: var(--bg); border-radius: 3px; overflow: hidden; }
+        .meter .bar > span { display: block; height: 100%; border-radius: 3px; background: var(--good); }
+        .meter .bar > span.mid { background: var(--warning); }
+        .meter .bar > span.low { background: var(--critical); }
+        .meter .bar > span.exp { background: var(--series-1); }
+
+        .moves { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+        .move { background: var(--bg); border-radius: 5px; padding: 3px 6px; font-size: 12px; display: flex; justify-content: space-between; gap: 4px; min-width: 0; }
+        .move .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .move .pp { color: var(--text-secondary); flex: none; }
+        .move .pp.empty { color: var(--critical); font-weight: 600; }
+        .move .pp.low { color: var(--warning); }
+        .mon-foot { color: var(--text-secondary); font-size: 12px; display: flex; gap: 4px 10px; flex-wrap: wrap; align-items: center; }
+
+        .egg { font-size: 40px; width: 56px; text-align: center; flex: none; }
+        .egg-note { color: var(--text-secondary); font-size: 12px; }
+
+        .ball-list { display: grid; gap: 6px; }
+        .ball { display: grid; grid-template-columns: 28px 1fr auto; gap: 8px; align-items: center; background: var(--surface-2); border-radius: 6px; padding: 5px 10px; }
+        .ball img { width: 24px; height: 24px; image-rendering: pixelated; }
+        .ball .count { font-size: 20px; font-weight: 600; text-align: right; line-height: 1.1; }
+        .ball .count.zero { color: var(--text-secondary); font-weight: 400; }
+        .ball .where { font-size: 11px; color: var(--text-secondary); text-align: right; }
+        .ball.master .count:not(.zero) { color: var(--hot); }
+        .ball-total { display: flex; justify-content: space-between; color: var(--text-secondary); font-size: 12px; margin-top: 8px; }
+        .ball-total strong { color: var(--text-primary); }
+
+        .facts { display: grid; gap: 8px; }
+        .fact { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; }
+        .fact .label { color: var(--text-secondary); }
+        .fact .value { font-weight: 600; text-align: right; }
+        .fact .value.warn { color: var(--warning); }
+        .fact .value.bad { color: var(--critical); }
+        .boxes { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; margin-top: 4px; }
+        .boxes .box { height: 18px; border-radius: 3px; background: var(--surface-2); position: relative; overflow: hidden; }
+        .boxes .box > span { position: absolute; left: 0; right: 0; bottom: 0; background: color-mix(in srgb, var(--series-1) 55%, transparent); }
+        .boxes .box.full > span { background: color-mix(in srgb, var(--danger) 60%, transparent); }
+        .boxes .box.active { outline: 2px solid var(--accent); outline-offset: 1px; }
+        .daycare-mon { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+        .daycare-mon img { width: 32px; height: 32px; image-rendering: pixelated; }
+
+        table.items td img { width: 24px; height: 24px; margin: -4px 6px -4px -2px; }
+        .tab-count { color: var(--text-secondary); font-size: 11px; margin-left: 3px; }
+        .unavailable { padding: 24px; text-align: center; color: var(--text-secondary); }
+    </style>
+</head>
+<body>
+<main>
+    <header>
+        <div class="title-row">
+            <h1>Trainer <span class="profile" id="profile"></span></h1>
+        </div>
+        <div class="page-sub" id="game-name"></div>
+        <div class="status"><span class="dot" id="status-dot"></span><span id="status-text">Loading…</span></div>
+    </header>
+
+    <div class="card unavailable" id="unavailable" style="display: none"></div>
+
+    <div id="content" style="display: none">
+        <section class="grid kpis">
+            <div class="card kpi">
+                <div class="label">Trainer</div>
+                <div class="value small" id="kpi-name">–</div>
+                <div class="sub" id="kpi-name-sub"></div>
+            </div>
+            <div class="card kpi">
+                <div class="label">Money</div>
+                <div class="value small" id="kpi-money">–</div>
+                <div class="sub" id="kpi-money-sub"></div>
+            </div>
+            <div class="card kpi badge-card">
+                <div class="label">Badges</div>
+                <div class="value small" id="kpi-badges">–</div>
+                <div class="badges" id="kpi-badge-icons"></div>
+            </div>
+            <div class="card kpi dex-card">
+                <div class="label">Pokédex</div>
+                <div class="value small" id="kpi-dex">–</div>
+                <div class="progress"><div id="kpi-dex-bar" style="width: 0"></div></div>
+                <div class="sub" id="kpi-dex-sub"></div>
+            </div>
+            <div class="card kpi">
+                <div class="label">Play time</div>
+                <div class="value small" id="kpi-time">–</div>
+                <div class="sub" id="kpi-time-sub"></div>
+            </div>
+        </section>
+
+        <section class="grid trainer-two">
+            <div class="card">
+                <div class="card-head">
+                    <h2>Party</h2>
+                    <span class="muted" id="party-summary"></span>
+                </div>
+                <div class="party" id="party"></div>
+            </div>
+            <div class="stack">
+                <div class="card">
+                    <div class="card-head"><h2>Poké Balls</h2></div>
+                    <div class="ball-list" id="balls"></div>
+                    <div class="ball-total" id="ball-total"></div>
+                </div>
+                <div class="card">
+                    <div class="card-head"><h2>Hunting supplies</h2></div>
+                    <div class="facts" id="supplies"></div>
+                </div>
+                <div class="card">
+                    <div class="card-head"><h2>PC boxes</h2><span class="muted" id="pc-summary"></span></div>
+                    <div class="facts" id="pc"></div>
+                    <div class="boxes" id="boxes"></div>
+                </div>
+                <div class="card" id="daycare-card" style="display: none">
+                    <div class="card-head"><h2>Day-Care</h2></div>
+                    <div class="facts" id="daycare"></div>
+                </div>
+            </div>
+        </section>
+
+        <section class="card">
+            <div class="card-head">
+                <h2>Bag</h2>
+                <div class="scope" id="pockets"></div>
+            </div>
+            <div class="table-wrap">
+                <table class="items">
+                    <thead><tr><th>Item</th><th class="num">Quantity</th></tr></thead>
+                    <tbody id="items"></tbody>
+                </table>
+            </div>
+        </section>
+    </div>
+</main>
+
+<script src="/static/dashboard-common.js"></script>
+<script>
+    initMenu("trainer");
+
+    const POLL_INTERVAL_MS = 10000;
+    const GENDER = {male: "♂", female: "♀"};
+    const JOHTO_BADGES = ["Zephyr", "Hive", "Plain", "Fog", "Storm", "Mineral", "Glacier", "Rising"];
+    const KANTO_BADGES = ["Boulder", "Cascade", "Thunder", "Rainbow", "Soul", "Marsh", "Volcano", "Earth"];
+    const POCKETS = [
+        {key: "items", label: "Items"},
+        {key: "poke_balls", label: "Balls"},
+        {key: "key_items", label: "Key Items"},
+        {key: "tms_hms", label: "TM/HM"},
+        {key: "pc", label: "PC"},
+    ];
+    // Item names as the games write them (POKé BALL, HP UP), for people.
+    const KEEP_UPPER = new Set(["HP", "PP", "TM", "HM", "X", "S.S.", "SS"]);
+    const STATUS_LABEL = {fainted: "Fainted", asleep: "Asleep", poisoned: "Poisoned", burned: "Burned", frozen: "Frozen", paralysed: "Paralysed"};
+
+    let latest = null;
+    let pocket = localStorage.getItem("dashboard.trainer.pocket") || "items";
+
+    function itemName(name) {
+        if (/^(TM|HM)\d+$/.test(name)) return name;
+        return name.split(" ").map(word => KEEP_UPPER.has(word) ? word
+            : word.toLowerCase().replace(/(^|[.\-])([a-zé])/g, (_, before, letter) => before + letter.toUpperCase())).join(" ");
+    }
+
+    // Gen 2's own items (Apricorn balls, berries, ...) have no icon. Those are only asked for once.
+    const missingSprites = new Set();
+
+    function itemSprite(name) {
+        const src = `/static/sprites/items/${encodeURIComponent(itemName(name))}.png`;
+        if (missingSprites.has(src)) return `<img class="px" alt="" style="visibility: hidden">`;
+        return `<img class="px" src="${src}" alt="" loading="lazy" onerror="missingSprites.add(this.getAttribute('src')); this.style.visibility='hidden'">`;
+    }
+
+    function typeIcons(types) {
+        return (types || []).map(type => `<img src="/static/sprites/types/${encodeURIComponent(type)}.png" alt="${escapeHtml(type)}" title="${escapeHtml(type)}" width="32" height="14">`).join("");
+    }
+
+    function meter(label, value, max, cssClass, text, title = "") {
+        const share = max > 0 ? Math.max(0, Math.min(1, value / max)) : 0;
+        return `<div class="meter"${title ? ` title="${escapeHtml(title)}"` : ""}><span class="label">${label}</span>` +
+            `<span class="bar"><span class="${cssClass}" style="width: ${(share * 100).toFixed(1)}%"></span></span><span>${text}</span></div>`;
+    }
+
+    function monCard(mon, index, leadIndex) {
+        if (mon.is_egg) {
+            // An egg's friendship byte counts the egg cycles (of 256 steps) until it hatches.
+            return `<div class="mon"><div class="mon-top"><span class="egg" aria-hidden="true">🥚</span>
+                <div><div class="mon-name">Egg</div><div class="egg-note">${mon.friendship} egg cycles (about ${numberFormat.format(mon.friendship * 256)} steps) to go</div></div></div></div>`;
+        }
+        const name = mon.species_name_for_stats || mon.species.name;
+        const nickname = mon.nickname && mon.nickname.toUpperCase() !== mon.species.name.toUpperCase() ? mon.nickname : null;
+        const maxHp = mon.stats ? mon.stats.hp : null;
+        const hpShare = maxHp ? mon.current_hp / maxHp : 0;
+        const hpClass = hpShare > .5 ? "" : (hpShare > .2 ? "mid" : "low");
+        const exp = mon.experience;
+        let expMeter = "";
+        if (exp && exp.next_level !== null) {
+            const into = exp.total - exp.this_level, span = exp.next_level - exp.this_level;
+            expMeter = meter("EXP", into, span, "exp", `${numberFormat.format(exp.next_level - exp.total)} to go`,
+                `${numberFormat.format(exp.total)} EXP in total`);
+        } else if (exp) {
+            expMeter = meter("EXP", 1, 1, "exp", "max level");
+        }
+        const moves = (mon.move_details || []).map(move => {
+            const ppClass = move.pp === 0 ? "empty" : (move.pp <= Math.ceil(move.max_pp / 4) ? "low" : "");
+            return `<div class="move" title="${escapeHtml(move.type)}"><span class="name">${escapeHtml(move.name)}</span><span class="pp ${ppClass}">${move.pp}/${move.max_pp}</span></div>`;
+        }).join("");
+        const status = mon.status
+            ? `<img src="/static/sprites/status/${mon.status}.png" alt="${STATUS_LABEL[mon.status]}" title="${STATUS_LABEL[mon.status]}" width="20" height="8">` : "";
+        const pokerus = mon.pokerus
+            ? `<img src="/static/sprites/other/${mon.pokerus === "cured" ? "Pokerus Cured" : "Pokerus"}.png" alt="Pokérus" title="Pokérus (${mon.pokerus})" width="22" height="8">` : "";
+        const dvs = mon.dvs;
+        return `<div class="mon${mon.is_shiny ? " shiny" : ""}${mon.current_hp === 0 ? " fainted" : ""}">
+            <div class="mon-top">
+                ${sprite(name, mon.is_shiny).replace("<img ", '<img class="sprite" ')}
+                <div style="min-width: 0">
+                    <div class="mon-name">${mon.is_shiny ? '<span class="shiny-star" title="Shiny">★</span> ' : ""}${escapeHtml(nickname || name)}${mon.gender ? ` <span class="muted">${GENDER[mon.gender]}</span>` : ""}</div>
+                    <div class="mon-sub">${nickname ? `${escapeHtml(name)} · ` : ""}Lv. ${mon.level} ${typeIcons(mon.types)} ${status} ${pokerus}
+                        ${index === leadIndex ? '<span class="lead" title="The first Pokémon that can fight: it leads into battle and sets the Repel level">lead</span>' : ""}</div>
+                </div>
+            </div>
+            ${maxHp ? meter("HP", mon.current_hp, maxHp, hpClass, `${mon.current_hp}/${maxHp}`) : ""}
+            ${expMeter}
+            ${moves ? `<div class="moves">${moves}</div>` : ""}
+            <div class="mon-foot">
+                <span title="DVs: HP/Atk/Def/Spe/Spc">${dvText(dvs)} <span class="muted">(${mon.dv_sum})</span></span>
+                <span title="Hidden Power">HP ${escapeHtml(mon.hidden_power.type)} ${mon.hidden_power.damage}</span>
+                ${mon.held_item ? `<span title="Held item">${itemSprite(mon.held_item.name).replace('class="px"', 'class="px" width="16" height="16"')} ${escapeHtml(itemName(mon.held_item.name))}</span>` : ""}
+                <span title="Friendship (0–255)">♥ ${mon.friendship}</span>
+            </div>
+        </div>`;
+    }
+
+    function renderParty(data) {
+        const party = data.party;
+        const leadIndex = party.findIndex(mon => !mon.is_egg && mon.current_hp > 0);
+        $("party").innerHTML = party.map((mon, index) => monCard(mon, index, leadIndex)).join("")
+            || `<div class="empty">No Pokémon in the party.</div>`;
+        const fighters = party.filter(mon => !mon.is_egg);
+        const healthy = fighters.filter(mon => mon.current_hp > 0).length;
+        const levels = fighters.map(mon => mon.level);
+        const parts = [`${party.length} / 6`];
+        if (fighters.length) parts.push(`${healthy} can fight`, `Lv. ${Math.min(...levels)}–${Math.max(...levels)}`);
+        $("party-summary").textContent = parts.join(" · ");
+    }
+
+    function renderBalls(data) {
+        $("balls").innerHTML = data.balls.map(ball => `
+            <div class="ball${ball.item.toUpperCase().startsWith("MASTER") ? " master" : ""}">
+                ${itemSprite(ball.item)}
+                <div>${escapeHtml(itemName(ball.item))}${ball.pc ? `<div class="where">+${numberFormat.format(ball.pc)} in the PC</div>` : ""}</div>
+                <div class="count${ball.bag ? "" : " zero"}">${numberFormat.format(ball.bag)}</div>
+            </div>`).join("");
+        const inBag = data.balls.reduce((sum, ball) => sum + ball.bag, 0);
+        const inPc = data.balls.reduce((sum, ball) => sum + ball.pc, 0);
+        $("ball-total").innerHTML = `<span>In the bag: <strong>${numberFormat.format(inBag)}</strong></span>` +
+            (inPc ? `<span>In the PC: <strong>${numberFormat.format(inPc)}</strong></span>` : "");
+    }
+
+    function quantityOf(data, pattern) {
+        const all = [...data.bag.items, ...data.bag.poke_balls, ...data.bag.key_items];
+        return all.filter(entry => pattern.test(entry.item.toUpperCase())).reduce((sum, entry) => sum + entry.quantity, 0);
+    }
+
+    function fact(label, value, cssClass = "", title = "") {
+        return `<div class="fact"${title ? ` title="${escapeHtml(title)}"` : ""}><span class="label">${label}</span><span class="value ${cssClass}">${value}</span></div>`;
+    }
+
+    function renderSupplies(data) {
+        const repels = ["REPEL", "SUPER REPEL", "MAX REPEL"].map(name => [name, quantityOf(data, new RegExp(`^${name}$`))]);
+        const repelText = repels.filter(([, count]) => count > 0).map(([name, count]) => `${count} ${itemName(name)}`).join(", ") || "none";
+        const steps = data.repel.steps;
+        const rows = [
+            fact("Repel active", steps > 0 ? `${steps} steps left` : "no", "",
+                steps > 0 ? `Keeps away wild Pokémon below Lv. ${data.repel.level} (the lead's level)` : ""),
+            fact("Repels in the bag", escapeHtml(repelText), repels.some(([, c]) => c) ? "" : "warn"),
+            fact("Escape Ropes", numberFormat.format(quantityOf(data, /^ESCAPE ROPE$/))),
+            fact("Healing items", numberFormat.format(quantityOf(data, /POTION|FULL RESTORE|FRESH WATER|SODA POP|LEMONADE|MOOMOO MILK|BERRY JUICE|ENERGYPOWDER|ENERGY ROOT|RAGECANDYBAR/)),
+                "", "Potions, Full Restores, drinks, Berry Juice, Energypowder, Energy Root, RageCandyBar"),
+            fact("Revives", numberFormat.format(quantityOf(data, /REVIVE|REVIVAL HERB/))),
+        ];
+        $("supplies").innerHTML = rows.join("");
+    }
+
+    function renderPc(data) {
+        const pc = data.pc_boxes;
+        const active = pc.boxes[pc.active_box_index];
+        const free = pc.box_size - active;
+        $("pc-summary").textContent = `${numberFormat.format(pc.stored)} / ${numberFormat.format(pc.capacity)}`;
+        $("pc").innerHTML = fact(`Current box (${escapeHtml(pc.active_box_name)})`, `${active} / ${pc.box_size}`,
+            free === 0 ? "bad" : (free <= 3 ? "warn" : ""),
+            free === 0 ? "The current box is full: the game won't let you catch more until you change boxes." : `Room for ${free} more catches`);
+        $("boxes").style.gridTemplateColumns = `repeat(${pc.boxes.length > 12 ? 7 : 6}, 1fr)`;
+        $("boxes").innerHTML = pc.boxes.map((count, index) =>
+            `<div class="box${index === pc.active_box_index ? " active" : ""}${count >= pc.box_size ? " full" : ""}" title="Box ${index + 1}: ${count} / ${pc.box_size}">` +
+            `<span style="height: ${(100 * count / pc.box_size).toFixed(0)}%"></span></div>`).join("");
+    }
+
+    function renderDaycare(data) {
+        const daycare = data.daycare;
+        const mons = [[daycare.pokemon1, daycare.pokemon1_new_level], [daycare.pokemon2, daycare.pokemon2_new_level]]
+            .filter(([mon]) => mon);
+        $("daycare-card").style.display = mons.length || daycare.has_egg ? "" : "none";
+        if (!mons.length && !daycare.has_egg) return;
+        const rows = mons.map(([mon, newLevel]) => {
+            const name = mon.species_name_for_stats || mon.species.name;
+            const grown = newLevel && newLevel > mon.level ? ` → Lv. ${newLevel}` : "";
+            return `<div class="daycare-mon">${sprite(name, mon.is_shiny)}<span>${escapeHtml(name)}${mon.gender ? ` ${GENDER[mon.gender]}` : ""} · Lv. ${mon.level}${grown}</span></div>`;
+        });
+        if (data.generation === 2 && mons.length === 2) rows.push(fact("Breeding", escapeHtml(daycare.compatibility_explanation)));
+        if (daycare.has_egg) rows.push(fact("Egg", "waiting to be picked up", "warn"));
+        $("daycare").innerHTML = rows.join("");
+    }
+
+    function pocketItems(data, key) {
+        return key === "pc" ? data.pc_items : (data.bag[key] || []);
+    }
+
+    function renderPockets(data) {
+        const pockets = POCKETS.filter(p => data.generation === 2 || p.key === "items" || p.key === "pc");
+        if (!pockets.some(p => p.key === pocket)) pocket = "items";
+        $("pockets").innerHTML = pockets.map(p =>
+            `<button type="button" data-pocket="${p.key}"${p.key === pocket ? ' class="active"' : ""}>${p.label}<span class="tab-count">${pocketItems(data, p.key).length}</span></button>`).join("");
+        $("pockets").querySelectorAll("button").forEach(button => button.addEventListener("click", () => {
+            pocket = button.dataset.pocket;
+            localStorage.setItem("dashboard.trainer.pocket", pocket);
+            renderPockets(latest);
+        }));
+        const items = pocketItems(data, pocket);
+        const showQuantity = pocket !== "key_items";
+        $("items").innerHTML = items.map(entry => `<tr><td>${itemSprite(entry.item)}${escapeHtml(itemName(entry.item))}</td>` +
+            `<td class="num">${showQuantity ? numberFormat.format(entry.quantity) : ""}</td></tr>`).join("")
+            || `<tr><td colspan="2" class="empty">Nothing here.</td></tr>`;
+    }
+
+    function renderKpis(data) {
+        const player = data.player;
+        $("kpi-name").textContent = player.name || "–";
+        $("kpi-name-sub").textContent = `ID ${String(player.trainer_id).padStart(5, "0")}${player.rival_name ? ` · rival ${player.rival_name}` : ""}`;
+        $("kpi-money").textContent = `₽${numberFormat.format(player.money)}`;
+        const moneySub = [];
+        if (player.moms_money) moneySub.push(`Mom saves ₽${numberFormat.format(player.moms_money)}`);
+        if (player.coins) moneySub.push(`${numberFormat.format(player.coins)} coins`);
+        $("kpi-money-sub").textContent = moneySub.join(" · ");
+        const allBadges = data.generation === 2 ? [...JOHTO_BADGES, ...KANTO_BADGES] : KANTO_BADGES;
+        const owned = new Set(player.badges);
+        $("kpi-badges").textContent = `${owned.size} / ${allBadges.length}`;
+        $("kpi-badge-icons").innerHTML = allBadges.map(badge =>
+            `<img src="/static/sprites/badges/${badge}.png" alt="${badge}" title="${badge} Badge${owned.has(badge) ? "" : " (not yet)"}"${owned.has(badge) ? "" : ' class="missing"'}>`).join("");
+        const dex = data.pokedex;
+        $("kpi-dex").textContent = `${dex.owned} / ${dex.total}`;
+        $("kpi-dex-bar").style.width = `${(100 * dex.owned / dex.total).toFixed(1)}%`;
+        $("kpi-dex-sub").textContent = `${dex.seen} seen`;
+        const time = player.play_time;
+        $("kpi-time").textContent = `${time.hours}h ${String(time.minutes).padStart(2, "0")}m`;
+        $("kpi-time-sub").textContent = time.hours >= 999 ? "the in-game clock stops at 999 h" : "in-game clock";
+    }
+
+    function render(data) {
+        latest = data;
+        $("game-name").textContent = data.game || "";
+        $("unavailable").style.display = "none";
+        $("content").style.display = "";
+        renderKpis(data);
+        renderParty(data);
+        renderBalls(data);
+        renderSupplies(data);
+        renderPc(data);
+        renderDaycare(data);
+        renderPockets(data);
+    }
+
+    function showUnavailable(text, link = null) {
+        $("content").style.display = "none";
+        $("unavailable").style.display = "";
+        $("unavailable").innerHTML = escapeHtml(text) + (link ? ` <a href="${link.href}">${escapeHtml(link.label)}</a>` : "");
+    }
+
+    async function refresh() {
+        try {
+            const data = await botRequest("trainer");
+            if (!data || !data.available) {
+                $("status-dot").className = "dot idle";
+                $("status-text").textContent = "Nothing to show yet";
+                showUnavailable(data?.reason || "The bot has no game data to show.");
+                return;
+            }
+            render(data);
+            $("status-dot").className = "dot live";
+            $("status-text").title = "";
+            $("status-text").textContent = `Updated ${timeFormat.format(new Date())}`;
+        } catch (error) {
+            const problem = botProblem(error);
+            setStatus("error", problem.short, problem.long);
+            if (!latest) showUnavailable(`${problem.long.split("\n")[0]} The party, bag and the rest come from the running game.`, {href: problem.href, label: "Open Settings"});
+        }
+    }
+
+    // Nothing is asked for while the tab is hidden; it catches up as soon as it is shown again.
+    setInterval(() => { if (!document.hidden) refresh(); }, POLL_INTERVAL_MS);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+    refresh();
+</script>
+</body>
+</html>

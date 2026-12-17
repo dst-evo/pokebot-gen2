@@ -1,0 +1,323 @@
+import struct
+from enum import IntEnum, auto
+
+from modules.context import context
+from modules.game import (
+    get_event_flag_offset,
+    get_event_var_offset,
+    get_symbol,
+    get_symbol_name_before,
+    event_flag_exists,
+    event_var_exists,
+)
+
+
+def unpack_sint8(value: bytes | int) -> int:
+    if isinstance(value, int):
+        value = bytearray([value])
+    return struct.unpack("b", value)[0]
+
+
+def unpack_uint16(value: bytes) -> int:
+    return struct.unpack("<H", value)[0]
+
+
+def unpack_uint32(value: bytes) -> int:
+    return struct.unpack("<I", value)[0]
+
+
+def pack_uint8(value: int) -> bytes:
+    return struct.pack("B", value)
+
+
+def pack_uint16(value: int) -> bytes:
+    return struct.pack("<H", value)
+
+
+def pack_uint32(value: int) -> bytes:
+    return struct.pack("<I", value)
+
+
+def read_symbol(name: str, offset: int = 0x0, size: int = 0x0) -> bytes:
+    """
+    This function uses the symbol tables from the Pokémon decompilation projects found here: https://github.com/pret
+    Symbol tables are loaded and parsed as a dict in the `Emulator` class, the .sym files for each game can be found
+    in `modules/data/symbols`.
+
+    Format of symbol tables:
+    `020244ec g 00000258 gPlayerParty`
+    020244ec     - memory address
+    g            - (l,g,,!) local, global, neither, both
+    00000258     - size in bytes (base 16) (0x258 = 600 bytes)
+    gPlayerParty - name of the symbol
+
+    GBA memory domains: https://corrupt.wiki/consoles/gameboy-advance/bizhawk-memory-domains
+    0x02000000 - 0x02030000 - 256 KB EWRAM (general purpose RAM external to the CPU)
+    0x03000000 - 0x03007FFF - 32 KB IWRAM (general purpose RAM internal to the CPU)
+    0x08000000 - 0x???????? - Game Pak ROM (0 to 32 MB)
+
+    :param name: name of the symbol to read
+    :param offset: (optional) add n bytes to the address of symbol
+    :param size: (optional) override the size to read n bytes
+    :return: (bytes)
+    """
+    addr, length = get_symbol(name)
+    if size <= 0:
+        size = length
+
+    return context.emulator.read_bytes(addr + offset, size)
+
+
+def write_symbol(name: str, data: bytes, offset: int = 0x0) -> bool:
+    addr, length = get_symbol(name)
+    if len(data) + offset > length:
+        raise Exception(
+            f"{len(data) + offset} bytes of data provided, is too large for symbol {addr} ({length} bytes)!"
+        )
+
+    context.emulator.write_bytes(addr + offset, data)
+    return True
+
+
+def get_callback_for_pointer_symbol(symbol: str, offset: int = 0, pretty_name: bool = True) -> str:
+    """
+    Reads the value of a symbol (which should be a 4-byte pointer) and returns the nearest symbol that
+    matches its value.
+
+    This can be used for callback pointers that point at some game function, such as the two main game
+    callbacks or some other callbacks inside of structs.
+
+    :param symbol: The symbol containing the pointer.
+    :param offset: (optional) Offset from the start of the symbol where the callback should appear.
+    :param pretty_name: Whether to return the symbol name all-uppercase (False) or
+                        with 'natural' case (True)
+    :return: The symbol name closest to the value.
+    """
+    pointer = unpack_uint32(read_symbol(symbol, offset, 4))
+
+    if pointer == 0:
+        return ""
+
+    # Do a quick sanity check whether the pointer value is even within the memory ranges that the game
+    # uses.
+    # While the ROM can extend past 0x0900_0000, in practice none of the symbols in our symbol tables
+    # are outside the 0x08... range so we limit the lookup to that.
+    if (
+        (0x0200_0000 <= pointer < 0x0204_0000)
+        or (0x0300_0000 <= pointer < 0x0300_8000)
+        or (0x0800_0000 <= pointer < 0x0900_0000)
+    ):
+        return get_symbol_name_before(pointer, pretty_name)
+    else:
+        raise RuntimeError(
+            f"The pointer value we tried to read from `{symbol}` was 0x{hex(pointer)} which is outside the allowed ranges."
+        )
+
+
+def get_save_block(num: int = 1, offset: int = 0, size: int = 0) -> bytes:
+    """
+    Reads and returns the entirety (or just parts of, if `offset` and/or `size` are set) of
+    one of the two 'save blocks'.
+
+    The name 'save block' is a bit misleading as it is not just used when saving the game,
+    but rather it is a structure that contains a lot of global data about the player that
+    will _also_ be saved as-is but will be regularly accessed by the game when running.
+
+    See also: https://bulbapedia.bulbagarden.net/wiki/Save_data_structure_(Generation_III)
+
+    :param num: Number of the save block (can only be 1 or 2)
+    :param offset: Number of bytes to skip from beginning of the save block - when used in
+                   conjunction with `size`, this allows reading only a section of the save
+                   block and cuts down in the number of bytes that need to be read.
+    :param size: Number of bytes to read, starting from `offset`
+    :return: The save block data (or the selected portion thereof) -- this may be
+             entirely zeroes if the save blocks are not yet initialised (as is the
+             case before starting/loading a game.)
+    """
+    if size <= 0:
+        size = get_symbol(f"GSAVEBLOCK{num}")[1]
+    if context.rom.is_rs:
+        return read_symbol(f"gSaveBlock{num}", offset, size)
+    else:
+        # In FR/LG as well as Emerald, only the _pointer_ to the save file is in a known
+        # memory address.
+        save_block_pointer = unpack_uint32(read_symbol(f"gSaveBlock{num}Ptr"))
+        if save_block_pointer == 0:
+            return b"\00" * size
+        return context.emulator.read_bytes(save_block_pointer + offset, size)
+
+
+def get_encryption_key() -> int:
+    """
+    On Emerald and FR/LG, certain values in memory are 'encrypted' by XORing
+    them with a key that is also stored in a save block.
+    :return: The encryption key
+    """
+    if context.rom.is_frlg:
+        return unpack_uint32(get_save_block(2, offset=0xF20, size=4))
+    elif context.rom.is_emerald:
+        return unpack_uint32(get_save_block(2, offset=0xAC, size=4))
+    else:
+        # R/S does not 'encrypt' save data yet, so the key is effectively `0`.
+        # Since the encryption is just XOR, this makes it ia no-op.
+        return 0
+
+
+def decrypt16(value: int, encryption_key: int | None = None) -> int:
+    """
+    Decrypts (or encrypts, same thing) a 16-bit value using the encryption key
+    of the active game.
+    :param value: The value to encrypt/decrypt.
+    :param encryption_key: An optional encryption key to use. If not provided,
+                           the one from the active game will be used.
+    :return: The encrypted/decrypted value.
+    """
+    if encryption_key is None:
+        encryption_key = get_encryption_key()
+    return value ^ (encryption_key & 0xFFFF)
+
+
+def decrypt32(value: int, encryption_key: int | None = None) -> int:
+    """
+    Decrypts (or encrypts, same thing) a 32-bit value using the encryption key
+    of the active game.
+    :param value: The value to encrypt/decrypt.
+    :param encryption_key: An optional encryption key to use. If not provided,
+                           the one from the active game will be used.
+    :return: The encrypted/decrypted value.
+    """
+    if encryption_key is None:
+        encryption_key = get_encryption_key()
+    return value ^ encryption_key
+
+
+class GameState(IntEnum):
+    # Menus
+    BAG_MENU = auto()
+    CHOOSE_STARTER = auto()
+    PARTY_MENU = auto()
+    # Battle related
+    BATTLE = auto()
+    BATTLE_STARTING = auto()
+    BATTLE_ENDING = auto()
+    # Misc
+    OVERWORLD = auto()
+    CHANGE_MAP = auto()
+    TITLE_SCREEN = auto()
+    MAIN_MENU = auto()
+    GARBAGE_COLLECTION = auto()
+    EVOLUTION = auto()
+    EGG_HATCH = auto()
+    WHITEOUT = auto()
+    NAMING_SCREEN = auto()
+    POKE_STORAGE = auto()
+    POKEMON_SUMMARY_SCREEN = auto()
+    UNKNOWN = auto()
+    QUEST_LOG = auto()
+
+
+def get_game_state() -> GameState:
+    if context.state_cache.game_state.age_in_frames == 0:
+        return context.state_cache.game_state.value
+
+    # Gen 1 and Gen 2 have no equivalent of Gen 3's `gMain.callback2`, see `_get_gen2_game_state()`.
+    result = _get_gen2_game_state()
+    context.state_cache.game_state = result
+    return result
+
+
+def _get_gen2_game_state() -> GameState:
+    """
+    Gen 2 games have no equivalent of Gen 3's `gMain.callback2`, so the game state is
+    derived from a few WRAM variables instead.
+
+    This is deliberately coarse for now: it distinguishes the title screen/main menu,
+    the overworld and battles.
+    """
+    if not game_has_started():
+        return GameState.TITLE_SCREEN
+
+    if get_gb_battle_mode() != 0:
+        return GameState.BATTLE
+
+    return GameState.OVERWORLD
+
+
+def get_gb_battle_mode() -> int:
+    """
+    :return: 0 = not in battle, 1 = wild battle, 2 = trainer battle, for Gen 1 and Gen 2.
+    """
+    if context.rom.is_gen1:
+        # wIsInBattle uses the same values, plus -1 while the player blacks out.
+        value = read_symbol("wIsInBattle", size=1)[0]
+        return value if value in (1, 2) else 0
+
+    return read_symbol("wBattleMode", size=1)[0]
+
+
+def game_has_started() -> bool:
+    """
+    Reports whether the game has progressed past the main menu (save loaded
+    or new game started.)
+    """
+    if context.rom.is_gen1:
+        # Gen 1 loads the save into WRAM (sprites included) as soon as the main menu opens, and
+        # Pallet Town is map 0, so nothing in WRAM tells whether the game is running. HRAM is
+        # cleared on boot/soft reset and not part of the save, and `hMapROMBank` (the ROM bank
+        # of the current map's header, never 0) is only set once a map has been loaded.
+        return read_symbol("hMapROMBank", size=1)[0] != 0
+
+    # Gen 2: the game clears WRAM on boot/soft reset, and the map ID is only set once a
+    # save has been loaded or a new game has been started. (Map group 0 is unused.)
+    return read_symbol("wMapGroup", size=1)[0] != 0
+
+
+def get_event_flag(flag_name: str) -> bool:
+    if not event_flag_exists(flag_name):
+        return False
+
+    flag_offset = get_event_flag_offset(flag_name)
+    # Game Boy event flags are a bit field in WRAM (`wEventFlags`), see `_load_gb_event_flags()`.
+    flag_byte = read_symbol("wEventFlags", offset=flag_offset[0], size=1)
+    return bool((flag_byte[0] >> (flag_offset[1])) & 1)
+
+
+def get_event_flag_by_number(flag_number: int) -> bool:
+    if context.rom.is_rs:
+        offset = 0x1220
+    elif context.rom.is_emerald:
+        offset = 0x1270
+    else:
+        offset = 0x0EE0
+
+    flag_offset = offset + (flag_number // 8)
+    flag_bit = 1 << (flag_number % 8)
+    flag_byte = get_save_block(1, offset=flag_offset, size=1)[0]
+
+    return bool(flag_byte & flag_bit)
+
+
+def set_event_flag(flag_name: str, new_value: bool | None = None) -> bool:
+    if not event_flag_exists(flag_name):
+        return False
+
+    flag_offset = get_event_flag_offset(flag_name)
+    flag_address = get_symbol("wEventFlags")[0] + flag_offset[0]
+    flag_byte = context.emulator.read_bytes(flag_address, 1)[0]
+
+    if new_value is None:
+        new_byte = flag_byte ^ (1 << flag_offset[1])
+    elif new_value is True:
+        new_byte = flag_byte | (1 << flag_offset[1])
+    else:
+        new_byte = flag_byte & ((1 << flag_offset[1]) ^ 0xFF)
+
+    context.emulator.write_bytes(flag_address, int.to_bytes(new_byte))
+    return True
+
+
+def get_event_var(var_name: str) -> int:
+    if not event_var_exists(var_name):
+        return -1
+    else:
+        return unpack_uint16(get_save_block(1, offset=get_event_var_offset(var_name), size=2))

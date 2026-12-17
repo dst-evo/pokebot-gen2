@@ -1,0 +1,590 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+    <title>Play · Encounter dashboard</title>
+    <link rel="icon" type="image/svg+xml" href="/static/dashboard-icon.svg">
+    <link rel="stylesheet" href="/static/dashboard-common.css">
+</head>
+<body>
+<main>
+    <header>
+        <div class="title-row">
+            <h1>Play <span class="profile" id="profile"></span></h1>
+        </div>
+        <div class="status"><span class="dot" id="status-dot"></span><span id="status-text">Connecting…</span></div>
+    </header>
+
+    <div class="banner" id="error-banner"></div>
+
+    <div class="play-layout">
+        <section class="card play-screen-card">
+            <div class="play-screen" id="screen-box">
+                <canvas id="screen" width="160" height="144" aria-label="Game screen"></canvas>
+                <div class="play-overlay" id="screen-overlay">Connecting…</div>
+            </div>
+
+            <!-- Right under the picture (on a phone too), next to the buttons it unlocks. Only the one that applies is shown. -->
+            <div class="actions play-control">
+                <button class="action primary" id="take-control" type="button">Take control</button>
+                <button class="action primary" id="hand-back" type="button" style="display: none">Hand back to the bot</button>
+            </div>
+
+            <div class="pad" id="pad" aria-label="Game Boy buttons">
+                <div class="dpad">
+                    <button class="pad-button up" data-button="Up" aria-label="Up">▲</button>
+                    <button class="pad-button left" data-button="Left" aria-label="Left">◀</button>
+                    <button class="pad-button right" data-button="Right" aria-label="Right">▶</button>
+                    <button class="pad-button down" data-button="Down" aria-label="Down">▼</button>
+                </div>
+                <div class="pad-middle">
+                    <button class="pad-button pill" data-button="Select">Select</button>
+                    <button class="pad-button pill" data-button="Start">Start</button>
+                </div>
+                <div class="ab">
+                    <button class="pad-button round b" data-button="B">B</button>
+                    <button class="pad-button round a" data-button="A">A</button>
+                </div>
+            </div>
+            <div class="note" id="pad-note"></div>
+        </section>
+
+        <aside class="stack">
+            <section class="card">
+                <h2>Mode &amp; speed</h2>
+                <div class="fields" style="grid-template-columns: 1fr 1fr">
+                    <div class="field"><label for="bot-mode">Bot mode</label><select class="input" id="bot-mode" disabled></select></div>
+                    <div class="field"><label for="bot-speed">Speed</label><select class="input" id="bot-speed" disabled></select></div>
+                </div>
+                <div class="muted" style="font-size: 12px" id="mode-note">While the bot runs, changes apply right away, and it
+                    carries on with them after a restart. The buttons only work in Manual mode.</div>
+                <div class="message" id="control-message"></div>
+            </section>
+
+            <section class="card">
+                <h2>Video</h2>
+                <div class="note" id="video-note" style="margin-top: 0"></div>
+            </section>
+
+            <section class="card">
+                <h2>Play from savestate</h2>
+                <div class="savestates" id="savestates"><div class="muted">Looking for save states…</div></div>
+                <div class="note">Loading switches the bot to Manual at 1×. Where the game is now is saved
+                    first, so it becomes the last savestate and you can go back to it. No save state is deleted.</div>
+                <div class="message" id="savestate-message"></div>
+            </section>
+        </aside>
+    </div>
+</main>
+
+<script src="/static/dashboard-common.js"></script>
+<script>
+    initMenu("play");
+
+    const BUTTONS = ["Up", "Down", "Left", "Right", "A", "B", "Start", "Select"];
+
+    let settings = null;
+    let emulator = null;            // the bot's /emulator answer: bot_mode, emulation_speed, hand_back, ...
+    let runOptions = null;          // while the bot can't be reached: what it starts with (control helper)
+
+    // --- Video ----------------------------------------------------------------------------
+    // One long-lived request (/play/stream) that only carries a frame when the picture changed.
+    // The frames are drawn 1:1 on a 160x144 canvas, which the browser scales up without blurring.
+    // If something in between (a proxy) holds the stream back, it falls back to asking for frames.
+
+    const canvas = $("screen");
+    const context2d = canvas.getContext("2d");
+    let streamAbort = null;
+    let lastFrameAt = 0;
+    let pollTimer = null;
+    let videoMode = "stream";
+    let lastStatusText = "";
+
+    function overlay(text) {
+        $("screen-overlay").style.display = text ? "" : "none";
+        $("screen-overlay").innerHTML = text || "";
+    }
+
+    async function drawFrame(blob) {
+        const bitmap = await createImageBitmap(blob);
+        if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
+            canvas.width = bitmap.width;
+            canvas.height = bitmap.height;
+            fitScreen();
+        }
+        context2d.drawImage(bitmap, 0, 0);
+        bitmap.close();
+        lastFrameAt = performance.now();
+        overlay("");
+    }
+
+    const NO_PICTURE = `No picture from the bot.<br><small>Is it running, with the video turned on (on the
+        <a href="/dashboard/settings">Settings</a> page, or <code>live_view</code> in <code>http.yml</code>)? That takes effect when the bot restarts.</small>`;
+
+    function indexOf(haystack, needle, from) {
+        outer: for (let i = from; i <= haystack.length - needle.length; i++) {
+            for (let j = 0; j < needle.length; j++) if (haystack[i + j] !== needle[j]) continue outer;
+            return i;
+        }
+        return -1;
+    }
+
+    async function runStream() {
+        stopVideo();
+        videoMode = "stream";
+        const abort = new AbortController();
+        streamAbort = abort;
+        const fps = streamFps();
+        let receivedAnything = false;
+        // A proxy that buffers would hold everything back: then switch to asking for single frames.
+        const watchdog = setTimeout(async () => {
+            if (receivedAnything || abort.signal.aborted) return;
+            const probe = await fetch("/dashboard_frame", {cache: "no-store"}).catch(() => null);
+            if (probe && probe.ok && !abort.signal.aborted) {
+                abort.abort();
+                startPolling();
+            }
+        }, 4000);
+        try {
+            const response = await fetch(`/play/stream?fps=${fps}`, {cache: "no-store", signal: abort.signal});
+            if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
+            const reader = response.body.getReader();
+            const separator = new TextEncoder().encode("\r\n\r\n");
+            let buffer = new Uint8Array(0);
+            while (true) {
+                const {value, done} = await reader.read();
+                if (done) break;
+                receivedAnything = true;
+                const joined = new Uint8Array(buffer.length + value.length);
+                joined.set(buffer);
+                joined.set(value, buffer.length);
+                buffer = joined;
+                // Parts look like: --frame\r\nContent-Type: ...\r\nContent-Length: N\r\n\r\n<N bytes>\r\n
+                while (true) {
+                    const headerEnd = indexOf(buffer, separator, 0);
+                    if (headerEnd < 0) break;
+                    const headers = new TextDecoder().decode(buffer.subarray(0, headerEnd));
+                    const length = Number((headers.match(/Content-Length:\s*(\d+)/i) || [])[1] || 0);
+                    const start = headerEnd + separator.length;
+                    if (buffer.length < start + length + 2) break;
+                    const body = buffer.slice(start, start + length);
+                    buffer = buffer.slice(start + length + 2);
+                    if (/image\/png/i.test(headers)) {
+                        await drawFrame(new Blob([body], {type: "image/png"}));
+                    } else if (new TextDecoder().decode(body) === "waiting") {
+                        overlay(NO_PICTURE);
+                    }
+                }
+            }
+        } catch (error) {
+            if (abort.signal.aborted) return;
+            overlay(`Lost the picture (${escapeHtml(error.message)}). Reconnecting…`);
+        } finally {
+            clearTimeout(watchdog);
+        }
+        if (!abort.signal.aborted && videoMode === "stream") setTimeout(runStream, 2000);
+    }
+
+    function startPolling() {
+        stopVideo();
+        videoMode = "poll";
+        $("video-note").textContent = "Something between your browser and the Pi holds the video stream back, so the page asks for single frames instead.";
+        let misses = 0;
+        const tick = async () => {
+            if (videoMode !== "poll") return;
+            if (!document.hidden) {
+                try {
+                    const response = await fetch("/dashboard_frame", {cache: "no-store"});
+                    if (response.ok) {
+                        misses = 0;
+                        await drawFrame(await response.blob());
+                    } else if (++misses > 4) {
+                        overlay(NO_PICTURE);
+                    }
+                } catch (error) {
+                    overlay(`Lost the picture (${escapeHtml(error.message)}).`);
+                }
+            }
+            pollTimer = setTimeout(tick, 1000 / streamFps());
+        };
+        tick();
+    }
+
+    function stopVideo() {
+        videoMode = "off";
+        if (streamAbort) streamAbort.abort();
+        streamAbort = null;
+        clearTimeout(pollTimer);
+    }
+
+    function fitScreen() {
+        // The largest whole-number zoom that fits: every Game Boy pixel stays the same size.
+        const box = $("screen-box");
+        const width = box.clientWidth;
+        const height = Math.max(200, window.innerHeight - 330);
+        const zoom = Math.max(1, Math.floor(Math.min(width / canvas.width, height / canvas.height)));
+        canvas.style.width = `${canvas.width * zoom}px`;
+        canvas.style.height = `${canvas.height * zoom}px`;
+    }
+
+    // Stop the video while the tab is hidden, so nothing is sent (and the bot stops taking screenshots.)
+    document.addEventListener("visibilitychange", () => {
+        if (document.hidden) {
+            stopVideo();
+            releaseAll();
+        } else {
+            runStream();
+        }
+    });
+    // The page looks for new frames as often as the bot writes them (live_view.fps in http.yml).
+    function streamFps() {
+        return Math.min(30, Math.max(1, Number(settings?.live_view?.fps) || 2));
+    }
+
+    // --- Video settings: shown here, changed on the Settings page ----------------------------
+
+    function renderVideoSettings() {
+        const liveView = settings.live_view;
+        $("video-note").innerHTML = (liveView.enable
+            ? `The bot sends up to ${escapeHtml(liveView.fps)} frames per second, and only when the picture changes.`
+            : "Video is off (<code>live_view</code> in <code>http.yml</code>).")
+            + (settings.control ? ' Change it on the <a href="/dashboard/settings">Settings</a> page.' : "");
+    }
+
+    new ResizeObserver(fitScreen).observe($("screen-box"));
+
+    // --- Buttons --------------------------------------------------------------------------
+    // What is held = keys held on the keyboard + buttons held on screen. Each change sends the whole
+    // set to the bot (one request at a time; the newest state always goes out last.)
+
+    const keyboardHeld = new Map();   // KeyboardEvent.code -> button
+    const pointerHeld = new Map();    // pointerId -> button
+    let lastSent = "[]";
+    let sending = false;
+    let sendAgain = false;
+
+    function heldButtons() {
+        return [...new Set([...keyboardHeld.values(), ...pointerHeld.values()])].sort();
+    }
+
+    function renderHeld() {
+        const held = new Set(heldButtons());
+        document.querySelectorAll(".pad-button").forEach(button =>
+            button.classList.toggle("held", held.has(button.dataset.button)));
+    }
+
+    async function sendInput() {
+        renderHeld();
+        if (sending) {
+            sendAgain = true;
+            return;
+        }
+        const state = JSON.stringify(heldButtons());
+        if (state === lastSent) return;
+        sending = true;
+        try {
+            await botRequest("input", JSON.parse(state));
+            lastSent = state;
+        } catch (error) {
+            showMessage("control-message", "error", error.message);
+        } finally {
+            sending = false;
+        }
+        if (sendAgain) {
+            sendAgain = false;
+            sendInput();
+        }
+    }
+
+    function releaseAll() {
+        keyboardHeld.clear();
+        pointerHeld.clear();
+        sendInput();
+    }
+
+    document.querySelectorAll(".pad-button").forEach(button => {
+        button.addEventListener("pointerdown", event => {
+            event.preventDefault();
+            try { button.setPointerCapture(event.pointerId); } catch (error) { /* not a real pointer */ }
+            pointerHeld.set(event.pointerId, button.dataset.button);
+            sendInput();
+        });
+        const release = event => {
+            if (pointerHeld.delete(event.pointerId)) sendInput();
+        };
+        button.addEventListener("pointerup", release);
+        button.addEventListener("pointercancel", release);
+        button.addEventListener("lostpointercapture", release);
+        button.addEventListener("contextmenu", event => event.preventDefault());
+    });
+
+    // Tk key names (as in keys.yml) to what the browser reports.
+    const TK_KEYS = {
+        Up: "ArrowUp", Down: "ArrowDown", Left: "ArrowLeft", Right: "ArrowRight",
+        Return: "Enter", KP_Enter: "Enter", BackSpace: "Backspace", space: " ", Tab: "Tab", Escape: "Escape",
+        Delete: "Delete", Insert: "Insert", Home: "Home", End: "End", Prior: "PageUp", Next: "PageDown",
+        plus: "+", minus: "-", comma: ",", period: ".", slash: "/", backslash: "\\", semicolon: ";",
+        apostrophe: "'", bracketleft: "[", bracketright: "]", equal: "=", grave: "`",
+    };
+    const TK_CODES = {
+        Shift_L: "ShiftLeft", Shift_R: "ShiftRight", Control_L: "ControlLeft", Control_R: "ControlRight",
+        Alt_L: "AltLeft", Alt_R: "AltRight",
+    };
+    let keyMatchers = [];   // [{button, key, code}]
+
+    function buildKeyMatchers() {
+        keyMatchers = [];
+        for (const button of BUTTONS) {
+            const tkName = (settings?.keys || {})[button];
+            if (!tkName) continue;
+            const matcher = {button};
+            if (TK_CODES[tkName]) matcher.code = TK_CODES[tkName];
+            else matcher.key = (TK_KEYS[tkName] || tkName).toLowerCase();
+            keyMatchers.push(matcher);
+        }
+    }
+
+    function buttonForEvent(event) {
+        const key = event.key.toLowerCase();
+        const match = keyMatchers.find(m => (m.code && m.code === event.code) || (m.key && m.key === key));
+        return match ? match.button : null;
+    }
+
+    function isTyping(event) {
+        return event.target.closest && event.target.closest("input, textarea, select");
+    }
+
+    document.addEventListener("keydown", event => {
+        if (event.ctrlKey || event.metaKey || event.altKey || isTyping(event)) return;
+        const button = buttonForEvent(event);
+        if (!button) return;
+        event.preventDefault();
+        if (event.repeat || keyboardHeld.get(event.code) === button) return;
+        keyboardHeld.set(event.code, button);
+        sendInput();
+    });
+    document.addEventListener("keyup", event => {
+        if (keyboardHeld.delete(event.code)) {
+            event.preventDefault();
+            sendInput();
+        }
+    });
+    window.addEventListener("blur", releaseAll);
+
+    // --- Bot mode and speed ---------------------------------------------------------------
+    // The one place to change them. While the bot runs, through its HTTP API (right away; the bot keeps
+    // them after a restart). While it doesn't, through the control helper: saved for its next start.
+
+    function fillSelect(select, values, label) {
+        const signature = values.join("|");
+        if (select.dataset.signature === signature) return;
+        select.dataset.signature = signature;
+        select.innerHTML = values.map(value => `<option value="${escapeHtml(value)}">${escapeHtml(label(value))}</option>`).join("");
+    }
+
+    function speedChoices() {
+        // An empty list (settings that couldn't be loaded) must not hide the control helper's.
+        const speeds = (settings?.speeds?.length ? settings.speeds : runOptions?.speeds || []).map(Number);
+        // Max (0) at the end of the list.
+        return [...speeds.filter(speed => speed !== 0), ...speeds.filter(speed => speed === 0)];
+    }
+
+    let liveModes = null;           // the bot's /bot_modes
+
+    function renderEmulator() {
+        const manual = emulator && emulator.bot_mode === "Manual";
+        $("pad").classList.toggle("inactive", !manual);
+        $("pad-note").textContent = !emulator ? ""
+            : manual ? "You're in control. Use the buttons or your keyboard."
+                : `The bot is playing (${emulator.bot_mode}). Take control to use the buttons.`;
+        $("take-control").style.display = manual ? "none" : "";
+        $("take-control").disabled = !emulator;
+        $("take-control").title = !emulator ? "The bot can't be reached." : "";
+        $("hand-back").style.display = manual ? "" : "none";
+        $("hand-back").disabled = !emulator;
+        $("hand-back").title = emulator?.hand_back
+            ? `Back to ${emulator.hand_back.bot_mode} at ${speedText(emulator.hand_back.emulation_speed)}`
+            : "Pick the mode to hand back to in the list below.";
+
+        const modes = emulator ? liveModes : runOptions?.modes;
+        const mode = emulator ? emulator.bot_mode : runOptions?.mode;
+        const speed = emulator ? emulator.emulation_speed : runOptions?.speed;
+        if (modes) fillSelect($("bot-mode"), modes.includes(mode) || !mode ? modes : [mode, ...modes], value => value);
+        fillSelect($("bot-speed"), speedChoices(), speedText);
+        $("bot-speed").title = SPEED_TOOLTIP;
+        if (mode !== undefined && document.activeElement !== $("bot-mode")) $("bot-mode").value = mode;
+        if (speed !== undefined && document.activeElement !== $("bot-speed")) $("bot-speed").value = String(speed);
+        $("bot-mode").disabled = $("bot-speed").disabled = !emulator && !runOptions;
+        $("mode-note").textContent = emulator
+            ? "Changes apply right away, and the bot carries on with them after a restart. The buttons only work in Manual mode."
+            : runOptions
+                ? "The bot can't be reached right now: changes are saved for its next start."
+                : "The bot can't be reached, and neither can the control helper, so nothing can be changed.";
+    }
+
+    async function refreshEmulator() {
+        let playError = null;
+        try {
+            emulator = settings.bot_api ? await botRequest("emulator") : null;
+        } catch (error) {
+            emulator = null;
+            playError = error;
+        }
+        if (emulator) {
+            runOptions = null;
+            if (!liveModes) liveModes = await botRequest("bot_modes").catch(() => null);
+            // Mode and speed are in the status bar; here: who has the buttons.
+            // Like the status bar's dot: yellow while the bot waits (in Manual mode, for you).
+            setStatus(emulator.bot_mode === "Manual" ? "idle" : "live",
+                emulator.bot_mode === "Manual" ? "You have control" : "Watching the bot");
+        } else {
+            liveModes = null;
+            runOptions = settings.control ? await controlRequest("status").then(status => status.run_options).catch(() => null) : null;
+            if (settings.bot_api) {
+                // The status bar already says what is wrong with the bot; here: what that means for playing.
+                setStatus("error", "Can't play now", botProblem(playError).long);
+            } else {
+                setStatus("idle", "Watching only", "The bot's HTTP API is off, so the buttons and the mode can't be used. Turn on Bot API on the Settings page.");
+            }
+        }
+        renderEmulator();
+    }
+
+    async function changeEmulator(changes) {
+        try {
+            if (emulator || changes.take_control || changes.hand_back) {
+                await botRequest("emulator", changes);
+                clearMessage("control-message");
+            } else if (runOptions) {
+                await controlRequest("run_options", {
+                    mode: changes.bot_mode ?? $("bot-mode").value,
+                    speed: String(changes.emulation_speed ?? $("bot-speed").value),
+                });
+                showMessage("control-message", "ok", "Saved: the bot starts with these next time.");
+            }
+        } catch (error) {
+            showMessage("control-message", "error", error.message);
+        }
+        await refreshEmulator();
+        refreshStatusBar();
+    }
+
+    $("take-control").addEventListener("click", async () => {
+        if (!emulator) return;
+        // The bot remembers the mode and speed it had, so "Hand back" also works from another device.
+        await changeEmulator({take_control: true});
+        canvas.focus();
+    });
+    $("hand-back").addEventListener("click", async () => {
+        releaseAll();
+        if (!emulator?.hand_back) {
+            showMessage("control-message", "warn", "Pick the bot mode to hand back to in the list below.");
+            $("bot-mode").focus();
+            return;
+        }
+        await changeEmulator({hand_back: true});
+    });
+    $("bot-mode").addEventListener("change", () => { changeEmulator({bot_mode: $("bot-mode").value}); $("bot-mode").blur(); });
+    $("bot-speed").addEventListener("change", () => { changeEmulator({emulation_speed: Number($("bot-speed").value)}); $("bot-speed").blur(); });
+
+    // --- Play from savestate ---------------------------------------------------------------
+    // The newest save state, and the newest one the bot made for a shiny. Loading one switches the bot
+    // to Manual at 1x; the bot remembers the mode it had, like "Take control" does, for "Hand back".
+
+    let saveStates = null;
+
+    function formatCreated(iso) {
+        const date = new Date(iso);
+        return isNaN(date) ? iso : date.toLocaleString(undefined, {dateStyle: "medium", timeStyle: "short"});
+    }
+
+    function renderSaveStates() {
+        const box = $("savestates");
+        if (!settings.bot_api) {
+            box.innerHTML = `<div class="muted">Needs the bot's HTTP server (see the Control box).</div>`;
+            return;
+        }
+        if (!saveStates) {
+            box.innerHTML = `<div class="muted">Can't read the save states right now.</div>`;
+            return;
+        }
+        const options = [
+            {key: "latest", title: "Last savestate", empty: "There is no save state yet."},
+            {key: "latest_shiny", title: "Last shiny savestate", empty: "There is no shiny save state yet."},
+        ];
+        box.innerHTML = options.map(option => {
+            const state = saveStates[option.key];
+            if (!state) {
+                return `<div class="savestate empty"><div class="savestate-text"><strong>${option.title}</strong>
+                    <span class="muted">${option.empty}</span></div></div>`;
+            }
+            const preview = `/bot/save_states/preview?name=${encodeURIComponent(state.name)}`;
+            return `<div class="savestate">
+                <img class="savestate-preview" src="${preview}" alt="" width="80" height="72" onerror="this.style.visibility='hidden'">
+                <div class="savestate-text">
+                    <strong>${option.title}</strong>
+                    <span>${escapeHtml(state.label || "Save state")}</span>
+                    <span class="muted">${escapeHtml(formatCreated(state.created))}</span>
+                </div>
+                <button class="action primary" type="button" data-state="${escapeHtml(state.name)}">Play</button>
+            </div>`;
+        }).join("");
+        box.querySelectorAll("button[data-state]").forEach(button =>
+            button.addEventListener("click", () => loadSaveState(button.dataset.state, button)));
+    }
+
+    async function refreshSaveStates() {
+        if (!settings.bot_api) return renderSaveStates();
+        try {
+            saveStates = await botRequest("save_states");
+        } catch (error) {
+            saveStates = null;
+        }
+        renderSaveStates();
+    }
+
+    async function loadSaveState(name, button) {
+        $("savestates").querySelectorAll("button").forEach(b => b.disabled = true);
+        releaseAll();
+        showMessage("savestate-message", "warn", "Loading…");
+        try {
+            const result = await botRequest("save_states/load", {name});
+            const loaded = result.loaded || {};
+            showMessage("savestate-message", "ok",
+                `Loaded ${loaded.label || "the save state"} from ${formatCreated(loaded.created)}. You're in control.`);
+        } catch (error) {
+            showMessage("savestate-message", "error", error.message);
+        }
+        await Promise.all([refreshEmulator(), refreshSaveStates()]);
+        canvas.focus();
+    }
+
+    // --- Start-up -------------------------------------------------------------------------
+
+    async function start() {
+        try {
+            const response = await fetch("/play/settings", {cache: "no-store"});
+            settings = await response.json();
+        } catch (error) {
+            settings = {keys: {}, live_view: {enable: false, fps: 2}, speeds: [], bot_api: false, control: false};
+        }
+        buildKeyMatchers();
+        renderVideoSettings();
+        if (!settings.bot_api) {
+            showMessageHtml("control-message", "warn", 'The bot\'s HTTP server is off, so the buttons can\'t reach it. Turn it on under <a href="/dashboard/settings#bot-api">Bot API</a> on the Settings page.');
+        }
+        await refreshEmulator();
+        setInterval(() => { if (!document.hidden) refreshEmulator(); }, 5000);
+        if (settings.bot_api) setInterval(() => { if (!document.hidden) refreshSaveStates(); }, 60000);
+        refreshSaveStates();
+        runStream();
+    }
+
+    fetch("/dashboard_about").then(r => r.json()).then(info => {
+        $("profile").textContent = info.profile ? `· ${info.profile}` : "";
+    }).catch(() => {});
+    start();
+</script>
+</body>
+</html>

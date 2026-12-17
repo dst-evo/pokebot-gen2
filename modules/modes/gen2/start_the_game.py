@@ -1,0 +1,482 @@
+"""
+'Start the Game': starts a new game of Pokémon Crystal and plays it until the player can catch
+Pokémon, for the start of a stream.
+
+ 1. New game: picks the gender, sets the clock to this computer's time, names the player.
+ 2. Walks to Prof. Elm's lab (Mom hands over the Pokégear on the way.)
+ 3. Saves in front of the starter's Poké Ball and soft resets until the starter is shiny.
+ 4. Gets the Mystery Egg from Mr. Pokémon.
+ 5. Trains the starter on Route 30 up to `starter_level`, healing in Cherrygrove City.
+ 6. Fights the rival in Cherrygrove City on the way back.
+ 7. Names the rival (when the officer asks) and brings the egg to Prof. Elm.
+ 8. Gets the Poké Balls from Elm's aide and declines the catching tutorial on Route 29.
+ 9. Walks into the grass next to Cherrygrove City, saves and hands over to the Spin mode.
+
+The settings are in `new_game.yml`. Every step is chosen from the game's own progress (event flags
+and map scenes), so the mode can be stopped and started again at any point and carries on from
+there.
+"""
+
+from pathlib import Path
+from typing import Callable, Generator
+
+from modules.battle_state import EncounterType
+from modules.console import console
+from modules.context import context
+from modules.encounter import EncounterInfo, handle_encounter
+from modules.map_gb import Direction, MapKey, NoPathFound, PathNode, find_path, get_current_position, get_gb_map
+from modules.memory import game_has_started, get_event_flag, read_symbol
+from modules.modes._interface import BattleAction, BotMode, BotModeError
+from ._menus import find_text_on_screen, get_cursor_row_for_column, select_menu_entry
+from ._navigation import face_direction, navigate_to, player_can_move
+from ._new_game import play_through_script
+from ._party import get_lead, party_is_fully_healed
+from ._pokecenter import heal_in_pokemon_center
+from ._save import close_menus, save_game
+from ._soft_reset import mash_button, soft_reset_to_overworld
+from ._stats_screen import check_gift_on_stats_screen
+from ._storage import get_party_count
+from ._util import get_battle_mode, is_script_running, tap_and_wait, wait_frames
+from .soft_resets import read_gift_pokemon_when_complete
+from .spin import Gen2SpinMode
+from .training import lead_needs_healing
+
+# Map keys (group, number) from pokecrystal's `constants/map_constants.asm`.
+ROUTE_29: MapKey = (24, 3)
+NEW_BARK_TOWN: MapKey = (24, 4)
+ELMS_LAB: MapKey = (24, 5)
+PLAYERS_HOUSE_1F: MapKey = (24, 6)
+ROUTE_30: MapKey = (26, 1)
+CHERRYGROVE_CITY: MapKey = (26, 3)
+MR_POKEMONS_HOUSE: MapKey = (26, 10)
+# The New Bark and Cherrygrove map groups: everything this mode walks through, with its houses.
+STORY_MAP_GROUPS = (24, 26)
+
+# Map scenes (the order of `scene_script`s in each map's script in pokecrystal's `maps/`.)
+SCENE_PLAYERSHOUSE1F_MEET_MOM = 0
+SCENE_ELMSLAB_CANT_LEAVE = 1
+SCENE_ELMSLAB_MEET_OFFICER = 3
+SCENE_ELMSLAB_AIDE_GIVES_POKE_BALLS = 6
+SCENE_CHERRYGROVECITY_MEET_RIVAL = 1
+
+# Where things are in Elm's lab (its `object_event`s and `coord_event`s.)
+STARTER_POKE_BALLS = {"Cyndaquil": (6, 3), "Totodile": (7, 3), "Chikorita": (8, 3)}
+ELM = (5, 2)
+OFFICER_TRIGGERS = {(4, 5), (5, 5)}
+AIDE_TRIGGERS = {(4, 8), (5, 8)}
+MOM_TRIGGERS = {(8, 4), (9, 4)}
+# Walking east through these starts the rival battle (`coord_event`s in `maps/CherrygroveCity.asm`.)
+RIVAL_TRIGGERS = {(CHERRYGROVE_CITY, 33, 6), (CHERRYGROVE_CITY, 33, 7)}
+# Where the grass of each route is measured from, to find the patch closest to Cherrygrove City:
+# the city's edge towards that route.
+CATCHING_ROUTES: dict[str, tuple[MapKey, PathNode]] = {
+    "Route 29": (ROUTE_29, PathNode(CHERRYGROVE_CITY, 39, 6)),
+    "Route 30": (ROUTE_30, PathNode(CHERRYGROVE_CITY, 16, 0)),
+}
+
+# Written to the profile while soft resetting for the starter, so that a restart of the bot on the
+# title screen continues that game instead of starting a new one.
+SOFT_RESET_MARKER = "start_the_game_soft_resets.txt"
+
+# How long to press A after loading the save before the starter has to be in the party.
+MAX_FRAMES_UNTIL_STARTER = 60 * 60
+# How long the intro and title screen may take before the main menu shows.
+MAX_FRAMES_UNTIL_MAIN_MENU = 60 * 60
+SAVE_ATTEMPTS = 5
+
+
+def get_scene(symbol: str) -> int:
+    return read_symbol(symbol, size=1)[0]
+
+
+def has_event(name: str) -> bool:
+    return get_event_flag(name)
+
+
+def find_grass_spot(
+    route: MapKey, reference: PathNode, avoid_tiles: set[tuple[MapKey, int, int]] | None = None
+) -> tuple[MapKey, tuple[int, int]]:
+    """
+    :return: The tile on `route` that is closest to `reference` (on foot) on which wild Pokémon
+             appear and that has a neighbour on which they do, too, to walk back and forth on.
+    """
+
+    def is_spot(node: PathNode) -> bool:
+        if node.map != route:
+            return False
+        gb_map = get_gb_map(route)
+        tile = gb_map.tile(node.x, node.y)
+        if tile is None or not tile.has_encounters:
+            return False
+        for direction in Direction:
+            neighbour = gb_map.tile(node.x + direction.dx, node.y + direction.dy)
+            if neighbour is not None and neighbour.has_encounters:
+                return True
+        return False
+
+    try:
+        path = find_path(reference, is_spot, blocked=avoid_tiles)
+    except NoPathFound:
+        raise BotModeError(f"Could not find any grass on {get_gb_map(route).name}.")
+    destination = path[-1].to if len(path) > 0 else reference
+    return destination.map, destination.coordinates
+
+
+def grass_directions(spot_map: MapKey, spot: tuple[int, int]) -> list[str]:
+    """:return: The directions in which a neighbouring tile of `spot` has wild encounters."""
+    gb_map = get_gb_map(spot_map)
+    result = []
+    for direction in (Direction.Left, Direction.Right, Direction.Up, Direction.Down):
+        neighbour = gb_map.tile(spot[0] + direction.dx, spot[1] + direction.dy)
+        if neighbour is not None and neighbour.has_encounters:
+            result.append(direction.button)
+    return result
+
+
+class Gen2StartTheGameMode(BotMode):
+    # The rival battle (and any trainer that spots the player on the way) is fought.
+    fights_trainer_battles = True
+
+    @staticmethod
+    def name() -> str:
+        return "Start the Game"
+
+    @staticmethod
+    def is_selectable() -> bool:
+        # It starts a new game, so it can be started from the title screen, too.
+        return context.rom is not None and context.rom.is_crystal
+
+    def __init__(self):
+        super().__init__()
+        self._training = False
+        self._needs_healing = False
+
+    # -----------------------------------------------------------------------------------------
+    # Battles
+    # -----------------------------------------------------------------------------------------
+
+    def on_battle_started(self, encounter: EncounterInfo | None) -> BattleAction | None:
+        if encounter is None:
+            # Trainer battles: the rival, or a trainer who spotted the player.
+            return BattleAction.Fight
+        if not self._training:
+            # Runs away, unless it is a shiny (or matches a custom catch filter.)
+            return handle_encounter(encounter)
+        action = handle_encounter(encounter, enable_auto_battle=True)
+        if action is BattleAction.Fight and lead_needs_healing():
+            return BattleAction.RunAway
+        return action
+
+    def on_battle_ended(self, outcome) -> None:
+        if self._training and lead_needs_healing():
+            self._needs_healing = True
+
+    # -----------------------------------------------------------------------------------------
+    # Main loop
+    # -----------------------------------------------------------------------------------------
+
+    def run(self) -> Generator:
+        if not context.rom.is_crystal:
+            raise BotModeError("'Start the Game' only knows the story of Pokémon Crystal.")
+
+        if not game_has_started():
+            yield from self._start_or_continue_game()
+        yield from play_through_script()
+        self._check_game_is_at_the_start()
+
+        while True:
+            step = self._next_step()
+            if step is None:
+                break
+            yield from step
+            yield from play_through_script()
+
+        yield from self._go_catching()
+
+    def _next_step(self) -> Generator | None:
+        """:return: What to do next, from how far the story has got. `None` once there are Poké Balls."""
+        map_key, _ = get_current_position()
+        lead = get_lead()
+        if lead is None:
+            if map_key == ELMS_LAB and get_scene("wElmsLabSceneID") == SCENE_ELMSLAB_CANT_LEAVE:
+                return self._get_starter()
+            return self._go_to_elm()
+        if not has_event("EVENT_GOT_MYSTERY_EGG_FROM_MR_POKEMON"):
+            return self._get_egg()
+        if get_scene("wCherrygroveCitySceneID") == SCENE_CHERRYGROVECITY_MEET_RIVAL:
+            if lead.level < context.config.new_game.starter_level:
+                return self._train()
+            if not party_is_fully_healed():
+                return self._heal_before_rival()
+        if not has_event("EVENT_GAVE_MYSTERY_EGG_TO_ELM"):
+            # The rival battle happens on the way, in Cherrygrove City.
+            return self._return_egg()
+        if get_scene("wElmsLabSceneID") == SCENE_ELMSLAB_AIDE_GIVES_POKE_BALLS:
+            return self._get_poke_balls()
+        return None
+
+    def _check_game_is_at_the_start(self) -> None:
+        map_key, _ = get_current_position()
+        if read_symbol("wJohtoBadges", size=1)[0] != 0 or map_key[0] not in STORY_MAP_GROUPS:
+            raise BotModeError(
+                "This game is past the start of the story. To start a new game, reset the game "
+                "(so it shows the title screen) and start 'Start the Game' again."
+            )
+
+    # -----------------------------------------------------------------------------------------
+    # Walking
+    # -----------------------------------------------------------------------------------------
+
+    def _avoid_tiles(self) -> set[tuple[MapKey, int, int]]:
+        # Until the starter is strong enough, the rival must not be met.
+        lead = get_lead()
+        if (
+            get_scene("wCherrygroveCitySceneID") == SCENE_CHERRYGROVECITY_MEET_RIVAL
+            and lead is not None
+            and lead.level < context.config.new_game.starter_level
+        ):
+            return set(RIVAL_TRIGGERS)
+        return set()
+
+    def _walk(
+        self,
+        is_destination: Callable[[PathNode], bool],
+        description: str,
+        stop_condition: Callable[[], bool] | None = None,
+    ) -> Generator:
+        yield from navigate_to(
+            is_destination,
+            description,
+            stop_condition=stop_condition,
+            avoid_tiles=self._avoid_tiles(),
+            while_interrupted=play_through_script,
+        )
+
+    def _walk_to(self, map_key: MapKey, tiles: set[tuple[int, int]], description: str) -> Generator:
+        yield from self._walk(lambda node: node.map == map_key and node.coordinates in tiles, description)
+
+    def _walk_to_map(self, map_key: MapKey, description: str) -> Generator:
+        yield from self._walk(lambda node: node.map == map_key, description)
+
+    def _talk_to(self, map_key: MapKey, position: tuple[int, int], description: str) -> Generator:
+        """Walks to the tile below a person or object, faces it and presses A."""
+        yield from self._walk_to(map_key, {(position[0], position[1] + 1)}, description)
+        yield from face_direction(Direction.Up)
+        yield from tap_and_wait("A", 10, hold_frames=2)
+        yield from play_through_script()
+
+    def _walk_in_grass(self, directions: list[str], stop_condition: Callable[[], bool]) -> Generator:
+        """
+        Walks back and forth until `stop_condition` is true, like the Spin mode, but goes through texts
+        and phone calls that come up in the meantime.
+        """
+        direction_index = 0
+        direction = directions[0]
+        failed_attempts = 0
+        while not stop_condition():
+            if not player_can_move():
+                yield from play_through_script()
+                continue
+            moved = yield from Gen2SpinMode._walk_until_step_completes(direction)
+            if moved:
+                failed_attempts = 0
+                direction = {"Left": "Right", "Right": "Left", "Up": "Down", "Down": "Up"}[direction]
+            elif get_battle_mode() == 0 and not is_script_running():
+                failed_attempts += 1
+                if failed_attempts > 8:
+                    raise BotModeError("The player seems to be stuck and cannot walk back and forth.")
+                direction_index = (direction_index + 1) % len(directions)
+                direction = directions[direction_index]
+        context.emulator.reset_held_buttons()
+
+    # -----------------------------------------------------------------------------------------
+    # The steps of the story
+    # -----------------------------------------------------------------------------------------
+
+    def _start_or_continue_game(self) -> Generator:
+        """
+        Resets the game and starts a new one, or continues the saved game if the bot was soft
+        resetting for the starter (and was restarted in the meantime.)
+        """
+        context.emulator.reset_held_buttons()
+        context.emulator.reset()
+        yield
+
+        # START skips the intro and the title screen, and does nothing in the main menu.
+        for frame in range(MAX_FRAMES_UNTIL_MAIN_MENU):
+            new_game = find_text_on_screen("NEW GAME")
+            if new_game is not None and get_cursor_row_for_column(new_game[0]) is not None:
+                break
+            mash_button("Start", frame)
+            yield
+        else:
+            raise BotModeError("The main menu did not show up after resetting the game.")
+        context.emulator.reset_held_buttons()
+        yield from wait_frames(10)
+
+        if self._soft_reset_marker().exists() and find_text_on_screen("CONTINUE") is not None:
+            console.print("[cyan]Continuing the saved game to soft reset for the starter.[/]")
+            if not (yield from select_menu_entry("CONTINUE")):
+                raise BotModeError("Could not select CONTINUE in the main menu.")
+        else:
+            console.print("[cyan]Starting a new game.[/]")
+            self._soft_reset_marker().unlink(missing_ok=True)
+            if not (yield from select_menu_entry("NEW GAME")):
+                raise BotModeError("Could not select NEW GAME in the main menu.")
+        # The gender, the clock, Prof. Oak's speech and the player's name, until the player
+        # wakes up in their room (or, when continuing, the summary of the saved game.)
+        yield from play_through_script()
+
+    def _go_to_elm(self) -> Generator:
+        if get_scene("wPlayersHouse1FSceneID") == SCENE_PLAYERSHOUSE1F_MEET_MOM:
+            # Mom hands over the Pokégear (and asks for the day of the week) when the player walks
+            # past her.
+            console.print("[cyan]Going downstairs to Mom.[/]")
+            yield from self._walk_to(PLAYERS_HOUSE_1F, MOM_TRIGGERS, "Mom")
+            return
+        console.print("[cyan]Walking to Prof. Elm's lab.[/]")
+        # Prof. Elm's speech starts when the player enters the lab.
+        yield from self._walk_to_map(ELMS_LAB, "Prof. Elm's lab")
+
+    def _get_starter(self) -> Generator:
+        starter = context.config.new_game.starter
+        ball = STARTER_POKE_BALLS[starter]
+        console.print(f"[cyan]Going to {starter}'s Poké Ball.[/]")
+        yield from self._walk_to(ELMS_LAB, {(ball[0], ball[1] + 1)}, f"{starter}'s Poké Ball")
+        yield from face_direction(Direction.Up)
+
+        if context.config.new_game.shiny_starter:
+            yield from self._save()
+            self._soft_reset_marker().write_text(f"Soft resetting for a shiny {starter}.\n")
+            first_attempt = True
+            while context.bot_mode != "Manual":
+                if not first_attempt:
+                    yield from soft_reset_to_overworld()
+                first_attempt = False
+                if (yield from self._receive_starter()):
+                    break
+            else:
+                return
+            # The starter's stats screen is still open.
+            yield from close_menus()
+            self._soft_reset_marker().unlink(missing_ok=True)
+        else:
+            yield from self._receive_starter()
+
+        # 'Give a nickname?' (NO) and Prof. Elm's directions.
+        yield from play_through_script()
+        yield from self._save()
+
+    def _receive_starter(self) -> Generator[None, None, bool]:
+        """
+        Talks to the Poké Ball and takes the starter.
+
+        :return: Whether to keep it (it is shiny, matches a custom catch filter, or `shiny_starter`
+                 is off.) If not, the game is reset.
+        """
+        party_count = get_party_count()
+        frame = 0
+        while get_party_count() <= party_count:
+            frame += 1
+            if frame > MAX_FRAMES_UNTIL_STARTER:
+                context.emulator.reset_held_buttons()
+                raise BotModeError("Talking to the Poké Ball did not give the starter.")
+            # A shows the Pokémon, answers YES to 'You'll take it?' and confirms the texts. The
+            # starter is in the party before the game asks for a nickname.
+            mash_button("A", frame)
+            yield
+        context.emulator.reset_held_buttons()
+
+        starter = yield from read_gift_pokemon_when_complete(in_box=False)
+        if starter is None:
+            raise BotModeError("Could not read the starter's data.")
+        if context.config.new_game.shiny_starter:
+            # The starter only shows whether it is shiny on its stats screen, so look there (like a
+            # player would) before deciding to reset.
+            yield from check_gift_on_stats_screen(get_party_count() - 1, starter.is_shiny)
+        encounter = EncounterInfo.create(starter, EncounterType.Gift)
+        handle_encounter(
+            encounter, disable_auto_catch=True, do_not_log_battle_action=True, do_not_switch_to_manual=True
+        )
+        if encounter.is_of_interest:
+            reason = "shiny" if starter.is_shiny else f"custom catch filter: {encounter.catch_filters_result}"
+            console.print(f"[bold yellow]Keeping this {starter.species.name} ({reason}).[/]")
+            return True
+        return not context.config.new_game.shiny_starter
+
+    def _get_egg(self) -> Generator:
+        console.print("[cyan]Walking to Mr. Pokémon's house for the Mystery Egg.[/]")
+        # The egg (and the Pokédex from Prof. Oak) are handed over when the player comes in.
+        yield from self._walk_to_map(MR_POKEMONS_HOUSE, "Mr. Pokémon's house")
+
+    def _train(self) -> Generator:
+        target_level = context.config.new_game.starter_level
+        avoid_tiles = self._avoid_tiles()
+        spot_map, spot = find_grass_spot(ROUTE_30, CATCHING_ROUTES["Route 30"][1], avoid_tiles)
+        directions = grass_directions(spot_map, spot)
+        console.print(f"[cyan]Training the starter to level {target_level} on Route 30 {spot}.[/]")
+
+        def should_stop() -> bool:
+            lead = get_lead()
+            return self._needs_healing or lead is None or lead.level >= target_level
+
+        self._training = True
+        try:
+            while get_lead() is not None and get_lead().level < target_level:
+                if self._needs_healing or lead_needs_healing():
+                    yield from heal_in_pokemon_center(avoid_tiles=avoid_tiles, while_interrupted=play_through_script)
+                    self._needs_healing = False
+                yield from self._walk_to(spot_map, {spot}, "the grass on Route 30")
+                yield from self._walk_in_grass(directions, should_stop)
+        finally:
+            self._training = False
+        console.print(f"[cyan]The starter has reached level {get_lead().level}.[/]")
+
+    def _heal_before_rival(self) -> Generator:
+        console.print("[cyan]Healing before the rival battle.[/]")
+        # The Pokémon Center is on this side of the rival (who waits on the way to Route 29.)
+        yield from heal_in_pokemon_center(avoid_tiles=set(RIVAL_TRIGGERS), while_interrupted=play_through_script)
+
+    def _return_egg(self) -> Generator:
+        if get_scene("wElmsLabSceneID") == SCENE_ELMSLAB_MEET_OFFICER:
+            # The rival battle (in Cherrygrove City) and the officer, who asks for the rival's name,
+            # are on the way.
+            console.print("[cyan]Walking back to Prof. Elm's lab.[/]")
+            yield from self._walk_to(ELMS_LAB, OFFICER_TRIGGERS, "Prof. Elm's lab")
+            return
+        console.print("[cyan]Bringing the Mystery Egg to Prof. Elm.[/]")
+        yield from self._talk_to(ELMS_LAB, ELM, "Prof. Elm")
+
+    def _get_poke_balls(self) -> Generator:
+        # Elm's aide hands them over when the player walks towards the exit.
+        yield from self._walk_to(ELMS_LAB, AIDE_TRIGGERS, "the lab's exit")
+
+    def _go_catching(self) -> Generator:
+        route_name = context.config.new_game.catching_route
+        route, reference = CATCHING_ROUTES[route_name]
+        spot_map, spot = find_grass_spot(route, reference)
+        console.print(f"[cyan]Walking to the grass on {route_name} {spot}.[/]")
+        # On Route 29, the catching tutorial is declined on the way (see `answer_for_question()`.)
+        yield from self._walk_to(spot_map, {spot}, f"the grass on {route_name}")
+        yield from self._save()
+
+        then = context.config.new_game.then
+        console.print(f"[bold cyan]The game is ready for catching Pokémon. Switching to {then} mode.[/]")
+        context.message = f"Start the Game: done, ready to catch Pokémon on {route_name}."
+        if then == "Manual":
+            context.set_manual_mode()
+        else:
+            context.bot_mode = then
+
+    @staticmethod
+    def _save() -> Generator:
+        """Saves the game. A wild battle can get in the way (in the grass), so it tries again after that."""
+        for _ in range(SAVE_ATTEMPTS):
+            yield from play_through_script()
+            if (yield from save_game()):
+                return
+        raise BotModeError("Could not save the game.")
+
+    @staticmethod
+    def _soft_reset_marker() -> Path:
+        return context.profile.path / SOFT_RESET_MARKER

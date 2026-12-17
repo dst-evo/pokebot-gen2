@@ -1,0 +1,42 @@
+# See wiki for documentation: https://github.com/dst-evo/pokebot-gen2/tree/main/wiki/pages/Console,%20Logging%20and%20Image%20Config.md
+
+# Log _all_ encounters (and not just shiny ones) to the stats database.
+# This doesn't impact performance much, but it means that the database
+# file (`stats.db` in the profile directory) will grow much quicker.
+#
+# It adds about 200 byte for each encounter. So for each 1 million
+# encounters, the database would have a size of about 190 MB.
+# The dashboard's charts, DV records and recent encounters need it. With
+# `false`, only shinies (and custom catch filter matches) are stored.
+log_encounters: true
+
+# Write this profile's statistics into another profile's database instead of its own, by
+# naming that profile (its folder in `profiles/`). For example, set this to the name of
+# your Crystal profile in your Yellow profile to see the encounters of both games in one
+# place (dashboard, totals, Pokédex progress.) Each encounter records which game it is
+# from, and each game keeps its own shiny phase.
+# Leave it empty ("") to use this profile's own `stats.db`.
+shared_stats_database: ""
+
+# Show a desktop notification if a shiny, roamer, or Pokémon matching your
+# Custom Catch Filters is encountered, or the bot is switched to manual
+# mode.
+desktop_notifications: true
+
+# Log information about wild encounters (or gift Pokémon) to the console.
+log_encounters_to_console: true
+
+# Save .pk2 files (.pk1 on Gen 1 games, .pk3 on Gen 3 games) that can be used with PKHeX.
+# These are stored in the `pokemon/` directory inside the profile directory.
+save_pk2:
+  # Create .pk2 files for Shiny encounters
+  shiny: true
+  # Create .pk2 files for Pokémon that match your custom catch filters.
+  custom: true
+
+# Save short GIF clips of the start of a battle whenever a Shiny is
+# encountered. These are saved in `screenshots/gifs/` in the profile
+# directory.
+# If you're using the Discord integration, these GIFs will then also
+# be added to Shiny notifications.
+shiny_gifs: true

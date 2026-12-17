@@ -1,0 +1,314 @@
+import hashlib
+from dataclasses import dataclass
+from enum import Enum
+from pathlib import Path
+from typing import BinaryIO
+
+from modules.runtime import get_base_path
+
+ROMS_DIRECTORY = get_base_path() / "roms"
+
+CUSTOM_ROM_HASHES: set[str] | None = None
+
+
+class ROMLanguage(Enum):
+    English = "E"
+    French = "F"
+    German = "D"
+    Italian = "I"
+    Japanese = "J"
+    Spanish = "S"
+
+    def __str__(self):
+        return self.value
+
+
+GB_GAME_NAME_MAP = {
+    "POKEMON YELLOW": "Pokémon Yellow",
+    "POKEMON RED": "Pokémon Red",
+    "POKEMON BLUE": "Pokémon Blue",
+    "PM_CRYSTAL": "Pokémon Crystal",
+    "POKEMON_GLD": "Pokémon Gold",
+    "POKEMON_SLV": "Pokémon Silver",
+}
+
+# Gen 1 headers have no game code (their title fills the whole title area), so these are the
+# games' product codes (DMG-APxE), which the rest of the bot uses like the GBA game codes.
+GEN1_GAME_CODES = {
+    "POKEMON YELLOW": "APS",
+    "POKEMON RED": "APA",
+    "POKEMON BLUE": "APE",
+}
+
+GB_ROMS = {
+    "cc7d03262ebfaf2f06772c1a480c7d9d5f4a38e1": ("Pokémon Yellow", 0, ROMLanguage.English),
+    "ea9bcae617fdf159b045185467ae58b2e4a48b9a": ("Pokémon Red", 0, ROMLanguage.English),
+    "d7037c83e1ae5b39bde3c30787637ba1d4c48ce2": ("Pokémon Blue", 0, ROMLanguage.English),
+    "f4cd194bdee0d04ca4eac29e09b8e4e9d818c133": ("Pokémon Crystal", 0, ROMLanguage.English),
+    "f2f52230b536214ef7c9924f483392993e226cfb": ("Pokémon Crystal", 1, ROMLanguage.English),
+    "a0fc810f1d4e124434f7be2c989ab5b5892ddf36": ("Pokémon Crystal (Australia)", 1, ROMLanguage.English),
+    "d8b8a3600a465308c9953dfa04f0081c05bdcb94": ("Pokémon Gold", 0, ROMLanguage.English),
+    "49b163f7e57702bc939d642a18f591de55d92dae": ("Pokémon Silver", 0, ROMLanguage.English),
+}
+
+
+@dataclass
+class ROM:
+    file: Path
+    game_name: str
+    game_title: str
+    game_code: str
+    language: ROMLanguage
+    maker_code: str
+    revision: int
+
+    @property
+    def short_game_name(self) -> str:
+        return self.game_name.replace("Pokémon ", "")
+
+    @property
+    def is_rse(self) -> bool:
+        return self.game_title in ["POKEMON RUBY", "POKEMON SAPP", "POKEMON EMER"]
+
+    @property
+    def is_rs(self) -> bool:
+        return self.game_title in ["POKEMON RUBY", "POKEMON SAPP"]
+
+    @property
+    def is_emerald(self) -> bool:
+        return self.game_title == "POKEMON EMER"
+
+    @property
+    def is_ruby(self) -> bool:
+        return self.game_title == "POKEMON RUBY"
+
+    @property
+    def is_sapphire(self) -> bool:
+        return self.game_title == "POKEMON SAPP"
+
+    @property
+    def is_frlg(self) -> bool:
+        return self.game_title in ["POKEMON FIRE", "POKEMON LEAF"]
+
+    @property
+    def is_fr(self) -> bool:
+        return self.game_title == "POKEMON FIRE"
+
+    @property
+    def is_lg(self) -> bool:
+        return self.game_title == "POKEMON LEAF"
+
+    @property
+    def is_crystal(self) -> bool:
+        return self.game_title == "PM_CRYSTAL"
+
+    @property
+    def is_gold(self) -> bool:
+        return self.game_title == "POKEMON_GLD"
+
+    @property
+    def is_silver(self) -> bool:
+        return self.game_title == "POKEMON_SLV"
+
+    @property
+    def is_gs(self) -> bool:
+        return self.is_gold or self.is_silver
+
+    @property
+    def is_yellow(self) -> bool:
+        return self.game_title == "POKEMON YELLOW"
+
+    @property
+    def is_red(self) -> bool:
+        return self.game_title == "POKEMON RED"
+
+    @property
+    def is_blue(self) -> bool:
+        return self.game_title == "POKEMON BLUE"
+
+    @property
+    def is_gen1(self) -> bool:
+        return self.is_yellow or self.is_red or self.is_blue
+
+    @property
+    def is_gb(self) -> bool:
+        """Game Boy (Color) game, i.e. Gen 1 or Gen 2."""
+        return self.is_gen1 or self.is_gen2
+
+    @property
+    def generation(self) -> int:
+        if self.is_gen1:
+            return 1
+        if self.is_gen2:
+            return 2
+        return 3
+
+    @property
+    def is_gen3(self) -> bool:
+        return self.is_rse or self.is_frlg
+
+    @property
+    def is_gen2(self) -> bool:
+        return self.is_crystal or self.is_gs
+
+    @property
+    def id(self) -> str:
+        return f"{self.game_code}{self.language.value}{self.revision}"
+
+
+class InvalidROMError(Exception):
+    pass
+
+
+rom_cache: dict[str, ROM] = {}
+
+
+def list_available_roms(force_recheck: bool = False) -> list[ROM]:
+    """
+    This scans all files in the `roms/` directory and returns any entry that might
+    be a valid GB(C) ROM, along with some metadata that could be extracted from the
+    ROM header.
+
+    The GB(C) ROM header is described here:
+    https://gbdev.gg8.se/wiki/articles/The_Cartridge_Header
+
+    :param force_recheck: Whether to ignore the cached ROM list that is generated
+                          the first time this function is called. This might be a
+                          bit slow if there are a lot of ROMs available; mostly
+                          because of the expensive SHA1 hash of every file.
+    :return: List of all the valid ROMS that have been found
+    """
+    global rom_cache
+
+    if force_recheck:
+        rom_cache.clear()
+
+    if not ROMS_DIRECTORY.is_dir():
+        raise RuntimeError(f"Directory {str(ROMS_DIRECTORY)} does not exist!")
+
+    result = []
+    for file in ROMS_DIRECTORY.iterdir():
+        if file.is_file():
+            try:
+                rom = load_rom_data(file)
+                if rom.is_gen2 or rom.is_gen1:
+                    result.append(rom)
+            except InvalidROMError:
+                pass
+    return result
+
+
+def _load_custom_rom_hashes() -> set[str]:
+    """
+    Users can allow ROMs that are not in our list of known-good dumps (e.g. hacks or bad dumps)
+    by putting their SHA1 hash or file name (or `*` for everything) into
+    `profiles/extra_allowed_roms.txt`, one per line.
+    """
+    global CUSTOM_ROM_HASHES
+    custom_rom_hashes_file = get_base_path() / "profiles" / "extra_allowed_roms.txt"
+    if CUSTOM_ROM_HASHES is None:
+        CUSTOM_ROM_HASHES = set()
+        if custom_rom_hashes_file.exists():
+            with open(custom_rom_hashes_file, "r") as custom_rom_hashes_file_handle:
+                for line in custom_rom_hashes_file_handle.readlines():
+                    if line.strip() != "":
+                        CUSTOM_ROM_HASHES.add(line.strip().lower())
+    return CUSTOM_ROM_HASHES
+
+
+def _is_custom_allowed_rom(file: Path, sha1_hash: str) -> bool:
+    custom_hashes = _load_custom_rom_hashes()
+    return sha1_hash in custom_hashes or file.name.lower() in custom_hashes or "*" in custom_hashes
+
+
+def _load_gb_rom(file: Path, handle: BinaryIO) -> ROM:
+    handle.seek(0x134)
+    title_area = handle.read(15)
+    # Gen 1 titles use the whole 15-byte title area ('POKEMON YELLOW'), so they are checked first.
+    gen1_title = title_area.rstrip(b"\x00").decode("ascii", errors="replace")
+    if gen1_title in GEN1_GAME_CODES:
+        return _load_gen1_rom(file, handle, gen1_title)
+
+    handle.seek(0x134)
+    game_title = handle.read(11).rstrip(b"\x00").decode("ascii")
+    # On GBC games, the last 4 bytes of the 15-byte title area hold the manufacturer/game
+    # code (`BYTE` for Crystal, `AAUE`/`AAXE` for Gold/Silver), with the last letter
+    # indicating the region -- just like the game code on GBA ROMs.
+    maker_code = handle.read(4).decode("ascii", errors="replace")
+
+    handle.seek(0x14C)
+    revision = handle.read(1)[0]
+
+    handle.seek(0x0)
+    sha1 = hashlib.sha1()
+    sha1.update(handle.read())
+    rom_hash = sha1.hexdigest()
+
+    if game_title not in GB_GAME_NAME_MAP:
+        raise InvalidROMError(f"Unsupported game: {game_title}")
+
+    try:
+        language = ROMLanguage(maker_code[3])
+    except (ValueError, IndexError):
+        language = ROMLanguage.English
+    game_code = maker_code[:3]
+
+    if rom_hash in GB_ROMS:
+        game_name, revision, language = GB_ROMS[rom_hash]
+    elif _is_custom_allowed_rom(file, rom_hash):
+        game_name = f"Unsupported {GB_GAME_NAME_MAP[game_title].replace('Pokémon ', '')}"
+        if revision > 0:
+            game_name += f" (Rev {revision})"
+    else:
+        raise InvalidROMError("ROM not supported.")
+
+    return ROM(file, f"{game_name} ({language.value})", game_title, game_code, language, maker_code, revision)
+
+
+def _load_gen1_rom(file: Path, handle: BinaryIO, game_title: str) -> ROM:
+    handle.seek(0x14C)
+    revision = handle.read(1)[0]
+
+    handle.seek(0x0)
+    rom_hash = hashlib.sha1(handle.read()).hexdigest()
+
+    language = ROMLanguage.English
+    if rom_hash in GB_ROMS:
+        game_name, revision, language = GB_ROMS[rom_hash]
+    elif _is_custom_allowed_rom(file, rom_hash):
+        game_name = f"Unsupported {GB_GAME_NAME_MAP[game_title].replace('Pokémon ', '')}"
+        if revision > 0:
+            game_name += f" (Rev {revision})"
+    else:
+        raise InvalidROMError("ROM not supported.")
+
+    game_code = GEN1_GAME_CODES[game_title]
+    return ROM(file, f"{game_name} ({language.value})", game_title, game_code, language, "01", revision)
+
+
+def load_rom_data(file: Path) -> ROM:
+    # Prefer cached data, so we can skip the expensive stuff below
+    global rom_cache
+    if str(file) in rom_cache:
+        return rom_cache[str(file)]
+
+    # GBA cartridge headers are 0xC0 bytes long and GB(C) headers are even longer, so any
+    # files smaller than that cannot be a ROM.
+    if file.stat().st_size < 0xC0:
+        raise InvalidROMError("This does not seem to be a valid ROM (file size too small.)")
+
+    with open(file, "rb") as handle:
+        # The byte at location 0xB2 must have value 0x96 in valid GBA ROMs
+        handle.seek(0xB2)
+        gba_magic_number = handle.read(1)
+        if gba_magic_number == b"\x96":
+            raise InvalidROMError(f"`{file.name}` is a Game Boy Advance game; this bot only plays Gen 1 and Gen 2.")
+
+        # GB(C) ROMs contain the Nintendo logo, which starts with 0xCEED6666
+        handle.seek(0x104)
+        gb_magic_string = handle.read(4)
+        if gb_magic_string == b"\xce\xed\x66\x66":
+            rom_cache[str(file)] = _load_gb_rom(file, handle)
+            return rom_cache[str(file)]
+
+    raise InvalidROMError(f"File `{file.name}` does not seem to be a valid ROM (magic number missing.)")

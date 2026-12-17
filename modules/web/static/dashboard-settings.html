@@ -1,0 +1,972 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Settings · Encounter dashboard</title>
+    <link rel="icon" type="image/svg+xml" href="/static/dashboard-icon.svg">
+    <link rel="stylesheet" href="/static/dashboard-common.css">
+</head>
+<body>
+<main>
+    <header>
+        <div class="title-row">
+            <h1>Settings <span class="profile" id="profile"></span></h1>
+        </div>
+        <div class="page-sub" id="page-sub" style="display: none">For profile <strong id="profile-name"></strong><span id="profile-active-note"></span>.
+            Switch profiles on <a href="/dashboard/profiles">Profiles</a>; the bot mode and speed are on <a href="/dashboard/play">Play</a>.</div>
+        <div class="status"><span class="dot" id="status-dot"></span><span id="status-text">Loading…</span></div>
+    </header>
+
+    <div class="banner" id="error-banner"></div>
+
+    <!-- One offer to restart, once something the bot only reads when it starts was saved. -->
+    <div class="restart-bar" id="restart-bar" role="status" style="display: none">
+        <div class="restart-row">
+            <span id="restart-text"></span>
+            <button class="action primary" id="restart-now" type="button">Restart the bot</button>
+        </div>
+        <div class="message" id="restart-message"></div>
+    </div>
+
+    <section class="card" id="unavailable-card" style="display: none; margin-bottom: 12px"></section>
+
+    <div class="stack" id="settings" style="display: none">
+        <section class="card">
+            <h2>When the bot finds a shiny</h2>
+            <div class="stack" style="gap: 10px">
+                <label class="check" style="align-items: flex-start"><input type="radio" name="shiny-action" value="catch" id="shiny-catch">
+                    <span><strong>Catch it</strong> and keep hunting: the bot throws Poké Balls (the best it has, never a
+                        Master Ball) until it is caught. If it runs out of balls, it stops.</span></label>
+                <label class="check" style="margin-left: 26px"><input type="checkbox" id="shiny-save-game">
+                    Save the game after catching it</label>
+                <label class="check" style="align-items: flex-start"><input type="radio" name="shiny-action" value="stop" id="shiny-stop">
+                    <span><strong>Stop</strong> and switch to Manual mode, so you can catch it yourself.</span></label>
+            </div>
+            <p class="note">The same goes for Pokémon that match a custom catch filter. Soft Resets and Rock Smash always
+                stop, since the next reset would lose the Pokémon. Saved as <code>auto_catch</code> and
+                <code>save_after_catching</code> in <code id="shiny-path">battle.yml</code>, with a backup of the old file;
+                the bot uses them from the next shiny on, without a restart.</p>
+            <div class="actions">
+                <button class="action primary" id="shiny-save" type="button" disabled>Save</button>
+            </div>
+            <div class="message" id="shiny-message"></div>
+        </section>
+
+        <div class="grid pair">
+            <section class="card" id="bot-api">
+                <h2>Bot API</h2>
+                <p class="muted" style="margin-top: 0">The bot's HTTP server. The <a href="/dashboard/play">Play</a>,
+                    <a href="/dashboard/trainer">Trainer</a> and <a href="/dashboard/guide">Guide</a> pages and the bot's mode
+                    in the status bar need it. Used once the bot and then this dashboard have restarted.</p>
+                <label class="check"><input type="checkbox" id="http_server-http_server.enable"> On, at <code id="http-address">…</code></label>
+                <div class="actions" style="margin-top: 10px">
+                    <button class="action primary" id="http_server-save" type="button" disabled>Save</button>
+                    <span class="path" id="http_server-path"></span>
+                </div>
+                <div class="message" id="http_server-message"></div>
+            </section>
+
+            <section class="card">
+                <h2>Video</h2>
+                <p class="muted" style="margin-top: 0">The picture on the <a href="/dashboard/play">Play</a> page. Saved as
+                    <code>live_view</code> in <code id="video-path">http.yml</code>; the bot uses it from its next start.</p>
+                <label class="check"><input type="checkbox" id="video-enable"> Video on</label>
+                <div class="field" style="margin-top: 10px; max-width: 240px">
+                    <label for="video-fps">Frames per second</label>
+                    <select class="input" id="video-fps"></select>
+                </div>
+                <div class="note" id="video-note"></div>
+                <div class="actions" style="margin-top: 10px">
+                    <button class="action primary" id="video-save" type="button" disabled>Save</button>
+                </div>
+                <div class="message" id="video-message"></div>
+            </section>
+
+            <section class="card">
+                <h2>Catch block list</h2>
+                <p class="muted" style="margin-top: 0">Shinies of these Pokémon are not caught: the bot carries on (and,
+                    with Discord set up, says so). Used from the next encounter on.</p>
+                <div class="chips" id="block-chips"></div>
+                <div class="actions" style="margin-top: 10px">
+                    <input class="input" id="block-add-name" list="species-names" placeholder="Pokémon name" aria-label="Pokémon to add" style="max-width: 220px">
+                    <button class="action" id="block-add" type="button">Add</button>
+                    <datalist id="species-names"></datalist>
+                </div>
+                <div class="actions" style="margin-top: 10px">
+                    <button class="action primary" id="catch_block-save" type="button" disabled>Save</button>
+                    <span class="path" id="catch_block-path"></span>
+                </div>
+                <div class="message" id="catch_block-message"></div>
+            </section>
+
+            <section class="card">
+                <h2>Discord</h2>
+                <p class="muted" style="margin-top: 0">A message in your Discord channel for each shiny. More messages
+                    (milestones, phase summaries) are under Advanced, in <code>discord.yml</code>. Used from the bot's next start.</p>
+                <div class="field" style="margin-bottom: 10px">
+                    <label for="discord-global_webhook_url">Webhook URL (Discord: channel settings › Integrations › Webhooks)</label>
+                    <input class="input" id="discord-global_webhook_url" type="url" placeholder="https://discord.com/api/webhooks/…" autocomplete="off" spellcheck="false">
+                </div>
+                <label class="check"><input type="checkbox" id="discord-shiny_pokemon_encounter.enable"> Post a message for each shiny</label>
+                <div class="fields" style="margin-top: 10px">
+                    <div class="field">
+                        <label for="discord-shiny_pokemon_encounter.ping_mode">Ping</label>
+                        <select class="input" id="discord-shiny_pokemon_encounter.ping_mode">
+                            <option value="">Nobody</option>
+                            <option value="user">A user</option>
+                            <option value="role">A role</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="discord-shiny_pokemon_encounter.ping_id">User or role ID</label>
+                        <input class="input" id="discord-shiny_pokemon_encounter.ping_id" autocomplete="off" spellcheck="false">
+                    </div>
+                </div>
+                <div class="actions">
+                    <button class="action primary" id="discord-save" type="button" disabled>Save</button>
+                    <span class="path" id="discord-path"></span>
+                </div>
+                <div class="message" id="discord-message"></div>
+            </section>
+
+            <section class="card">
+                <h2>Training battles</h2>
+                <p class="muted" style="margin-top: 0">What the <a href="https://github.com/dst-evo/pokebot-gen2/blob/main/wiki/pages/Bot%20Modes.md" target="_blank" rel="noopener">Training mode</a>
+                    does in battle. Used from the bot's next start.</p>
+                <div class="fields">
+                    <div class="field">
+                        <label for="battle-hp_threshold">Go and heal below (% HP)</label>
+                        <input class="input" id="battle-hp_threshold" type="number" min="0" max="100" step="1">
+                    </div>
+                    <div class="field">
+                        <label for="battle-new_move">Wants to learn a fifth move</label>
+                        <select class="input" id="battle-new_move">
+                            <option value="stop">Stop (Manual mode)</option>
+                            <option value="cancel">Don't learn it</option>
+                            <option value="learn_best">Replace the weakest move</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="battle-faint_action">The Pokémon in battle faints</label>
+                        <select class="input" id="battle-faint_action">
+                            <option value="flee">Flee</option>
+                            <option value="rotate">Send out the next one</option>
+                            <option value="stop">Stop (Manual mode)</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="battle-lead_cannot_battle_action">It has no attacking move left</label>
+                        <select class="input" id="battle-lead_cannot_battle_action">
+                            <option value="flee">Flee</option>
+                            <option value="rotate">Send out the next one</option>
+                            <option value="stop">Stop (Manual mode)</option>
+                        </select>
+                    </div>
+                </div>
+                <label class="check"><input type="checkbox" id="battle-stop_evolution"> Cancel evolutions</label>
+                <div class="actions" style="margin-top: 10px">
+                    <button class="action primary" id="battle-save" type="button" disabled>Save</button>
+                    <span class="path" id="battle-path"></span>
+                </div>
+                <div class="message" id="battle-message"></div>
+            </section>
+
+            <section class="card" id="statistics">
+                <h2>Statistics</h2>
+                <p class="muted" style="margin-top: 0">What the bot keeps in the profile's stats database. Totals per
+                    Pokémon and the shiny phase are counted either way. Used from the bot's next start.</p>
+                <label class="check" style="align-items: flex-start"><input type="checkbox" id="logging-log_encounters">
+                    <span>Log every encounter, not only shinies. The charts, DV records and recent encounters on
+                        <a href="/dashboard">Live</a> and <a href="/dashboard/history">History</a> need it. About 200 bytes
+                        per encounter (190 MB per million).</span></label>
+                <div class="actions" style="margin-top: 10px">
+                    <button class="action primary" id="logging-save" type="button" disabled>Save</button>
+                    <span class="path" id="logging-path"></span>
+                </div>
+                <div class="message" id="logging-message"></div>
+            </section>
+
+            <section class="card">
+                <h2>Time of day</h2>
+                <p class="muted" style="margin-top: 0">Pokémon Crystal only. Some Pokémon only appear in the morning, during
+                    the day or at night. A fixed time stops the game's clock there. Used from the bot's next start.</p>
+                <div class="field" style="max-width: 320px">
+                    <label for="clock-gen2_time_of_day">Game clock</label>
+                    <select class="input" id="clock-gen2_time_of_day">
+                        <option value="real">Real time (this computer's clock)</option>
+                        <option value="morning">Always morning (7:00)</option>
+                        <option value="day">Always day (14:00)</option>
+                        <option value="night">Always night (22:00)</option>
+                    </select>
+                </div>
+                <div class="actions" style="margin-top: 10px">
+                    <button class="action primary" id="clock-save" type="button" disabled>Save</button>
+                    <span class="path" id="clock-path"></span>
+                </div>
+                <div class="message" id="clock-message"></div>
+            </section>
+        </div>
+
+        <div class="message warn" id="obs-warning" style="display: none"></div>
+
+        <section class="card" id="services-card" style="display: none">
+            <h2>Services</h2>
+            <div id="services"></div>
+            <div class="message" id="services-message"></div>
+            <pre class="log" id="log" style="display: none"></pre>
+        </section>
+
+
+        <details class="card advanced" id="advanced">
+            <summary><h2>Advanced: config files</h2><span class="muted">Every setting, as YAML</span></summary>
+            <p class="muted">The bot reads these when it starts. A file in the profile's own folder
+                replaces the shared one in <code>profiles/</code>. Every save is checked the same way the bot checks it, and
+                the old version is kept as a backup.</p>
+            <div class="editor-layout">
+                <div class="file-list" id="file-list"></div>
+                <div>
+                    <div class="editor-head">
+                        <div class="tabs" id="scope-tabs">
+                            <button data-scope="shared" type="button">Shared</button>
+                            <button data-scope="profile" type="button">This profile only</button>
+                        </div>
+                        <span class="path" id="editor-path"></span>
+                    </div>
+                    <div class="note" id="editor-note" style="margin: 0 0 8px"></div>
+                    <div class="message warn missing-box" id="missing-box" style="display: none"><span id="missing-text"></span><button class="action" id="missing-add" type="button">Add with defaults</button></div>
+                    <textarea class="code" id="editor" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="File contents" disabled></textarea>
+                    <div class="actions" style="margin-top: 8px">
+                        <button class="action primary" id="file-save" type="button" disabled>Save</button>
+                        <button class="action" id="file-validate" type="button" disabled>Check</button>
+                        <button class="action" id="file-revert" type="button" disabled>Undo changes</button>
+                        <select class="input" id="file-backups" aria-label="Load a backup" disabled></select>
+                        <button class="action danger" id="file-delete" type="button" style="display: none">Remove this profile's file</button>
+                    </div>
+                    <div class="message" id="file-message"></div>
+                </div>
+            </div>
+        </details>
+    </div>
+</main>
+
+<script src="/static/dashboard-common.js"></script>
+<script>
+    initMenu("settings");
+
+    let status = null;
+    let currentName = null;
+    let currentScope = "shared";
+    let currentFile = null;     // the answer of /control/file for the open file
+    let savedContent = "";      // what is on disk (or the starting point), to know whether there are unsaved changes
+    let logService = null;
+
+    // With ?profile=<name> (from the Profiles page), this page edits that profile's config files,
+    // while the bot keeps running with its own. Requests about config files say which profile.
+    const PROFILE_PARAM = new URLSearchParams(location.search).get("profile");
+
+    function settingsRequest(path, body) {
+        if (!PROFILE_PARAM) return controlRequest(path, body);
+        return controlRequest(`${path}${path.includes("?") ? "&" : "?"}profile=${encodeURIComponent(PROFILE_PARAM)}`, body);
+    }
+
+    /** Whether this page shows the profile the bot runs with (restarting applies to that one.) */
+    function isRunningProfile() {
+        return status !== null && status.profile === status.running_profile;
+    }
+
+    /**
+     * Whether a saved file (its path, as the helper gives it) is one the running bot reads: anything,
+     * on the running profile's page; on another profile's page, the shared files in profiles/.
+     */
+    function concernsRunningBot(path = "") {
+        return isRunningProfile() || !path.startsWith(`profiles/${status.profile}/`);
+    }
+
+    /** What a card says after saving something the bot reads when it starts. */
+    function appliesAtStart(path = "") {
+        if (isRunningProfile()) return "The bot uses it from its next start.";
+        return concernsRunningBot(path)
+            ? "This is the shared file, so it applies to every profile without its own: the bot uses it from its next start."
+            : `Used when the bot starts with ${status.profile}.`;
+    }
+
+    // --- The one restart offer ----------------------------------------------------------------
+
+    const restartNeeds = new Set();   // "bot", and "dashboard" once the Bot API was switched
+
+    function needRestart(what = "bot", path = "") {
+        if (!concernsRunningBot(path)) return;
+        restartNeeds.add("bot");
+        if (what === "dashboard") restartNeeds.add("dashboard");
+        renderRestartBar();
+    }
+
+    function renderRestartBar() {
+        if (!restartNeeds.size) {
+            $("restart-bar").style.display = "none";
+            return;
+        }
+        const both = restartNeeds.has("dashboard");
+        $("restart-text").textContent = both
+            ? "Saved. The bot, and then this dashboard, use the new settings once they have restarted."
+            : "Saved. The bot uses the new settings from its next start.";
+        $("restart-now").textContent = both ? "Restart the bot and the dashboard" : "Restart the bot now";
+        $("restart-now").style.display = status.systemd ? "" : "none";
+        $("restart-bar").style.display = "";
+    }
+
+    async function restartNow() {
+        if (restartNeeds.has("dashboard")) {
+            await restartBotAndDashboard();
+            return;
+        }
+        if (await restartBot("restart-message", "The settings you saved are read when the bot starts.")) {
+            restartNeeds.clear();
+            renderRestartBar();
+        }
+    }
+
+    // --- Services -------------------------------------------------------------------------
+
+    function serviceState(service) {
+        if (!service.available) return ["", "not installed"];
+        const since = service.since ? ` since ${service.since}` : "";
+        if (service.active === "active") return ["live", `running${since}`];
+        if (service.active === "activating" || service.active === "reloading") return ["idle", "starting…"];
+        if (service.active === "deactivating") return ["idle", "stopping…"];
+        if (service.active === "failed") return ["error", `failed${since}`];
+        return ["", service.active || "stopped"];
+    }
+
+    function renderServices() {
+        const services = status.services || [];
+        // Without systemd (a PC) there is nothing to start or stop from here.
+        $("services-card").style.display = status.systemd ? "" : "none";
+        if (!status.systemd) return;
+        if (!services.length) {
+            $("services").innerHTML = '<div class="empty">No services to start or stop from here: the control helper was started without <code>--service</code> (see <code>python control.py --help</code>).</div>';
+            return;
+        }
+        $("services").innerHTML = services.map(service => {
+            const [dot, text] = serviceState(service);
+            const label = SERVICE_LABELS[service.name] || service.name;
+            const disabled = service.available ? "" : " disabled";
+            const actions = service.actions || [];
+            const running = service.active === "active";
+            let buttons = "";
+            if (actions.includes("restart")) buttons += `<button class="action" data-action="restart" type="button"${disabled}>Restart</button>`;
+            if (running && actions.includes("stop")) buttons += `<button class="action" data-action="stop" type="button"${disabled}>Stop</button>`;
+            if (!running && actions.includes("start")) buttons += `<button class="action" data-action="start" type="button"${disabled}>Start</button>`;
+            buttons += `<button class="action" data-action="logs" type="button"${disabled}>${logService === service.name ? "Hide log" : "Log"}</button>`;
+            return `<div class="service-row" data-service="${escapeHtml(service.name)}">
+                <div class="name">${escapeHtml(label)} <span class="muted" style="font-weight: 400">${escapeHtml(service.name)}</span></div>
+                <div class="state"><span class="dot ${dot}"></span>${escapeHtml(text)}</div>
+                <div class="actions">${buttons}</div>
+            </div>`;
+        }).join("");
+
+        $("services").querySelectorAll(".service-row").forEach(row => {
+            const name = row.dataset.service;
+            const label = SERVICE_LABELS[name] || name;
+            row.querySelectorAll("button[data-action]").forEach(button => {
+                const action = button.dataset.action;
+                if (action === "logs") {
+                    button.addEventListener("click", () => toggleLog(name));
+                    return;
+                }
+                button.addEventListener("click", async () => {
+                    if (name === "pokebot" && action === "restart") {
+                        clearMessage("services-message");
+                        await restartBot("services-message");
+                        refreshStatus();
+                        return;
+                    }
+                    const verb = {restart: "Restart", stop: "Stop", start: "Start"}[action];
+                    const what = {
+                        "pokebot-dashboard": "This page reconnects in a few seconds.",
+                        "pokebot-control": "Nothing can be changed here for a few seconds.",
+                        "pokebot": action === "stop" ? "The bot saves its state when it stops. It stays stopped until you start it again." : "",
+                    }[name] || "";
+                    if (await confirmAction(`${verb} the ${label.toLowerCase()}?`, `<p>${escapeHtml(what)}</p>`, verb, action === "stop" ? "confirm" : "primary")) {
+                        await serviceAction(name, label, action);
+                    }
+                });
+            });
+        });
+    }
+
+    async function serviceAction(name, label, action) {
+        clearMessage("services-message");
+        try {
+            await controlRequest(`service/${encodeURIComponent(name)}/${action}`, {});
+            const done = {restart: "is restarting", stop: "is stopping", start: "is starting"}[action];
+            const extra = name === "pokebot" ? "" : " This page reconnects in a few seconds.";
+            if (name === "pokebot") refreshStatusBar();
+            showMessage("services-message", "ok", `${label} ${done}.${extra}`);
+            setTimeout(refreshStatus, 2500);
+            setTimeout(refreshStatus, 8000);
+        } catch (error) {
+            showMessage("services-message", "error", error.message);
+        }
+    }
+
+    async function toggleLog(name) {
+        if (logService === name) {
+            logService = null;
+            $("log").style.display = "none";
+            renderServices();
+            return;
+        }
+        logService = name;
+        renderServices();
+        $("log").style.display = "";
+        $("log").textContent = "Loading…";
+        try {
+            const data = await controlRequest(`service/${encodeURIComponent(name)}/logs?lines=200`);
+            $("log").textContent = data.log || "(empty)";
+            $("log").scrollTop = $("log").scrollHeight;
+        } catch (error) {
+            $("log").textContent = error.message;
+        }
+    }
+
+    // --- Profile -----------------------------------------------------------------------------
+
+    function renderProfile() {
+        $("page-sub").style.display = "";
+        $("profile-name").textContent = status.profile;
+        const active = status.run_options.profile;
+        if (!isRunningProfile()) {
+            $("profile-active-note").innerHTML = `, which isn't running: changes are used when the bot starts with it
+                (the bot runs <a href="/dashboard/settings">${escapeHtml(status.running_profile)}</a>)`;
+        } else {
+            $("profile-active-note").textContent = active && active !== status.profile
+                ? ` (the bot starts with ${active} next time: the services haven't restarted yet)`
+                : "";
+        }
+    }
+
+    // --- Video (live_view in http.yml) --------------------------------------------------------
+
+    const FPS_CHOICES = [1, 2, 5, 10, 15, 20, 30];
+    let liveView = null;     // {enable, fps}, as the bot uses them
+
+    async function refreshVideo() {
+        try {
+            const result = await settingsRequest("live_view");
+            liveView = {enable: result.values["live_view.enable"], fps: result.values["live_view.fps"]};
+            $("video-path").textContent = result.path;
+        } catch (error) {
+            showMessage("video-message", "error", `Can't read http.yml: ${error.message}`);
+            return;
+        }
+        const fps = Number(liveView.fps);
+        const choices = FPS_CHOICES.includes(fps) ? FPS_CHOICES : [...FPS_CHOICES, fps].sort((a, b) => a - b);
+        $("video-fps").innerHTML = choices.map(value => `<option value="${value}">${value}</option>`).join("");
+        $("video-fps").value = String(fps);
+        $("video-enable").checked = liveView.enable;
+        updateVideoControls();
+    }
+
+    function updateVideoControls() {
+        if (!liveView) return;
+        $("video-fps").disabled = !$("video-enable").checked;
+        $("video-save").disabled = $("video-enable").checked === liveView.enable && Number($("video-fps").value) === Number(liveView.fps);
+        $("video-note").textContent = $("video-enable").checked
+            ? `The bot sends up to ${$("video-fps").value} frames per second, and only when the picture changes. 10-15 is good for playing.`
+            : "No picture on the Play page.";
+    }
+
+    async function saveVideo() {
+        clearMessage("video-message");
+        $("video-save").disabled = true;
+        try {
+            const result = await settingsRequest("live_view", {enable: $("video-enable").checked, fps: Number($("video-fps").value)});
+            $("video-path").textContent = result.path;
+            showMessage("video-message", "ok", `Saved in ${result.path}. ${appliesAtStart(result.path)}`);
+            needRestart("bot", result.path);
+        } catch (error) {
+            showMessage("video-message", "error", error.message);
+        }
+        await refreshVideo();
+    }
+
+    // --- Catching (auto_catch and save_after_catching in battle.yml) -----------------------
+
+    let catching = null;     // the answer of /control/catching
+
+    function chosenCatching() {
+        return {auto_catch: $("shiny-catch").checked, save_after_catching: $("shiny-save-game").checked};
+    }
+
+    function catchingChanged() {
+        if (!catching) return false;
+        const chosen = chosenCatching();
+        return chosen.auto_catch !== catching.values.auto_catch
+            || chosen.save_after_catching !== catching.values.save_after_catching;
+    }
+
+    async function refreshCatching() {
+        try {
+            catching = await settingsRequest("catching");
+        } catch (error) {
+            showMessage("shiny-message", "error", error.message);
+            return;
+        }
+        $(catching.values.auto_catch ? "shiny-catch" : "shiny-stop").checked = true;
+        $("shiny-save-game").checked = catching.values.save_after_catching;
+        $("shiny-path").textContent = catching.path;
+        updateCatchingControls();
+    }
+
+    function updateCatchingControls() {
+        $("shiny-save-game").disabled = !$("shiny-catch").checked;
+        $("shiny-save").disabled = !catchingChanged();
+    }
+
+    async function saveCatching() {
+        clearMessage("shiny-message");
+        const chosen = chosenCatching();
+        try {
+            const data = await settingsRequest("catching", chosen);
+            showMessage("shiny-message", "ok", chosen.auto_catch
+                ? `Saved in ${data.path}. From the next shiny on, the bot catches it and keeps hunting.`
+                : `Saved in ${data.path}. The bot stops at the next shiny.`);
+        } catch (error) {
+            showMessage("shiny-message", "error", error.message);
+        }
+        await refreshCatching();
+        // The file changed: the editor below shows the new version when it is opened again.
+        if (currentName === "battle.yml" && $("editor").value === savedContent) openFile(currentName, currentScope);
+    }
+
+    // --- Forms for single settings (/control/settings/<group>) ------------------------------
+    //
+    // Each form's inputs are named <group>-<setting>, its Save button <group>-save, and so on. The
+    // helper checks the values the way the bot does, and keeps the file's comments.
+
+    const forms = {};
+
+    function makeForm(group, options = {}) {
+        const form = {group, loaded: null, special: options.special || {}, applies: options.applies || appliesAtStart, restart: options.restart};
+        form.inputs = () => [...document.querySelectorAll(`[id^="${group}-"]`)]
+            .filter(element => element.matches("input, select") && !element.closest(".actions"));
+        form.read = () => {
+            const values = {};
+            for (const element of form.inputs()) {
+                const key = element.id.slice(group.length + 1);
+                if (element.type === "checkbox") values[key] = element.checked;
+                else if (element.type === "number") values[key] = element.value === "" ? null : Number(element.value);
+                else if (element.tagName === "SELECT" && element.value === "" ) values[key] = null;
+                else values[key] = key.endsWith("ping_id") ? (element.value.trim() || null) : element.value.trim();
+            }
+            for (const [key, special] of Object.entries(form.special)) values[key] = special.get();
+            return values;
+        };
+        form.write = values => {
+            for (const element of form.inputs()) {
+                const key = element.id.slice(group.length + 1);
+                if (!(key in values)) continue;
+                if (element.type === "checkbox") element.checked = Boolean(values[key]);
+                else element.value = values[key] ?? "";
+            }
+            for (const [key, special] of Object.entries(form.special)) special.set(values[key]);
+        };
+        form.changed = () => {
+            if (!form.loaded) return {};
+            const now = form.read();
+            return Object.fromEntries(Object.entries(now).filter(([key, value]) =>
+                key in form.loaded.values && JSON.stringify(value) !== JSON.stringify(form.loaded.values[key])));
+        };
+        form.update = () => {
+            $(`${group}-save`).disabled = !form.loaded || Object.keys(form.changed()).length === 0;
+            options.onUpdate?.(form);
+        };
+        form.refresh = async () => {
+            try {
+                form.loaded = await settingsRequest(`settings/${group}`);
+            } catch (error) {
+                showMessage(`${group}-message`, "error", error.message);
+                return;
+            }
+            // A number in a text box (such as a Discord ID written without quotes) is compared as text.
+            for (const element of form.inputs()) {
+                const key = element.id.slice(group.length + 1);
+                if (element.type !== "number" && typeof form.loaded.values[key] === "number") form.loaded.values[key] = String(form.loaded.values[key]);
+            }
+            form.write(form.loaded.values);
+            $(`${group}-path`).textContent = form.loaded.path;
+            form.update();
+        };
+        form.save = async () => {
+            clearMessage(`${group}-message`);
+            const values = form.changed();
+            if (!Object.keys(values).length) return;
+            $(`${group}-save`).disabled = true;
+            try {
+                const result = await settingsRequest(`settings/${group}`, {values});
+                const applies = typeof form.applies === "function" ? form.applies(result.path) : form.applies;
+                showMessage(`${group}-message`, "ok", `Saved in ${result.path}. ${applies}`.trim());
+                if (form.restart) needRestart(form.restart, result.path);
+            } catch (error) {
+                showMessage(`${group}-message`, "error", error.message);
+                form.update();
+                return;
+            }
+            await form.refresh();
+            // The file changed: the editor below shows the new version when it is opened again.
+            if (currentFile && $("editor").value === savedContent) openFile(currentName, currentScope);
+        };
+        $(`${group}-save`).addEventListener("click", form.save);
+        document.getElementById("settings").addEventListener("input", event => {
+            if (event.target.id?.startsWith(`${group}-`)) form.update();
+        });
+        document.getElementById("settings").addEventListener("change", event => {
+            if (event.target.id?.startsWith(`${group}-`)) form.update();
+        });
+        forms[group] = form;
+        return form;
+    }
+
+    // The catch block list: the names as chips, a name box (with the game's Pokémon to pick from) to add one.
+    let blockList = [];
+
+    function renderBlockList() {
+        $("block-chips").innerHTML = blockList.length
+            ? blockList.map((name, index) => `<span class="chip">${sprite(name)}${escapeHtml(name)}` +
+                `<button type="button" data-index="${index}" aria-label="Remove ${escapeHtml(name)}" title="Remove">×</button></span>`).join("")
+            : '<span class="muted">Empty: every shiny is caught.</span>';
+        forms.catch_block?.update();
+    }
+
+    function addToBlockList() {
+        const typed = $("block-add-name").value.trim();
+        if (!typed) return;
+        const known = [...$("species-names").options].map(option => option.value);
+        const name = known.find(n => n.toLowerCase() === typed.toLowerCase()) || typed;
+        if (!blockList.some(n => n.toLowerCase() === name.toLowerCase())) blockList = [...blockList, name];
+        $("block-add-name").value = "";
+        renderBlockList();
+    }
+
+    async function loadSpeciesNames() {
+        try {
+            const data = await (await fetch("/dashboard_shinies", {cache: "no-store"})).json();
+            $("species-names").innerHTML = data.species.map(s => `<option value="${escapeHtml(s.name)}">`).join("");
+        } catch (error) {
+            // Without the list, any name can still be typed.
+        }
+    }
+
+    function updateBotApi(form) {
+        if (!form.loaded) return;
+        const values = form.loaded.values;
+        $("http-address").textContent = `${values["http_server.ip"]}:${values["http_server.port"]}`;
+    }
+
+    async function restartBotAndDashboard() {
+        if (!await restartBot("restart-message", "The bot starts or stops its HTTP server when it starts.")) return;
+        showMessage("restart-message", "warn", "The dashboard is restarting, so it finds the bot's HTTP server. This page reloads…");
+        try {
+            await controlRequest("service/pokebot-dashboard/restart", {});
+        } catch (error) {
+            if (!isLostReply(error)) {
+                showMessage("restart-message", "error", error.message);
+                return;
+            }
+        }
+        const started = Date.now();
+        await sleep(3000);
+        while (Date.now() - started < 60000) {
+            try {
+                if ((await fetch("/dashboard_about", {cache: "no-store"})).ok) { location.reload(); return; }
+            } catch (error) {
+                // Still restarting.
+            }
+            await sleep(1500);
+        }
+        showMessageHtml("restart-message", "error", `The dashboard hasn't come back. See the ${serviceLogLink("pokebot-dashboard")}.`);
+    }
+
+    async function refreshObsWarning() {
+        try {
+            const obs = await settingsRequest("settings/obs");
+            const used = obs.values.screenshot || obs.values.replay_buffer;
+            $("obs-warning").style.display = used && obs.default_password ? "" : "none";
+            $("obs-warning").textContent = `OBS is used (screenshots or the replay buffer, in ${obs.path}), still with the ` +
+                "example password `password`. Set the password of OBS's WebSocket server under obs_websocket, in Advanced below.";
+        } catch (error) {
+            $("obs-warning").style.display = "none";
+        }
+    }
+
+    function initForms() {
+        makeForm("http_server", {
+            applies: path => concernsRunningBot(path) ? "Restart the bot and then the dashboard to use it." : appliesAtStart(path),
+            onUpdate: updateBotApi,
+            restart: "dashboard",
+        });
+        makeForm("catch_block", {
+            applies: "The bot uses it from the next encounter on.",
+            special: {block_list: {get: () => blockList, set: value => { blockList = [...(value || [])]; renderBlockList(); }}},
+        });
+        makeForm("discord", {restart: "bot"});
+        makeForm("battle", {restart: "bot"});
+        makeForm("clock", {restart: "bot"});
+        makeForm("logging", {restart: "bot"});
+        $("block-add").addEventListener("click", addToBlockList);
+        $("block-add-name").addEventListener("keydown", event => {
+            if (event.key === "Enter") { event.preventDefault(); addToBlockList(); }
+        });
+        $("block-chips").addEventListener("click", event => {
+            const button = event.target.closest("button[data-index]");
+            if (!button) return;
+            blockList = blockList.filter((_, index) => index !== Number(button.dataset.index));
+            renderBlockList();
+        });
+        Object.values(forms).forEach(form => form.refresh());
+        refreshObsWarning();
+        loadSpeciesNames();
+    }
+
+    // --- Config files ---------------------------------------------------------------------
+
+    function fileEntry(name) {
+        return status.files.find(file => file.name === name);
+    }
+
+    function renderFileList() {
+        $("file-list").innerHTML = status.files.map(file => {
+            const tag = file.in_use === null ? "default" : (file.in_use.startsWith("profile/") ? "profile" : "");
+            return `<button type="button" data-name="${escapeHtml(file.name)}" class="${file.name === currentName ? "active" : ""}">` +
+                `<span>${escapeHtml(file.name)}</span><span class="tag">${tag}</span></button>`;
+        }).join("");
+        $("file-list").querySelectorAll("button").forEach(button => {
+            button.addEventListener("click", () => {
+                const entry = fileEntry(button.dataset.name);
+                const scope = entry.in_use && entry.in_use.startsWith("profile/") ? "profile" : "shared";
+                openFile(button.dataset.name, scope);
+            });
+        });
+    }
+
+    function hasUnsavedChanges() {
+        return currentFile !== null && $("editor").value !== savedContent;
+    }
+
+    /** Whether anything on the page was changed and not saved: a form, the shiny choice, the video or the editor. */
+    function anythingUnsaved() {
+        return hasUnsavedChanges()
+            || catchingChanged()
+            || Object.values(forms).some(form => Object.keys(form.changed()).length > 0)
+            || (liveView !== null && !$("video-save").disabled);
+    }
+
+    async function openFile(name, scope) {
+        if (hasUnsavedChanges() && !confirm("Discard your unsaved changes?")) return;
+        currentName = name;
+        currentScope = scope;
+        renderFileList();
+        clearMessage("file-message");
+        document.querySelectorAll("#scope-tabs button").forEach(button =>
+            button.classList.toggle("active", button.dataset.scope === scope));
+        $("editor").disabled = true;
+        try {
+            currentFile = await settingsRequest(`file?id=${encodeURIComponent(`${scope}/${name}`)}`);
+        } catch (error) {
+            showMessage("file-message", "error", error.message);
+            return;
+        }
+        savedContent = currentFile.content;
+        $("editor").value = currentFile.content;
+        $("editor").disabled = false;
+        $("editor-path").textContent = currentFile.path;
+        $("file-delete").style.display = scope === "profile" && currentFile.exists ? "" : "none";
+
+        const entry = fileEntry(name);
+        const inUse = entry.in_use === currentFile.id;
+        let note;
+        if (!currentFile.exists) {
+            note = scope === "profile"
+                ? `This profile has no ${name} of its own and uses the shared one. Saving here creates one for this profile only, starting from the shared file.`
+                : `There is no shared ${name} yet. Saving creates it, starting from the template.`;
+        } else if (inUse) {
+            note = "The bot uses this file.";
+        } else {
+            note = `The bot does not use this file for profile ${status.profile}: the profile has its own ${name}.`;
+        }
+        $("editor-note").textContent = note;
+        renderMissing();
+
+        const backups = currentFile.backups || [];
+        $("file-backups").innerHTML = `<option value="">${backups.length ? "Load a backup…" : "No backups yet"}</option>` +
+            backups.map(backup => `<option value="${escapeHtml(backup.name)}">${escapeHtml(dateTimeFormat.format(new Date(backup.time)))}</option>`).join("");
+        $("file-backups").disabled = backups.length === 0;
+        updateFileButtons();
+    }
+
+    // Settings the current template has and this file doesn't (it was copied from an older version
+    // of the bot). The bot uses their defaults; adding them shows what can be changed.
+    function renderMissing() {
+        const missing = currentFile?.missing || [];
+        const content = $("editor").value;
+        const stillMissing = missing.filter(section => !new RegExp(`^${section.key}\\s*:`, "m").test(content));
+        $("missing-box").style.display = stillMissing.length ? "flex" : "none";
+        $("missing-add").textContent = stillMissing.length === 1 ? "Add it with its defaults" : "Add them with their defaults";
+        $("missing-text").textContent = stillMissing.length === 1
+            ? `This file has no ${stillMissing[0].key} section, so the bot uses its defaults.`
+            : `This file has no ${stillMissing.map(section => section.key).join(", ")} sections, so the bot uses their defaults.`;
+    }
+
+    function addMissing() {
+        const content = $("editor").value;
+        const stillMissing = (currentFile?.missing || []).filter(section => !new RegExp(`^${section.key}\\s*:`, "m").test(content));
+        if (!stillMissing.length) return;
+        $("editor").value = content.replace(/\s*$/, "\n") + stillMissing.map(section => `\n${section.text}`).join("");
+        renderMissing();
+        updateFileButtons();
+        showMessage("file-message", "warn", "Added at the end with their defaults. Change what you need, then Save.");
+        $("editor").scrollTop = $("editor").scrollHeight;
+    }
+
+    function updateFileButtons() {
+        const changed = hasUnsavedChanges();
+        const isNew = currentFile && !currentFile.exists;
+        $("file-save").disabled = !currentFile || (!changed && !isNew);
+        $("file-revert").disabled = !changed;
+        $("file-validate").disabled = !currentFile;
+    }
+
+    async function validateFile() {
+        try {
+            const data = await settingsRequest("file/validate", {id: currentFile.id, content: $("editor").value});
+            if (!data.ok) showMessage("file-message", "error", data.error);
+            else if (data.warnings.length) showMessage("file-message", "warn", `The bot would accept this, but:\n${data.warnings.join("\n")}`);
+            else showMessage("file-message", "ok", "Looks good: the bot would accept this file.");
+        } catch (error) {
+            showMessage("file-message", "error", error.message);
+        }
+    }
+
+    async function saveFile() {
+        clearMessage("file-message");
+        $("file-save").disabled = true;
+        try {
+            const savedPath = currentFile.path;
+            const data = await settingsRequest("file/save", {id: currentFile.id, content: $("editor").value, sha: currentFile.sha});
+            const warnings = data.warnings.length ? `\n${data.warnings.join("\n")}` : "";
+            const name = currentName, scope = currentScope;
+            currentFile = null;
+            await refreshStatus();
+            await openFile(name, scope);
+            showMessage("file-message", warnings ? "warn" : "ok",
+                `Saved${data.backup ? " (the old version is kept as a backup)" : ""}. ${appliesAtStart(savedPath)}${warnings}`);
+            needRestart(name === "http.yml" ? "dashboard" : "bot", savedPath);
+        } catch (error) {
+            showMessage("file-message", "error", error.message);
+            updateFileButtons();
+        }
+    }
+
+    async function deleteFile() {
+        try {
+            await settingsRequest("file/delete", {id: currentFile.id, sha: currentFile.sha});
+            const name = currentName;
+            currentFile = null;
+            await refreshStatus();
+            await openFile(name, "shared");
+            showMessage("file-message", "ok", "Removed (kept as a backup). The profile uses the shared file again from the next restart.");
+            needRestart(name === "http.yml" ? "dashboard" : "bot", `profiles/${status.profile}/${name}`);
+        } catch (error) {
+            showMessage("file-message", "error", error.message);
+        }
+    }
+
+    async function loadBackup() {
+        const name = $("file-backups").value;
+        if (!name) return;
+        try {
+            const data = await settingsRequest(`backup?id=${encodeURIComponent(currentFile.id)}&name=${encodeURIComponent(name)}`);
+            $("editor").value = data.content;
+            showMessage("file-message", "warn", "Backup loaded into the editor. Save to use it, or Undo changes.");
+            updateFileButtons();
+        } catch (error) {
+            showMessage("file-message", "error", error.message);
+        }
+        $("file-backups").value = "";
+    }
+
+    // --- Start-up -------------------------------------------------------------------------
+
+    async function refreshStatus() {
+        try {
+            status = await settingsRequest("status");
+        } catch (error) {
+            if (status === null) {
+                renderUnavailableCard($("unavailable-card"), "Settings", error.message);
+                setStatus("idle", "Read-only", error.message);
+            } else {
+                setStatus("error", "Control helper not reachable", error.message);
+            }
+            return;
+        }
+        $("settings").style.display = "";
+        $("unavailable-card").style.display = "none";
+        $("profile").textContent = `· ${status.profile}`;
+        setStatus("live", `Updated ${timeFormat.format(new Date())}`);
+        renderServices();
+        renderProfile();
+        renderFileList();
+        // Again after each refresh (a save in the editor below can change it), unless a choice is waiting to be saved.
+        if (catching === null || !catchingChanged()) refreshCatching();
+    }
+
+    $("restart-now").addEventListener("click", restartNow);
+    document.querySelectorAll('input[name="shiny-action"], #shiny-save-game').forEach(input => input.addEventListener("change", updateCatchingControls));
+    $("shiny-save").addEventListener("click", saveCatching);
+    $("video-enable").addEventListener("change", updateVideoControls);
+    $("video-fps").addEventListener("change", updateVideoControls);
+    $("video-save").addEventListener("click", saveVideo);
+    document.querySelectorAll("#scope-tabs button").forEach(button =>
+        button.addEventListener("click", () => currentName && openFile(currentName, button.dataset.scope)));
+    $("editor").addEventListener("input", () => { updateFileButtons(); renderMissing(); });
+    $("missing-add").addEventListener("click", addMissing);
+    $("editor").addEventListener("keydown", event => {
+        if ((event.ctrlKey || event.metaKey) && event.key === "s") {
+            event.preventDefault();
+            if (!$("file-save").disabled) saveFile();
+        }
+    });
+    $("file-save").addEventListener("click", saveFile);
+    $("file-validate").addEventListener("click", validateFile);
+    $("file-revert").addEventListener("click", () => { $("editor").value = savedContent; clearMessage("file-message"); updateFileButtons(); });
+    $("file-backups").addEventListener("change", loadBackup);
+    $("file-delete").addEventListener("click", async () => {
+        if (await confirmAction(`Remove this profile's ${currentName}?`,
+            `<p>The profile uses the shared ${escapeHtml(currentName)} again from the bot's next start. The file is kept as a backup.</p>`,
+            "Remove", "confirm")) await deleteFile();
+    });
+    window.addEventListener("beforeunload", event => { if (anythingUnsaved()) event.preventDefault(); });
+
+    refreshStatus().then(() => {
+        if (!status) return;
+        if (status.files.length) {
+            const first = status.files[0];
+            openFile(first.name, first.in_use && first.in_use.startsWith("profile/") ? "profile" : "shared");
+        }
+        refreshVideo();
+        initForms();
+        // Other pages link here to show a service's log (/dashboard/settings?log=pokebot).
+        const log = new URLSearchParams(location.search).get("log");
+        if (log && (status.services || []).some(service => service.name === log)) {
+            toggleLog(log);
+            $("services").scrollIntoView();
+        }
+    });
+    setInterval(() => {
+        if (status && !document.hidden) refreshStatus();
+    }, 15000);
+</script>
+</body>
+</html>

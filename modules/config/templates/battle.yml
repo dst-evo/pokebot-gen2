@@ -1,0 +1,68 @@
+# See readme for documentation: https://github.com/dst-evo/pokebot-gen2/tree/main/wiki/pages/Configuration%20-%20Overview.md
+
+# Auto Catching: what the bot does when it finds a shiny (or a Pokémon matching a custom
+# catch filter) in a wild battle.
+#   true   throw Poké Balls until it is caught (best ball first; never a Master Ball), then go
+#          on with the bot mode. Switches to Manual mode if it runs out of balls.
+#   false  switch to Manual mode, so you can catch it yourself.
+# Soft Resets, Rock Smash and gift Pokémon always switch to Manual mode.
+auto_catch: true
+
+# Whether to save the game (start menu > SAVE) after catching a Pokémon
+save_after_catching: false
+
+# Battling
+hp_threshold: 20
+lead_cannot_battle_action: flee # `stop`, `flee`, `rotate`
+faint_action: flee # `stop`, `flee`, `rotate`
+new_move: stop # `stop`, `cancel`, `learn_best`
+stop_evolution: true
+switch_strategy: first_available # `first_available`, `lowest_level`
+banned_moves:
+  - None
+  # 2-turn
+  - Bounce
+  - Dig
+  - Dive
+  - Fly
+  - Sky Attack
+  - Razor Wind
+  - Doom Desire
+  - Solar Beam
+  - Skull Bash
+  # Inconsistent
+  - Fake Out
+  - False Swipe
+  - Nature Power
+  - Present
+  - Destiny Bond
+  - Wrap
+  - Snore
+  - Spit Up
+  - Bide
+  - Bind
+  - Counter
+  - Future Sight
+  - Mirror Coat
+  - Grudge
+  - Snatch
+  - Spite
+  - Curse
+  - Endeavor
+  - Revenge
+  - Assist
+  - Focus Punch
+  - Eruption
+  - Flail
+  - Dream Eater
+  # Ends battle
+  - Roar
+  - Whirlwind
+  - Selfdestruct
+  - Perish Song
+  - Explosion
+  - Memento
+#avoided_pokemon:
+#  - Zubat
+#targeted_pokemon:
+#  - Geodude

@@ -1,0 +1,34 @@
+# See wiki for documentation: https://github.com/dst-evo/pokebot-gen2/tree/main/wiki/pages/Bot%20Modes.md#-start-the-game-crystal
+
+# Settings for the "Start the Game" bot mode (Pokémon Crystal). It starts a new game and plays it
+# until you can catch Pokémon: it picks the starter (soft resetting for a shiny), gets the Mystery
+# Egg, trains the starter, fights the rival, brings the egg to Prof. Elm, skips the catching
+# tutorial and then hunts in the grass next to Cherrygrove City.
+
+# Names: up to 7 characters. Letters, spaces and - ? ! / . , × ( ) : ; [ ] can be typed.
+player_name: GOLD
+rival_name: SILVER
+
+# `boy` or `girl`
+player_gender: boy
+
+# The game's clock is set to this computer's time. This is the answer to Mom's question "Is it
+# Daylight Saving Time now?". It does not change the clock, it only tells the game which way to
+# move it when you switch Daylight Saving Time on or off later.
+daylight_saving_time: false
+
+# `Cyndaquil`, `Totodile` or `Chikorita`
+starter: Cyndaquil
+
+# Save in front of the starter's Poké Ball and soft reset until it is shiny (or matches a custom
+# catch filter). With `false`, the first one is taken.
+shiny_starter: true
+
+# The starter is trained in the grass on Route 30 up to this level before the rival battle.
+starter_level: 7
+
+# Where to hunt in the end: the grass next to Cherrygrove City on `Route 29` or `Route 30`.
+catching_route: Route 29
+
+# What to do once in the grass: `Spin` (start the Spin mode there) or `Manual`.
+then: Spin

@@ -1,0 +1,264 @@
+"""
+Bot listeners for Gen 2 (Crystal).
+
+For now this only contains the battle listener, which detects wild encounters, logs them to
+the stats database, checks them for shininess (via DVs) and runs away from anything that
+should not be kept.
+"""
+
+from typing import Generator
+
+from modules.battle_state import BattleOutcome
+from modules.console import console
+from modules.clock_gen2 import get_game_time, get_time_of_day, set_time_of_day
+from modules.context import context
+from modules.encounter import EncounterInfo, handle_encounter, log_encounter
+from modules.memory import GameState, read_symbol
+from modules.modes._interface import BattleAction, BotListener, BotMode, FrameInfo
+from modules.pokemon_gen2 import BATTLE_TYPE_FORCE_SHINY, get_battle_type, get_wild_opponent
+from ._storage import get_current_box_count, get_party_count, has_space_for_pokemon
+from ._util import get_battle_menu_cursor, get_battle_mode, press_and_wait, screen_contains_text, wait_frames
+
+BATTLE_MODE_WILD = 1
+BATTLE_MODE_TRAINER = 2
+
+# wBattleResult values (`constants/battle_constants.asm`); the upper two bits are flags.
+BATTLE_RESULT_WIN = 0
+BATTLE_RESULT_LOSE = 1
+BATTLE_RESULT_DRAW = 2
+BATTLE_RESULT_MASK = 0x3F
+
+
+def get_last_battle_outcome(ran_away: bool) -> BattleOutcome:
+    result = read_symbol("wBattleResult", size=1)[0] & BATTLE_RESULT_MASK
+    if result == BATTLE_RESULT_WIN:
+        return BattleOutcome.Won
+    if result == BATTLE_RESULT_LOSE:
+        return BattleOutcome.Lost
+    # Crystal records a successful escape as a draw.
+    return BattleOutcome.RanAway if ran_away else BattleOutcome.Draw
+
+
+# Parts of the texts that the game shows when a wild battle starts, see `data/text/battle.asm`
+# in pokecrystal: 'Wild X appeared!', 'The hooked X attacked!' (fishing) and 'X fell out of
+# the tree!' (Headbutt). The fishing text waits for a button press before it scrolls to its
+# last line, so its first line is used.
+BATTLE_INTRO_TEXTS = ("appeared!", "The hooked", "of the tree!")
+
+
+def is_battle_intro_text_visible() -> bool:
+    return any(screen_contains_text(text, from_row=12) for text in BATTLE_INTRO_TEXTS)
+
+
+def bot_mode_fights_trainers(bot_mode: BotMode | None) -> bool:
+    return bot_mode is not None and getattr(bot_mode, "fights_trainer_battles", False)
+
+
+class Gen2BattleListener(BotListener):
+    # The intro text comes up about 300 frames after the start of a battle. If neither it nor the
+    # battle menu has been seen after this many, the battle was already under way when the bot
+    # started (or a save state was loaded), so they may never come up.
+    FRAMES_UNTIL_RESUME = 600
+
+    def __init__(self):
+        self._in_battle = False
+        self._handled_start_of_battle = False
+        self._frames_without_start = 0
+        self._resume_handler: Generator | None = None
+        self._encounter: EncounterInfo | None = None
+        self._action: BattleAction | None = None
+        self._caught_before = 0
+        self._fighting_trainer = False
+
+    def handle_frame(self, bot_mode: BotMode, frame: FrameInfo):
+        battle_mode = get_battle_mode()
+
+        if not self._in_battle and battle_mode != 0:
+            self._in_battle = True
+            self._handled_start_of_battle = False
+            self._frames_without_start = 0
+            self._resume_handler = None
+            self._encounter = None
+            self._action = None
+            self._fighting_trainer = False
+
+        elif self._in_battle and battle_mode == 0:
+            self._in_battle = False
+            self._handled_start_of_battle = False
+            if self._fighting_trainer:
+                self._fighting_trainer = False
+                won = get_last_battle_outcome(ran_away=False) == BattleOutcome.Won
+                console.print(f"[cyan]{'Won' if won else 'Lost'} the trainer battle.[/]")
+            if self._encounter is not None:
+                outcome = get_last_battle_outcome(ran_away=self._action == BattleAction.RunAway)
+                if (
+                    self._action == BattleAction.Catch
+                    and get_party_count() + get_current_box_count() > self._caught_before
+                ):
+                    outcome = BattleOutcome.Caught
+                context.stats.log_end_of_battle(outcome, self._encounter)
+                bot_mode.on_battle_ended(outcome)
+                if (
+                    context.bot_mode != "Manual"
+                    and not has_space_for_pokemon()
+                    and not getattr(bot_mode, "handles_full_box", False)
+                ):
+                    context.message = (
+                        "The party and the current PC box are full, so the next shiny could not be caught. "
+                        "Switch to a box with space and start the bot again."
+                    )
+                    console.print(f"[yellow]{context.message}[/]")
+                    context.set_manual_mode()
+            self._encounter = None
+
+        # The opponent's data (`wEnemyMon`) is generated before the battle intro. Once the
+        # intro text (or, failing that, the battle menu) is on screen, it is definitely
+        # complete. In case of a shiny, the sparkle animation has played by then.
+        elif (
+            self._in_battle
+            and not self._handled_start_of_battle
+            and (is_battle_intro_text_visible() or get_battle_menu_cursor() is not None)
+        ):
+            self._handled_start_of_battle = True
+            if battle_mode == BATTLE_MODE_WILD:
+                self._handle_wild_encounter(bot_mode)
+            elif context.bot_mode != "Manual":
+                self._handle_trainer_battle(bot_mode)
+
+        elif self._in_battle and not self._handled_start_of_battle:
+            self._frames_without_start += 1
+            if self._frames_without_start >= self.FRAMES_UNTIL_RESUME and context.bot_mode != "Manual":
+                self._resume_battle(battle_mode)
+
+    def _stop_for_trainer_battle(self) -> None:
+        context.message = "A trainer battle started, which this bot mode does not fight."
+        console.print("[yellow]Trainer battle detected, switching to manual mode.[/]")
+        context.set_manual_mode()
+
+    def _handle_trainer_battle(self, bot_mode: BotMode) -> None:
+        """
+        Modes that set `fights_trainer_battles` (such as 'Start the Game', which has to beat the
+        rival) get trainer battles fought with the lead Pokémon. For all others, the bot switches
+        to manual mode.
+        """
+        if bot_mode_fights_trainers(bot_mode):
+            from ._battle import fight_wild_battle
+
+            console.print("[cyan]Trainer battle, fighting it.[/]")
+            self._fighting_trainer = True
+            context.controller_stack.append(fight_wild_battle())
+        else:
+            self._stop_for_trainer_battle()
+
+    def _resume_battle(self, battle_mode: int) -> None:
+        if battle_mode != BATTLE_MODE_WILD and not bot_mode_fights_trainers(context.bot_mode_instance):
+            self._stop_for_trainer_battle()
+        elif self._resume_handler is None or self._resume_handler not in context.controller_stack:
+            # Changing the bot mode drops the handler, in which case it is started again.
+            from ._battle import resume_wild_battle
+
+            self._resume_handler = resume_wild_battle()
+            context.controller_stack.append(self._resume_handler)
+
+    def _handle_wild_encounter(self, bot_mode: BotMode) -> None:
+        opponent = get_wild_opponent()
+        encounter = EncounterInfo.create(opponent)
+        self._encounter = encounter
+
+        if opponent.is_shiny and get_battle_type() == BATTLE_TYPE_FORCE_SHINY:
+            console.print("[yellow]This is a guaranteed shiny (e.g. the Red Gyarados).[/]")
+
+        action = bot_mode.on_battle_started(encounter)
+        if action is None:
+            action = handle_encounter(encounter)
+        encounter.battle_action = action if isinstance(action, BattleAction) else None
+        self._action = action
+
+        # `handle_encounter()` leaves logging to the battle listener while a battle is active.
+        log_encounter(encounter)
+
+        if context.bot_mode == "Manual" or action == BattleAction.CustomAction:
+            return
+        elif action == BattleAction.RunAway:
+            context.controller_stack.append(run_away_from_wild_battle())
+        elif action == BattleAction.Fight:
+            from ._battle import fight_wild_battle
+
+            context.controller_stack.append(fight_wild_battle())
+        elif action == BattleAction.Catch:
+            from ._catch import catch_wild_battle
+
+            self._caught_before = get_party_count() + get_current_box_count()
+            context.controller_stack.append(catch_wild_battle())
+        else:
+            context.message = f"{opponent.species_name_for_stats} should be fought, please do it manually."
+            context.set_manual_mode()
+
+
+class Gen2ClockListener(BotListener):
+    """
+    Applies the `gen2_time_of_day` setting from `clock.yml` once the player is in the overworld,
+    and again whenever the setting changes.
+
+    Bot listeners are recreated when the emulator is reset, so this also runs after every soft
+    reset. With a stopped clock that changes nothing, because the game reads the same time.
+    """
+
+    # The game reads the RTC on its own schedule, so the result is checked a little later.
+    FRAMES_UNTIL_CHECK = 120
+    MAX_ATTEMPTS = 3
+
+    def __init__(self):
+        self._applied_setting: str | None = None
+        self._frames_until_check: int | None = None
+        self._attempts = 0
+
+    def handle_frame(self, bot_mode: BotMode, frame: FrameInfo):
+        setting = context.config.clock.gen2_time_of_day
+        if frame.game_state != GameState.OVERWORLD:
+            return
+
+        if setting != self._applied_setting:
+            set_time_of_day(setting)
+            self._applied_setting = setting
+            self._attempts = 1
+            self._frames_until_check = self.FRAMES_UNTIL_CHECK if setting != "real" else None
+            return
+
+        if self._frames_until_check is None:
+            return
+        self._frames_until_check -= 1
+        if self._frames_until_check > 0:
+            return
+
+        hours, minutes = get_game_time()
+        if get_time_of_day(hours) == setting:
+            self._frames_until_check = None
+            console.print(f"[cyan]Clock stopped at {hours:02d}:{minutes:02d} ({setting}).[/]")
+        elif self._attempts < self.MAX_ATTEMPTS:
+            # mGBA's RTC and the game's clock can be off by a bit; adjust from the new reading.
+            set_time_of_day(setting)
+            self._attempts += 1
+            self._frames_until_check = self.FRAMES_UNTIL_CHECK
+        else:
+            self._frames_until_check = None
+            console.print(f"[yellow]Could not move the clock to the {setting}, it shows {hours:02d}:{minutes:02d}.[/]")
+
+
+def run_away_from_wild_battle() -> Generator:
+    """
+    Selects RUN in the battle menu until the battle is over. Text boxes ('Wild X appeared!',
+    'Got away safely!', 'Can't escape!') are confirmed by pressing B.
+    """
+    context.emulator.reset_held_buttons()
+    while get_battle_mode() != 0:
+        cursor = get_battle_menu_cursor()
+        if cursor is None:
+            yield from press_and_wait("B", 1)
+        elif cursor == "RUN":
+            yield from press_and_wait("A", 4)
+        elif cursor in ("FIGHT", "PKMN"):
+            yield from press_and_wait("Down", 2)
+        else:
+            yield from press_and_wait("Right", 2)
+    yield from wait_frames(1)

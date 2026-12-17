@@ -1,0 +1,57 @@
+# Todo List
+
+## Pending Tasks
+
+### Bot Modes
+
+- [ ] Train Party: spread Training mode levels across the whole party, not just the first Pokémon
+- [ ] Mew Glitch in Gen 1: a bot mode that performs the Gen 1 Mew glitch
+- [ ] Trade over an emulated link cable: run a Gen 1 and a Gen 2 core in one process, linked through libmgba-py's
+      `GB.attach_sio()` (a Python `GBSIODriver` that swaps the serial bytes and raises the serial interrupt), and trade
+      the shiny that Catch and Check Stats found to Gen 2 through the Time Capsule, then confirm it's shiny there
+
+### Game Boy support
+
+- [ ] Recognise the Gen 2 roamers (Raikou, Entei, Suicune). The first time one is met, its `.pk2` file is written
+      (the `save_pk2.roamer` setting was removed while it did nothing)
+- [ ] Read the player avatar in Gen 1/2: `get_player_avatar` returns `None`, so `/player_avatar` is empty.
+      (`get_pokedex` and `get_player` return `None` too, but the HTTP API reads the Pokédex, the player and
+      the map through `gb_info` instead.)
+- [ ] Shiny GIFs in Gen 1/2 (the battle events the GIF plugin hooks into aren't sent there)
+
+### Gen 3 cleanup (rest of `docs/dashboard-tasks.md` task 20)
+
+- [ ] Remove the Gen 3 core that the Game Boy code still imports classes from: `map.py` (object events,
+      map headers; keep `WildEncounter*` and `_calculate_effective_encounters`, which `gb_info` uses),
+      `map_data.py` (`MapRSE`/`MapFRLG`), `battle_state.py`, `tasks.py`, the save-block readers in
+      `memory.py`, `items.py` and `pokemon_storage.py`, and the Gen 3 `Pokemon` structure in `pokemon.py`
+- [ ] Then drop `ROM.is_rse`, `is_frlg` and the other Gen 3 checks (they are always false: GBA ROMs are refused)
+
+### Repository
+
+- [ ] Delete the branches of merged pull requests
+- [ ] Real screenshots in the README
+- [x] Keep this repository private and publish `main` without the private parts to the public repository (see `.github/public-branch/README.md`)
+- [ ] Publish a first release (push a `v*` tag; see `.github/workflows/release-when-tag-pushed.yml`)
+
+## Completed Tasks
+
+- [x] Change list of Valid Roms from Gen 3 to Gen 2
+- [x] Try and run a Pokemon Crystal Rom (Phase 0)
+- [x] Spin mode for Crystal: walk in grass, run from non-shinies (Phase 1)
+- [x] Gen 1 (Red, Blue, Yellow) and Gold/Silver support
+- [x] Encounter dashboard: profiles, settings, play page, history, shinies and guide pages
+- [x] Dashboard review (`docs/dashboard-tasks.md` tasks 1-19 and 21): profile switching keeps each profile's
+      mode and speed, restarts answer before they happen, Host/Origin checks and optional login, role checks,
+      bot modes per game, headless start without a terminal, release workflow, no polling in hidden tabs,
+      private live-view folder
+- [x] Second dashboard review (`docs/dashboard-tasks.md` tasks 22-28): one page width and titles, a one-line
+      status bar, the bot's HTTP server on by default with a switch on Settings, forms for the block list, Discord,
+      training battles and time of day (YAML under Advanced), Profiles on phones, Gen 3 settings removed
+- [x] Third dashboard review, as a user (`docs/dashboard-tasks.md` tasks 29-37): starts before the bot made
+      `stats.db`, every encounter logged by default (switch on Settings), "Bot offline" explained, pages at
+      `/dashboard/...`, Guide parts in the address, Log out, one meaning for the dots, clickable encounters,
+      Play's Take control under the picture, another profile's settings editable, one restart bar, unsaved-changes warning
+- [x] Removed the Gen 3 trading cards, debug tabs/editors, roamer, daycare, berry tree and Pokéblock code;
+      GBA ROMs are refused
+- [x] `tests/test_updater.py` uses unittest, so CI runs it; the whole suite passes on Windows too

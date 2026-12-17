@@ -1,0 +1,36 @@
+# See wiki for documentation: https://github.com/dst-evo/pokebot-gen2/tree/main/wiki/pages/Configuration%20-%20HTTP%20Server.md
+
+# The bot's HTTP API. The dashboard's Play, Trainer and Guide pages and its status bar need it.
+# On 127.0.0.1 only this computer can reach it (the dashboard passes on what its pages need).
+http_server:
+  enable: true
+  ip: 127.0.0.1
+  port: 8888
+  # The server only answers requests for an IP address, localhost or this computer's own name,
+  # so that other web pages can't reach it through a name of their own (DNS rebinding).
+  # Add any other name you open it with, for example [pokebot.example.org].
+  allowed_hosts: []
+
+# Live video of the game screen on the dashboard's Play page.
+# The bot only takes screenshots while a Play page is open, and at most
+# `fps` per second (1-2 is plenty to watch; 10-15 for playing on the dashboard's Play page, up to 30).
+# It only encodes a frame when the screen changed. Works without the HTTP server above.
+# The Play page's buttons need the HTTP server above (enable: true, on 127.0.0.1).
+live_view:
+  enable: false
+  fps: 2
+
+# WebRTC can be used to stream video and audio data to the web UI. It also has a
+# channel for inputs, so the bot can be controlled remotely.
+# Requires the `aiortc` package.
+webrtc:
+  enabled: false
+  # Only needed if browsers cannot reach the bot's IP address directly, e.g. if the bot runs
+  # in a Docker container or in a NAT environment.
+  turn: null
+  #turn:
+  #  urls:
+  #    - turn:bot.example.com:3478?transport=udp
+  #    - turn:bot.example.com:3478?transport=tcp
+  #  # Shared secret, the same as coturn's `static-auth-secret`
+  #  secret: long-random-string

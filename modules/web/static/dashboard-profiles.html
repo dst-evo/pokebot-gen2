@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Profiles · Encounter dashboard</title>
+    <link rel="icon" type="image/svg+xml" href="/static/dashboard-icon.svg">
+    <link rel="stylesheet" href="/static/dashboard-common.css">
+</head>
+<body>
+<main>
+    <header>
+        <div class="title-row">
+            <h1>Profiles <span class="profile" id="profile"></span></h1>
+        </div>
+        <div class="status"><span class="dot" id="status-dot"></span><span id="status-text">Loading…</span></div>
+    </header>
+
+    <section class="card" id="unavailable-card" style="display: none; margin-bottom: 12px"></section>
+
+    <div class="stack" id="content" style="display: none">
+        <section class="card">
+            <div class="card-head">
+                <h2>Profiles</h2>
+            </div>
+            <p class="muted" style="margin-top: 0">A profile is a folder in <code>profiles/</code> with one game's save, states,
+                stats and its own config. <strong>Active</strong> is the one the bot starts with; switching restarts the bot,
+                the dashboard and the control helper.</p>
+            <div class="table-wrap">
+                <table class="profiles-table">
+                    <thead>
+                    <tr>
+                        <th>Name</th>
+                        <th>Game</th>
+                        <th>Last played</th>
+                        <th class="num">Save backups</th>
+                        <th class="num">States</th>
+                        <th class="num">Size</th>
+                        <th></th>
+                    </tr>
+                    </thead>
+                    <tbody id="profiles"></tbody>
+                </table>
+            </div>
+            <div class="message" id="profiles-message"></div>
+        </section>
+
+        <section class="card">
+            <h2>New profile</h2>
+            <p class="muted" style="margin-top: 0">For one of the ROMs in <code>roms/</code>. Start a new game, or bring a save
+                game (<code>.sav</code>) or an mGBA save state (<code>.ss0</code>–<code>.ss9</code>, or a bot's
+                <code>.ss1</code>) from another emulator or profile.</p>
+            <div class="fields">
+                <div class="field"><label for="new-name">Name</label><input class="input" id="new-name" maxlength="40" placeholder="e.g. crystal-2" autocomplete="off"></div>
+                <div class="field"><label for="new-rom">ROM</label><select class="input" id="new-rom"></select></div>
+                <div class="field"><label for="new-file">Save game or save state (optional)</label><input class="input" id="new-file" type="file"></div>
+            </div>
+            <div class="actions">
+                <button class="action primary" id="create" type="button">Create profile</button>
+                <span class="muted" id="create-note"></span>
+            </div>
+            <div class="message" id="create-message"></div>
+        </section>
+
+        <section class="card" id="trash-card" style="display: none">
+            <h2>Deleted profiles</h2>
+            <p class="muted" style="margin-top: 0">Deleting only moves a profile to <code>profiles/_trash/</code>, with all its
+                saves, states and stats. Restore it here. To free the space, remove its folder there yourself.</p>
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th>Name</th><th>Deleted</th><th class="num">Size</th><th></th></tr></thead>
+                    <tbody id="trash"></tbody>
+                </table>
+            </div>
+            <div class="message" id="trash-message"></div>
+        </section>
+    </div>
+</main>
+
+<script src="/static/dashboard-common.js"></script>
+<script>
+    initMenu("profiles");
+
+    let overview = null;
+    $("new-file").accept = SAVE_FILE_ACCEPT;
+
+    function formatSize(bytes) {
+        if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+        return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+    }
+
+    function formatTime(iso) {
+        return iso ? dateTimeFormat.format(new Date(iso)) : "–";
+    }
+
+    async function load() {
+        try {
+            overview = await controlRequest("profiles");
+        } catch (error) {
+            $("content").style.display = "none";
+            renderUnavailableCard($("unavailable-card"), "Profiles", error.message);
+            setStatus("error", "Control helper not available");
+            return;
+        }
+        $("unavailable-card").style.display = "none";
+        $("content").style.display = "";
+        $("profile").textContent = overview.running ? `· ${overview.running}` : "";
+        setStatus("live", `Active: ${overview.active || "–"}`);
+        renderProfiles();
+        renderRoms();
+        renderTrash();
+    }
+
+    function renderProfiles() {
+        $("profiles").innerHTML = overview.profiles.map(p => {
+            const badges = [
+                p.active ? '<span class="badge shiny" title="The bot starts with this profile">active</span>' : "",
+                p.running && !p.active ? '<span class="badge" title="The bot and the dashboard use it until they restart">running</span>' : "",
+                p.shared_stats_database ? `<span class="badge" title="Writes its stats into this profile's database">stats → ${escapeHtml(p.shared_stats_database)}</span>` : "",
+            ].join(" ");
+            const rom = p.rom_available ? "" : ` <span class="badge" style="color: var(--danger)" title="${escapeHtml(p.rom_file || "")} is not in roms/">ROM missing</span>`;
+            return `<tr data-name="${escapeHtml(p.name)}">
+                <td><strong>${escapeHtml(p.name)}</strong> ${badges}</td>
+                <td data-label="Game"><span>${escapeHtml(p.game)}${rom}</span></td>
+                <td data-label="Last played">${p.has_state ? formatTime(p.last_played) : '<span class="muted">new game</span>'}</td>
+                <td class="num" data-label="Save backups">${p.save_backups}</td>
+                <td class="num" data-label="States">${p.states}</td>
+                <td class="num" data-label="Size">${formatSize(p.size)}</td>
+                <td class="row-actions-cell"><div class="actions row-actions">
+                    ${p.active ? "" : `<button class="action primary" data-act="activate" type="button"${p.rom_available ? "" : ` disabled title="Its ROM (${escapeHtml(p.rom_file || "")}) is not in roms/"`}>Make active</button>`}
+                    <button class="action" data-act="files" type="button">Files</button>
+                    <a class="action" href="/dashboard/settings?profile=${encodeURIComponent(p.name)}" title="Its config: what the bot does with this profile">Settings</a>
+                    <button class="action" data-act="duplicate" type="button">Duplicate</button>
+                    <button class="action" data-act="rename" type="button"${p.protected ? ` disabled title="Not while ${escapeHtml(p.protected)}"` : ""}>Rename</button>
+                    <button class="action danger" data-act="delete" type="button"${p.protected ? ` disabled title="Not while ${escapeHtml(p.protected)}"` : ""}>Delete</button>
+                </div></td>
+            </tr>`;
+        }).join("") || '<tr><td colspan="7" class="empty">No profiles yet.</td></tr>';
+        $("profiles").querySelectorAll("button[data-act]").forEach(button => button.addEventListener("click", () => {
+            const name = button.closest("tr").dataset.name;
+            const profile = overview.profiles.find(p => p.name === name);
+            ({activate: askActivate, files: showFiles, duplicate: askDuplicate, rename: askRename, delete: askDelete})[button.dataset.act](profile);
+        }));
+    }
+
+    /**
+     * Short names for the ROMs: only the game (Pokémon Crystal). Where two ROMs would get the same name,
+     * what tells them apart is added: the revision (Rev 1), else the language. The file name is in the tooltip.
+     */
+    function romLabels(roms) {
+        const labels = new Map();
+        const byName = new Map();
+        for (const rom of roms) {
+            const name = rom.display_name || rom.game_name;
+            byName.set(name, [...(byName.get(name) || []), rom]);
+        }
+        for (const [name, group] of byName) {
+            const revisions = new Set(group.map(rom => rom.revision));
+            const languages = new Set(group.map(rom => rom.language));
+            for (const rom of group) {
+                const extra = [];
+                if (group.length > 1 && revisions.size > 1 && rom.revision) extra.push(`Rev ${rom.revision}`);
+                if (group.length > 1 && languages.size > 1) extra.push(rom.language);
+                labels.set(rom.id, extra.length ? `${name} (${extra.join(", ")})` : name);
+            }
+        }
+        // Still the same (two copies of one ROM): then the file name it is.
+        const counts = new Map();
+        for (const label of labels.values()) counts.set(label, (counts.get(label) || 0) + 1);
+        for (const rom of roms) {
+            if (counts.get(labels.get(rom.id)) > 1) labels.set(rom.id, `${labels.get(rom.id)} – ${rom.id}`);
+        }
+        return labels;
+    }
+
+    function renderRoms() {
+        const select = $("new-rom");
+        const previous = select.value;
+        const labels = romLabels(overview.roms);
+        select.innerHTML = overview.roms.map(rom =>
+            `<option value="${escapeHtml(rom.id)}" title="${escapeHtml(rom.id)}">${escapeHtml(labels.get(rom.id))}</option>`).join("");
+        if (overview.roms.some(r => r.id === previous)) select.value = previous;
+        $("create").disabled = overview.roms.length === 0;
+        $("create-note").textContent = overview.roms.length ? "" : "There is no supported ROM in roms/.";
+    }
+
+    function renderTrash() {
+        $("trash-card").style.display = overview.trash.length ? "" : "none";
+        $("trash").innerHTML = overview.trash.map(entry => `<tr data-trash="${escapeHtml(entry.trash_name)}">
+            <td>${escapeHtml(entry.name)}</td>
+            <td>${formatTime(entry.deleted)}</td>
+            <td class="num">${formatSize(entry.size)}</td>
+            <td><div class="actions" style="justify-content: flex-end"><button class="action" type="button">Restore</button></div></td>
+        </tr>`).join("");
+        $("trash").querySelectorAll("button").forEach(button => button.addEventListener("click", () => {
+            const entry = overview.trash.find(e => e.trash_name === button.closest("tr").dataset.trash);
+            askRestore(entry);
+        }));
+    }
+
+    async function done(message) {
+        closePopup();
+        await load();
+        showMessage("profiles-message", "ok", message);
+    }
+
+    function askActivate(profile) {
+        const restart = overview.systemd;
+        openPopup(`Make ${profile.name} active`, `
+            <p>The bot will start with <strong>${escapeHtml(profile.name)}</strong> (${escapeHtml(profile.game)}).
+               ${profile.last_run
+                    ? `It carries on where it left off: ${escapeHtml(profile.last_run.mode)} at ${escapeHtml(speedText(profile.last_run.speed))}.`
+                    : "It starts with the bot mode and speed the bot has now (Manual, if its game doesn't have that mode)."}</p>
+            ${restart
+                ? "<p>The bot, the dashboard and the control helper restart now. The bot saves its state when it stops. This page reloads once all three are back.</p>"
+                : "<p class=\"muted\">There is no systemd here: restart the bot and the dashboard yourself afterwards.</p>"}
+            ${profile.rom_available ? "" : '<p class="message warn" style="display: block">This profile\'s ROM is not in roms/, so the bot cannot start with it.</p>'}`,
+            [{label: restart ? "Make active and restart" : "Make active", kind: "primary", action: async () => {
+                const result = await restartAll(profile.name, restart, "popup-message");
+                if (!result.restarting.length) {
+                    await done(`${profile.name} is the active profile now. It is used from the next start.`);
+                }
+            }}]);
+    }
+
+    async function showFiles(profile) {
+        let details;
+        try {
+            details = await controlRequest(`profiles/details?name=${encodeURIComponent(profile.name)}`);
+        } catch (error) {
+            showMessage("profiles-message", "error", error.message);
+            return;
+        }
+        const row = (folder, file) => `<tr>
+            <td>${escapeHtml(file.name)}</td><td>${formatTime(file.modified)}</td><td class="num">${formatSize(file.size)}</td>
+            <td><div class="actions row-actions">
+                ${folder ? `<button class="action" type="button" data-load="${folder}" data-file="${escapeHtml(file.name)}" title="Make this the current ${folder === "saves" ? "save game" : "save state"}">Load</button>` : ""}
+                <button class="action" type="button" data-folder="${folder}" data-file="${escapeHtml(file.name)}">Download</button>
+            </div></td></tr>`;
+        const section = (title, folder, files, empty) => `<h3 class="popup-sub">${title}</h3>${files.length
+            ? `<div class="table-wrap"><table><tbody>${files.map(f => row(folder, f)).join("")}</tbody></table></div>`
+            : `<div class="empty">${empty}</div>`}`;
+        openPopup(`Files of ${profile.name}`, `
+            ${section("Current save and state", "", details.files, "None yet: the bot starts a new game.")}
+            ${section("Save backups (newest 25, kept by the bot)", "saves", details.save_backups, "No save backups yet.")}
+            ${section("States", "states", details.states, "No states yet.")}
+            <p class="muted">Own config files: ${details.config_files.length ? details.config_files.map(escapeHtml).join(", ") : "none (uses the shared ones)"}
+                ${details.has_custom_catch_filters ? " · customcatchfilters.py" : ""} · ${details.exported_pokemon} exported Pokémon files.
+                <a href="/dashboard/settings?profile=${encodeURIComponent(profile.name)}">Edit its settings</a>${profile.running ? "" : " (used when the bot starts with it)"}.</p>
+            <h3 class="popup-sub">Load a file from your computer</h3>
+            <div class="actions">
+                <input class="input" id="load-file" type="file" accept="${SAVE_FILE_ACCEPT}">
+                <button class="action" type="button" id="load-upload">Load file</button>
+            </div>
+            <p class="muted">A save game (<code>.sav</code>) or an mGBA save state for this profile's ROM becomes its current
+                save game or state. The files it replaces are kept with the save backups and states.</p>`, []);
+        $("popup-body").querySelectorAll("button[data-load]").forEach(button => button.addEventListener("click", () =>
+            askLoad(profile, {folder: button.dataset.load, file: button.dataset.file},
+                `${button.dataset.load}/${button.dataset.file}`, button.dataset.load === "saves" ? "save" : "state")));
+        $("load-upload").addEventListener("click", async () => {
+            const file = $("load-file").files[0];
+            if (!file) {
+                showMessage("popup-message", "error", "Choose a file first.");
+                return;
+            }
+            try {
+                const upload = {name: file.name, content: await readFileAsBase64(file)};
+                askLoad(profile, {upload}, file.name, /\.sav$/i.test(file.name) ? "save" : "state");
+            } catch (error) {
+                showMessage("popup-message", "error", error.message);
+            }
+        });
+        $("popup-body").querySelectorAll("button[data-folder][data-file]").forEach(button => button.addEventListener("click", async () => {
+            try {
+                const query = new URLSearchParams({name: profile.name, folder: button.dataset.folder, file: button.dataset.file});
+                const response = await fetch(`/control/profiles/download?${query}`, {cache: "no-store"});
+                if (!response.ok) throw new Error((await response.json().catch(() => null))?.error || `HTTP ${response.status}`);
+                const link = document.createElement("a");
+                link.href = URL.createObjectURL(await response.blob());
+                link.download = `${profile.name} - ${button.dataset.file}`;
+                link.click();
+                setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+            } catch (error) {
+                showMessage("popup-message", "error", error.message);
+            }
+        }));
+    }
+
+    function askLoad(profile, source, label, kind) {
+        const running = profile.running || profile.active;
+        openPopup(`Load into ${profile.name}`, `
+            <p><strong>${escapeHtml(label)}</strong> becomes the current ${kind === "save" ? "save game" : "save state"} of
+               <strong>${escapeHtml(profile.name)}</strong>.</p>
+            <p>${kind === "save"
+                ? "The current save game and state are kept as <code>saves/…_before-load.sav</code> and <code>states/before-load_….ss1</code>. Without a state, the bot starts from this save game: it begins on the title screen and continues the game where it was saved."
+                : "The current state is kept as <code>states/before-load_….ss1</code>. The bot continues exactly where this state was made."}</p>
+            ${running ? `<p class="message warn" style="display: block">The bot writes this profile's state when it stops. ${overview.systemd ? "If it is running, stop it on the Settings page first; this is refused while it runs." : "Close the bot before loading, and start it again afterwards."}</p>` : ""}`,
+            [{label: "Load", kind: "primary", action: async () => {
+                const result = await controlRequest("profiles/load", {name: profile.name, ...source});
+                const kept = result.kept.length ? ` Kept: ${result.kept.join(", ")}.` : "";
+                await done(`Loaded ${result.source} into ${profile.name}.${kept}`);
+            }}]);
+    }
+
+    function nameField(id, label, value) {
+        return `<div class="field" style="margin-bottom: 10px"><label for="${id}">${label}</label>
+            <input class="input" id="${id}" maxlength="40" value="${escapeHtml(value)}" autocomplete="off"></div>`;
+    }
+
+    function askDuplicate(profile) {
+        openPopup(`Duplicate ${profile.name}`, `
+            ${nameField("dup-name", "Name of the copy", `${profile.name}-copy`)}
+            <label class="check"><input type="checkbox" id="dup-stats"> Copy the stats database too (otherwise the copy starts with empty stats)</label>
+            <p class="muted">Copies the save, the states, the save backups and the profile's own config files.</p>`,
+            [{label: "Duplicate", kind: "primary", action: async () => {
+                const result = await controlRequest("profiles/duplicate", {source: profile.name, name: $("dup-name").value, with_stats: $("dup-stats").checked});
+                await done(`Created ${result.name}, a copy of ${profile.name}.`);
+            }}]);
+    }
+
+    function askRename(profile) {
+        openPopup(`Rename ${profile.name}`, `
+            ${nameField("rename-name", "New name", profile.name)}
+            <p class="muted">Its config backups move along. A profile that another one shares its stats database with cannot be renamed.</p>`,
+            [{label: "Rename", kind: "primary", action: async () => {
+                const result = await controlRequest("profiles/rename", {name: profile.name, new_name: $("rename-name").value});
+                await done(`Renamed ${profile.name} to ${result.name}.`);
+            }}]);
+    }
+
+    function askDelete(profile) {
+        openPopup(`Delete ${profile.name}`, `
+            <p>This moves <strong>${escapeHtml(profile.name)}</strong> to <code>profiles/_trash/</code> with everything in it:
+               ${profile.has_save ? "its save game, " : ""}${profile.states} ${profile.states === 1 ? "state" : "states"}, ${profile.save_backups} ${profile.save_backups === 1 ? "save backup" : "save backups"}${profile.has_stats ? " and its stats" : ""}
+               (${formatSize(profile.size)}). Nothing is erased, and you can restore it from <em>Deleted profiles</em>.</p>
+            ${nameField("delete-confirm", `Type <strong>${escapeHtml(profile.name)}</strong> to confirm`, "")}`,
+            [{label: "Delete", kind: "confirm", action: async () => {
+                await controlRequest("profiles/delete", {name: profile.name, confirm: $("delete-confirm").value});
+                await done(`Moved ${profile.name} to profiles/_trash/.`);
+            }}]);
+    }
+
+    function askRestore(entry) {
+        const taken = overview.profiles.some(p => p.name.toLowerCase() === entry.name.toLowerCase());
+        openPopup(`Restore ${entry.name}`, `
+            ${nameField("restore-name", "Restore as", taken ? `${entry.name}-restored` : entry.name)}
+            ${taken ? `<p class="muted">There already is a profile called ${escapeHtml(entry.name)}.</p>` : ""}`,
+            [{label: "Restore", kind: "primary", action: async () => {
+                const result = await controlRequest("profiles/restore", {trash_name: entry.trash_name, name: $("restore-name").value});
+                await done(`Restored ${result.name}.`);
+            }}]);
+    }
+
+    // --- New profile -------------------------------------------------------------------------
+
+    $("create").addEventListener("click", async () => {
+        clearMessage("create-message");
+        $("create").disabled = true;
+        try {
+            const file = $("new-file").files[0];
+            const body = {name: $("new-name").value, rom: $("new-rom").value};
+            if (file) body.upload = {name: file.name, content: await readFileAsBase64(file)};
+            const result = await controlRequest("profiles/create", body);
+            $("new-name").value = "";
+            $("new-file").value = "";
+            await load();
+            showMessage("create-message", "ok", `Created ${result.name}${file ? ` from ${file.name}` : ""}. Use "Make active" to start the bot with it.`);
+        } catch (error) {
+            showMessage("create-message", "error", error.message);
+        } finally {
+            $("create").disabled = overview?.roms.length === 0;
+        }
+    });
+
+    load();
+    // Keeps itself up to date (a profile switched elsewhere, a new save backup), but not while a popup is open.
+    setInterval(() => {
+        if (!document.hidden && !$("popup")?.open) load();
+    }, 15000);
+</script>
+</body>
+</html>

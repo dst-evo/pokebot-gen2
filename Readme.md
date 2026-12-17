@@ -1,0 +1,292 @@
+# PokéBot Gen2 (libmgba)
+[![Python 3.14](wiki/images/badge_python.svg)](https://www.python.org/downloads/release/python-3149/) [![Code Formatting](wiki/images/badge_black.svg)](https://github.com/psf/black)
+
+**PokéBot Gen2** is a shiny hunting bot for **Pokémon Crystal**, **Gold** and **Silver**, plus **Yellow, Red and Blue**. It is written in
+Python and runs the games in `libmgba`, the mGBA emulator library. It's built on
+[40Cakes' PokéBot](https://github.com/40Cakes/pokebot-gen3) and brings it to the Game Boy and Game Boy Color.
+
+<!-- IMAGE PLACEHOLDER: hero image. Save as wiki/images/readme/hero.png, then replace this block with:
+![PokéBot Gen2](wiki/images/readme/hero.png) -->
+> 📷 **Image placeholder:** main window running Crystal, with the encounter log.
+
+## 📑 Contents
+
+- [Highlights](#-highlights)
+- [Supported games](#-supported-games)
+- [Bot modes](#-bot-modes)
+- [How shinies work in Gen 1 and Gen 2](#-how-shinies-work-in-gen-1-and-gen-2)
+- [Encounter dashboard](#-encounter-dashboard)
+- [Getting started](#-getting-started)
+- [Configuration reference](#%EF%B8%8F-configuration-reference)
+- [Development](#-development)
+- [Feature status](#-feature-status)
+- [Attributions](#-attributions)
+
+## ✨ Highlights
+
+- 🎮 **Crystal, Gold, Silver, Yellow, Red and Blue.** Use the Gen 1 games for the Kanto starters and legendaries that Crystal doesn't have.
+- 🔎 **Nine bot modes:** Spin, Training, Soft Resets, Catch and Check Stats, Fishing, Headbutt, Rock Smash, Start the Game and Manual.
+- 🎲 **Varied soft resets.** Each reset gets a fresh RNG state, so DVs don't repeat.
+- 🕐 **Time-of-day lock.** Hunt morning-only or night-only Pokémon at any hour.
+- 📊 **Live dashboard.** A dark-themed web page with live stats, history charts and a shiny Pokédex with `.pk1`/`.pk2` export.
+- 🎮 **Play in the browser.** Watch the game live and take over with on-screen buttons or your keyboard, then hand
+  control back to the bot.
+- 🛠️ **Settings in the browser.** Edit the config files, pick the profile, mode and speed, and restart the bot from
+  the dashboard's Settings page. Every config is checked before it's saved, and the old version is backed up.
+- 💾 **`.pk2` / `.pk1` export** for PKHeX, Discord webhooks and an HTTP API.
+- 🖼️ **Crystal sprites** everywhere: GUI, Discord, dashboard and notifications.
+
+## 🎮 Supported games
+
+| Game                        | Generation | Status                                   |
+|-----------------------------|:----------:|------------------------------------------|
+| Pokémon Crystal 1.0 (US/EU) | 2          | ✅ Supported                              |
+| Pokémon Crystal 1.1 (US/EU) | 2          | ✅ Supported                              |
+| Pokémon Crystal (Australia) | 2          | ✅ Supported                              |
+| Pokémon Yellow (US/EU)      | 1          | ✅ Supported                              |
+| Pokémon Red / Blue (US/EU)  | 1          | ✅ Supported                              |
+| Pokémon Gold (US/EU)        | 2          | ✅ Supported                              |
+| Pokémon Silver (US/EU)      | 2          | ✅ Supported                              |
+
+- Only known-good dumps are accepted (see `GB_ROMS` in [`modules/roms.py`](modules/roms.py)).
+- No dump? Build a byte-identical ROM from the pret disassemblies:
+  - [Building a clean Pokémon Crystal ROM](docs/building-crystal-rom.md)
+  - [Building clean Gold and Silver ROMs](docs/building-gold-silver-roms.md)
+  - [Building clean Yellow, Red and Blue ROMs](docs/building-gen1-roms.md)
+- Put the `.gbc` / `.gb` file in `roms/`.
+
+## 🔎 Bot modes
+
+| Mode            | Gen 2   | Gen 1 | How to set it up | What the bot does |
+|-----------------|:-------:|:-----:|------------------|-------------------|
+| **Spin**        | ✅ | ✅ | Stand in grass or a cave. | Walks back and forth between two encounter tiles and runs from non-shinies. |
+| **Training**    | ✅ | ✅ | Stand in grass near a Pokémon Center, with the Pokémon to train first in the party. | Walks back and forth and fights wild Pokémon with the lead. When it's low on HP (`hp_threshold`), fainted or out of PP, walks to the closest Pokémon Center, heals and walks back. Shinies still stop the bot. |
+| **Soft Resets** | ✅ | ✅ | Save facing a gift Pokémon, the person giving it, or a stationary Pokémon. | Loads the save, presses A until a battle starts or a Pokémon joins the party, checks it, then resets. |
+| **Catch and Check Stats** | ❌ | ✅ | Save facing a Gen 1 legendary, with a free party slot and a ball (best: a Master Ball). | Catches it, opens its stats screen, works out the DVs from the stats and resets unless it would be shiny in Gen 2. [More](wiki/pages/Bot%20Modes.md#-catch-and-check-stats-gen-1) |
+| **Fishing**     | ✅ | ✅ | Stand facing water. | Casts the best rod you own over and over. |
+| **Headbutt**    | ✅ | ❌ | Stand facing a tree. | Headbutts the tree over and over. |
+| **Rock Smash**  | ✅ | ❌ | Save facing a breakable rock on a map with Rock Smash encounters. | Smashes the rock, then soft resets to get it back. |
+| **Start the Game** | Crystal | ❌ | Set the names and starter in `new_game.yml`. No save needed. | Starts a new game, names the player and rival, picks the starter (soft resetting for a shiny), gets the Mystery Egg, trains to level 7, fights the rival, brings the egg to Prof. Elm, skips the catching tutorial, then saves and starts Spin next to Cherrygrove City. [More](wiki/pages/Bot%20Modes.md#-start-the-game-crystal) |
+| **Manual**      | ✅ | ✅ | Play yourself. | Watches and logs encounters. |
+
+<!-- IMAGE PLACEHOLDER: Save as wiki/images/readme/bot-modes.png, then replace this block with:
+![Bot mode menu](wiki/images/readme/bot-modes.png) -->
+> 📷 **Image placeholder:** the bot mode menu.
+
+**Good Soft Resets targets**
+
+| Game       | Gifts                                    | Stationary Pokémon                                     |
+|------------|------------------------------------------|--------------------------------------------------------|
+| Crystal    | Starters, Odd Egg, Eevee, ...            | Sudowoodo, Lapras, Snorlax, Suicune, Ho-Oh, Lugia, ... |
+| Gold / Silver | Starters, Togepi Egg, Eevee, ...      | Sudowoodo, Lapras, Snorlax, Ho-Oh, Lugia, ...          |
+| Yellow     | Pikachu, Bulbasaur, Charmander, Squirtle | Articuno, Zapdos, Moltres, Mewtwo, Snorlax, ...        |
+| Red / Blue | Starters                                 | Articuno, Zapdos, Moltres, Mewtwo, Snorlax, ...        |
+
+**Good to know**
+
+- **Spin:** Gen 1 and Gen 2 only roll for an encounter after a completed step, so the bot walks back and forth
+  instead of turning on the spot.
+- **Soft Resets** and **Rock Smash** wait a random 0 to 255 frames after each reset, then wait until the RNG is in a
+  state no earlier reset has used. Crystal's RNG is only two bytes and falls back into step after the title screen,
+  so without this the same few hundred DV spreads came up again and again.
+- **Fishing:** in Gen 2 the bot uses the rod registered to Select, or registers the best one. Gen 1 can't
+  register items, so the bot moves the best rod to the top of the bag.
+- **Gen 1 Soft Resets:** Gen 1 turns the player to face down when loading, so the bot turns back to the saved
+  direction.
+- **Space check:** every mode checks that the party or the current PC box has room. If both are full, Spin and
+  Training walk to the closest Pokémon Center PC, switch to the first box with space (the game saves, as it does
+  on any box change) and walk back. The other modes stop with a message.
+- **Training settings** live in `battle.yml`: `hp_threshold`, `faint_action`, `lead_cannot_battle_action`,
+  `new_move` (`stop`, `cancel` or `learn_best`; the default `stop` pauses at every fifth move), `stop_evolution`
+  and `banned_moves`. Only the lead is trained.
+- **Trainers:** the bot doesn't fight trainer battles. Walk to the hunting spot yourself, and for Training pick a
+  spot where no trainer sees the path to the Pokémon Center.
+
+## 🌟 How shinies work in Gen 1 and Gen 2
+
+Gen 2 has no personality value. Shininess comes from the four DVs alone:
+
+| DV      | Shiny values                 |
+|---------|------------------------------|
+| Attack  | 2, 3, 6, 7, 10, 11, 14 or 15 |
+| Defense | 10                           |
+| Speed   | 10                           |
+| Special | 10                           |
+
+- **Odds:** 1 in 8192.
+- **Logging:** the bot logs every encounter with its DVs, DV sum and "DVs away from shiny".
+- **Gen 1:** Gen 1 has no shinies, but DVs carry over when a Pokémon is moved to Gen 2. The bot treats a Gen 1
+  Pokémon as shiny if its DVs would be shiny in Crystal.
+- **When it finds one:** the bot stops, makes a save state and writes a PKHeX file of the Pokémon: a `.pk2` in
+  Crystal, a `.pk1` in Gen 1. A `.pk1` keeps the DVs, so PKHeX can import it into a Gen 1 save or move it into a
+  Crystal save, where it shows up shiny. The Time Capsule works too.
+
+<!-- IMAGE PLACEHOLDER: Save as wiki/images/readme/shiny-found.png, then replace this block with:
+![Shiny found](wiki/images/readme/shiny-found.png) -->
+> 📷 **Image placeholder:** a shiny encounter in Crystal, with the bot's DV readout.
+
+## 📊 Encounter dashboard
+
+A web page that shows the bot's stats as they happen. It only reads `stats.db` and never writes to it.
+Changes (Settings, Profiles) go through a small separate helper, `control.py`.
+The menu button (☰, top left) opens the pages. All pages, and the bot's own web UI at `/`, use the same dark
+palette.
+
+| Menu         | Page         | URL                   | What it shows |
+|--------------|--------------|-----------------------|---------------|
+| **Profiles** | **Profiles** | `/dashboard/profiles` | All profiles (game, last played, save backups, states, size): make one active (restarts the bot), download saves and states, load an earlier save backup, state or uploaded file, duplicate, rename, delete (moved to `profiles/_trash/`, can be restored), and create a new profile from a ROM, a `.sav` or a save state |
+| **Data**     | **Live**     | `/dashboard`          | Encounters per hour (with a 24 h chart), the current phase and the odds a shiny would have shown up by now, totals per species, DV records and near misses **for the current phase**, the last 25 encounters, and the shiny log |
+| **Data**     | **History**  | `/dashboard/history`  | Shinies found vs. expected (luck), phase lengths, activity heatmap (weekday × hour), DV distributions vs. random, Hidden Power types, **all-time DV records**, and a table of all shiny phases |
+| **Data**     | **Shinies**  | `/dashboard/shinies`  | A shiny Pokédex of all 251 Pokémon (greyed out until caught shiny): first caught, where, DVs, and every shiny with a `.pk1`/`.pk2` export |
+| **Bot**      | **Play**     | `/dashboard/play`     | Live video of the game, on-screen Game Boy buttons and keyboard controls (your `keys.yml` mapping), take control / hand back, and the bot mode and speed, changed live |
+| **Bot**      | **Settings** | `/dashboard/settings` | The services (state, restart / stop / start, last log lines), the run options (profile, bot mode, speed; saved for the next start or applied live) and an editor for the YAML config files |
+| **Bot**      | **About**    | `/dashboard/about`    | Version, profile, Python and system, and credits |
+
+<!-- IMAGE PLACEHOLDER: Save as wiki/images/readme/dashboard-live.png and dashboard-history.png, then replace this block with:
+| Live | History |
+|:----:|:-------:|
+| ![Live page](wiki/images/readme/dashboard-live.png) | ![History page](wiki/images/readme/dashboard-history.png) |
+-->
+> 📷 **Image placeholders:** the Live page and the History page, side by side.
+
+**Two ways to open it**
+
+| Option         | How                                                           | Address                           | Notes |
+|----------------|---------------------------------------------------------------|-----------------------------------|-------|
+| **In the bot** | On by default (`enable: true` under `http_server` in `profiles/http.yml`) | `http://127.0.0.1:8888/dashboard` | Updates instantly. The bot's HTTP server can also control the bot, so keep it on `127.0.0.1`. Its Settings page is read-only. |
+| **Standalone** | `python dashboard.py <profile name>`                          | `http://127.0.0.1:8889/`          | Read-only. Works whether or not the bot is running. |
+
+Options for `dashboard.py`:
+
+| Option         | Default     | Purpose |
+|----------------|-------------|---------|
+| `--host`       | `127.0.0.1` | `0.0.0.0` makes the dashboard reachable from your phone or other devices on your network |
+| `--port`       | `8889`      | Port to listen on |
+| `--database`   | profile's   | Read a different `stats.db` |
+| `--no-browser` | off         | Don't open a browser tab |
+| `--password-file` | `profiles/_dashboard_password` | If this file holds a password, the dashboard asks for it (once per browser). Without it, anyone who can reach the dashboard can use it. |
+| `--allowed-host` | none      | A host name the dashboard is opened with, besides IP addresses, `localhost` and the machine's name (e.g. behind a reverse proxy). Other names are refused (DNS rebinding). Repeatable. |
+| `--control`    | none        | Where the control helper listens (`unix:/path/to/socket` or `http://127.0.0.1:<port>`). Without it, the Settings page can't change anything. |
+| `--bot-api`    | from `http.yml` | Where the bot's HTTP server listens, for the Play page's buttons and live mode/speed changes. By default taken from `http_server` in the profile's `http.yml`, if it is enabled. |
+
+**Settings page**
+
+- The dashboard itself never writes anything. The Settings page's changes go through a separate **control helper**
+  (`python control.py <profile> --socket <path>`), which can only write in `profiles/` and only do the actions
+  listed above.
+- **Config files:** shared files in `profiles/`, or a profile's own copy in `profiles/<profile>/`. Each file is
+  checked against the bot's own rules before saving, so a typo can't stop the bot from starting. The old version
+  goes to `profiles/_config-backups/` (newest 20 per file), and any backup can be loaded back.
+  `customcatchfilters.py` can't be edited there, on purpose.
+- **Profiles** are switched on the Profiles page, and the **bot mode and speed** on the Play page. Both are saved to
+  `profiles/_service.env`, which the Raspberry Pi services read on start.
+- The bot reads its config when it starts, so restart it after saving.
+
+**Play page**
+
+- **Video:** turn it on in the Settings page's **Video** card (it saves `live_view` to `http.yml`), or set
+  `live_view.enable: true` in `profiles/http.yml` yourself, and restart the bot. The bot only takes screenshots
+  while the Play page is open, at up to `live_view.fps` frames per second (default 2, up to 30; 10-15 feels good for
+  playing), and only sends a frame when the picture changed. This works headless and without the HTTP server.
+- **Buttons and keyboard:** need the bot's HTTP server (`http_server.enable: true`, on `127.0.0.1`). **Take control**
+  switches the bot to Manual at 1× (the buttons only work in Manual mode), **Hand back** returns to the mode and speed
+  it had before (the bot remembers them, so it works from any device). **Bot mode and speed** change the running bot,
+  or, while it is off, what it starts with. The keyboard uses the `gb:` keys from `keys.yml`, as in the bot's own window.
+- The dashboard only passes a few of the bot's API calls on (reading the state, `/emulator` and `/input`).
+
+**Extras**
+
+- **Several games, one database:** when Crystal and Gen 1 profiles share a `stats.db`, both pages get a game picker.
+- **Full charts:** per-encounter charts and DV records need `log_encounters: true` in `profiles/logging.yml` (the default; a switch on the Settings page).
+
+More detail: [Encounter Dashboard](wiki/pages/Encounter%20Dashboard.md) on the wiki.
+
+## ❓ Getting started
+
+1. Install **Python 3.11 or newer** (3.14 recommended).
+2. Put a supported ROM in `roms/`.
+3. Run `python pokebot.py`.
+   - On first start it installs the Python packages it needs and downloads libmgba-py (Windows, macOS, x86-64
+     Linux).
+   - Then it asks you to create a profile.
+4. Load your save, pick a bot mode, and let it run.
+
+**Command-line options**
+
+| Option                    | Purpose |
+|---------------------------|---------|
+| `<profile name>`          | Start this profile directly |
+| `-m`, `--bot-mode "Spin"` | Mode to start in (default: Manual) |
+| `-s`, `--emulation-speed` | `0` (unthrottled), `1`, `2`, `3`, `4`, `8`, `16` or `32` |
+| `-hl`, `--headless`       | No GUI, console only |
+| `-nv`, `--no-video`       | Start with video off |
+| `-na`, `--no-audio`       | Start with audio off |
+| `-d`, `--debug`           | Extra debug menu |
+
+<!-- IMAGE PLACEHOLDER: Save as wiki/images/readme/profile-select.png, then replace this block with:
+![Profile selection](wiki/images/readme/profile-select.png) -->
+> 📷 **Image placeholder:** the profile selection screen.
+
+> Headless on any machine: `python pokebot.py <profile name> --headless --no-audio --no-video`.
+
+## ⚙️ Configuration reference
+
+Profile settings live in `profiles/*.yml`. These are the ones added or changed for this fork:
+
+| File          | Setting                             | Values                            | Purpose |
+|---------------|-------------------------------------|-----------------------------------|---------|
+| `clock.yml`   | `gen2_time_of_day`                  | `real`, `morning`, `day`, `night` | Gen 2 only. Moves the clock to 7:00, 14:00 or 22:00 and stops it there. `real` leaves it alone. |
+| `logging.yml` | `save_pk2`                          | `shiny`, `custom`, ...            | Which Pokémon to export as `.pk2` files (`.pk1` in Gen 1) |
+| `logging.yml` | `log_encounters`                    | `true` / `false`                  | Log every encounter, not only shinies (default `true`; needed for the full dashboard) |
+| `logging.yml` | `shared_stats_database`             | a profile name, or `""`           | Write into another profile's `stats.db`, for example a Yellow profile writing into the Crystal one. Each game keeps its own phase. |
+| `http.yml`    | `http_server.enable`                | `true` / `false`                  | The bot's HTTP server and `/dashboard` (port 8888) |
+| `http.yml`    | `live_view.enable`, `live_view.fps` | `false`, `2`                      | Live video on the dashboard |
+| `battle.yml`  | `auto_catch`, `save_after_catching` | `true`, `false`                   | Catch a shiny with Poké Balls and keep hunting (and save the game after), or stop in Manual mode. Also on the dashboard's Settings page |
+| `battle.yml`  | `hp_threshold`, `new_move`, `faint_action`, ... | `20`, `stop`, `flee`, ...         | Training mode: when to heal, what to do with new moves, fainting and evolution |
+| `discord.yml` | (webhooks)                          |                                   | Shiny notifications show a DV table instead of nature and IVs |
+| `_service.env` | `POKEBOT_PROFILE`, `POKEBOT_MODE`, `POKEBOT_SPEED` | profile, mode, speed  | Written by the dashboard's Settings page. A service that runs the bot (for example on a Raspberry Pi) can start it with these. |
+
+The rest of the configuration (key mappings, Discord, OBS, cheats, catch filters, plugins) is described in
+the [wiki](wiki/Readme.md).
+
+## 🧪 Development
+
+- **CI:** GitHub Actions runs Black (`--line-length 120`) and the test suite on Python 3.11, 3.13 and 3.14
+  (`.github/workflows/ci.yml`).
+- **Tests:** none of them need a ROM. Run them with `python -m unittest discover -s tests -t .`.
+
+| Test file                                        | Covers |
+|--------------------------------------------------|--------|
+| `test_gen2_pokemon.py`, `test_gen2_dvs.py`       | All 65,536 DV combinations, Unown letters, Hidden Power, gender, struct parsing |
+| `test_gen2_game_data.py`                         | Every symbol the Gen 2 code uses exists in every Crystal, Gold and Silver symbol file |
+| `test_gen1.py`                                   | Gen 1 Pokémon structs and the conversion to Gen 2 |
+| `test_stats_database.py`, `test_stats_shared.py` | Stats database with Gen 2 encounters, and shared databases |
+| `test_dashboard.py`, `test_http_dashboard.py`    | Dashboard data, history and both web servers |
+| `test_control.py`                                | Control helper: config validation and backups, run options, service allowlist, and the dashboard-to-helper path |
+| `test_gb_pathfinding.py`                         | Path finding across maps (walls, connections, doors, ledges, grass avoidance) for Training and box switching |
+| `test_smoke.py`                                  | Every module imports, and `--help` runs for both entry points |
+
+- **Sprites:** [`utility/generate_crystal_sprites.py`](utility/generate_crystal_sprites.py) regenerates all Pokémon
+  sprites from a [pret/pokecrystal](https://github.com/pret/pokecrystal) checkout.
+
+## 🧩 Feature status
+
+| Area             | State |
+|------------------|-------|
+| Discord webhooks | ✅ Shiny notifications with a DV table |
+| HTTP API         | ⚠️ Party, opponent, player, Pokédex, items, PC boxes, event flags, map, map encounters and the event stream work. `/player_avatar` is still empty. See [HTTP Server](wiki/pages/Configuration%20-%20HTTP%20Server.md). |
+| Stream overlay   | ❌ Not ported yet |
+
+## ❤ Attributions
+
+This is a fork of [**40Cakes' PokéBot**](https://github.com/40Cakes/pokebot-gen3) and builds on the work of its contributors.
+Nearly everything that isn't game-specific is their work. Please support the original project, its
+[Discord](https://discord.com/invite/UtxR3cazUa) and its [24/7 stream](https://www.youtube.com/@40_Cakes/streams),
+but please don't take Gen 1 or Gen 2 questions there.
+
+| Used for                                    | Project |
+|---------------------------------------------|---------|
+| Emulation                                   | [mGBA](https://github.com/mgba-emu/mgba), [libmgba-py](https://github.com/hanzi/libmgba-py/) |
+| Symbols, sprites                            | [pret/pokecrystal](https://github.com/pret/pokecrystal), [pret/pokegold](https://github.com/pret/pokegold), [pret/pokeyellow](https://github.com/pret/pokeyellow), [pret/pokered](https://github.com/pret/pokered) |
+| Species, move and item data                 | [pret/pokeemerald](https://github.com/pret/pokeemerald), [pret/pokeruby](https://github.com/pret/pokeruby), [pret/pokefirered](https://github.com/pret/pokefirered) |
+| Other PokéBots                              | [PokéBot NDS](https://github.com/wyanido/pokebot-nds/) |
