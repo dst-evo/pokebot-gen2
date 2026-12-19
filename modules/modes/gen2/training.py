@@ -14,34 +14,28 @@ manual mode for them, as in the other modes.
 If the party and the active PC box are both full (so a shiny could not be caught), the bot
 switches to a PC box with space at the Pokémon Center's PC (which saves the game) before
 going back.
+
+With the rematch round turned on (`rematch.yml`, Crystal only), it also leaves the spot to fight
+trainers who called for a rematch and to buy Poké Balls.
 """
 
 from typing import Generator
 
 from modules.console import console
-from modules.context import context
 from modules.encounter import EncounterInfo, handle_encounter
 from modules.map_gb import get_current_position, get_gb_map
 from modules.memory import game_has_started
 from modules.modes._interface import BattleAction, BotMode, BotModeError
 from ._navigation import assert_pokemon_center_is_reachable, navigate_to_location, wait_until_player_can_move
-from ._party import get_lead, get_party
+from ._party import get_party, lead_needs_healing
 from ._pokecenter import change_box_at_pc, heal_in_pokemon_center
+from ._rematch import UsesRematchRound
 from ._storage import has_space_for_pokemon
 from ._util import assert_game_has_started, get_surrounding_collisions, tile_can_have_encounters
 from .spin import walk_back_and_forth
 
 
-def lead_needs_healing() -> bool:
-    lead = get_lead()
-    if lead is None:
-        return True
-    if lead.has_fainted or not lead.has_usable_damaging_move():
-        return True
-    return lead.hp_percentage < context.config.battle.hp_threshold
-
-
-class Gen2TrainingMode(BotMode):
+class Gen2TrainingMode(UsesRematchRound, BotMode):
     # When the party and the PC box are full, this mode walks to a PC to switch boxes.
     handles_full_box = True
 
@@ -97,8 +91,13 @@ class Gen2TrainingMode(BotMode):
 
         console.print(f"[cyan]Training at {get_gb_map(spot_map).name} {spot_coordinates}.[/]")
         self._needs_healing = lead_needs_healing()
+        self.rematch_round.set_up(spot_map)
 
         while True:
+            if self.rematch_round.wants_to_start():
+                # The round heals the party if needed, and the loop walks back to the spot.
+                yield from self.rematch_round.run()
+                self._needs_healing = False
             if self._needs_healing or lead_needs_healing():
                 yield from heal_in_pokemon_center()
                 self._needs_healing = False
@@ -109,4 +108,4 @@ class Gen2TrainingMode(BotMode):
             yield from walk_back_and_forth(candidates, stop_condition=self._should_leave_spot)
 
     def _should_leave_spot(self) -> bool:
-        return self._needs_healing or not has_space_for_pokemon()
+        return self._needs_healing or not has_space_for_pokemon() or self.rematch_round.wants_to_start()

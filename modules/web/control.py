@@ -69,6 +69,7 @@ SETTING_GROUPS: dict[str, tuple[str, dict[str, str]]] = {
         },
     ),
     "clock": ("clock.yml", {"gen2_time_of_day": "text"}),
+    "rematch": ("rematch.yml", {"enable": "bool", "poke_balls_minimum": "number", "poke_balls_target": "number"}),
     "logging": ("logging.yml", {"log_encounters": "bool"}),
     "catch_block": ("catch_block.yml", {"block_list": "list"}),
     "discord": (

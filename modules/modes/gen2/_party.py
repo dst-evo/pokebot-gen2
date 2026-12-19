@@ -114,6 +114,19 @@ def get_lead() -> PartyMon | None:
     return None
 
 
+def lead_needs_healing() -> bool:
+    """
+    :return: Whether the lead should be healed before it fights again: it has fainted, has no
+             usable attacking move left, or is below `hp_threshold` in `battle.yml`.
+    """
+    lead = get_lead()
+    if lead is None:
+        return True
+    if lead.has_fainted or not lead.has_usable_damaging_move():
+        return True
+    return lead.hp_percentage < context.config.battle.hp_threshold
+
+
 def party_is_fully_healed() -> bool:
     for mon in get_party():
         if mon.is_egg:

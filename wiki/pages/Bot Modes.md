@@ -217,6 +217,13 @@ should start right away.
 | `catching_route`      | `Route 29`  | `Route 29` or `Route 30`, the grass next to Cherrygrove City. |
 | `then`                | `Spin`      | `Spin` or `Manual`, once the bot is in the grass. |
 
+## 📞 Rematch round (Crystal)
+
+Turn on `enable` in [`rematch.yml`](Configuration%20-%20Rematch%20Round.md) and Spin, Training, Fishing and
+Headbutt leave their spot now and then: to fight the trainers who called for a rematch (Joey, Alan and Erin
+before the first gym), to pick up Alan's Fire Stone and to buy Poké Balls with the prize money. Then they walk
+back and carry on.
+
 ## 🕐 Time of day
 
 Some Gen 2 Pokémon only appear in the morning, during the day or at night. Set `gen2_time_of_day` in

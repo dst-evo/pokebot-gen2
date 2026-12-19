@@ -22,6 +22,7 @@ a fork of. Many pages are still their work, rewritten here for the Game Boy game
 - 🛠 [Configuration Overview](pages/Configuration%20-%20Overview.md)
 - 🎮 [Emulator Input Mapping](pages/Configuration%20-%20Key%20Mappings.md)
 - 🕐 [Clock (time of day)](pages/Configuration%20-%20Clock.md)
+- 📞 [Rematch Round (Crystal)](pages/Configuration%20-%20Rematch%20Round.md)
 - 📄 [Console, Logging and Image Config](pages/Console,%20Logging%20and%20Image%20Config.md)
 - 📢 [Discord](pages/Configuration%20-%20Discord.md)
 - ❌ [Catch Block List](pages/Configuration%20-%20Catch%20Block%20List.md)

@@ -29,6 +29,9 @@ GEN1_SOURCE_FILES = [
 # Symbols that only some Gen 1 games have; the code that uses them handles their absence.
 # Red and Blue keep Mew's base stats apart from the other species', Yellow does not.
 GEN1_PARTIAL_SYMBOLS = {"MewBaseStats": ("Red", "Blue")}
+# Symbols that only Crystal code paths use (the rematch round checks `rom.is_crystal` first.)
+# Gold and Silver keep the daily rematch and gift flags in a different layout.
+CRYSTAL_ONLY_SYMBOLS = {"wDailyRematchFlags", "wDailyPhoneItemFlags"}
 SYMBOL_CALL = re.compile(r"\b(?:get_symbol|read_symbol|write_symbol)\(\s*\"([A-Za-z0-9_]+)\"")
 
 
@@ -86,7 +89,10 @@ class TestCrystalSymbols(unittest.TestCase):
         # Symbols missing from Crystal are allowed only if every Gen 1 game has them.
         not_in_crystal = missing_symbols(CRYSTAL_VARIANTS, used_symbols)
         # Gold and Silver run the same code paths as Crystal.
-        self.assertEqual(set(), missing_symbols(GOLD_SILVER_VARIANTS, used_symbols - not_in_crystal))
+        self.assertLessEqual(CRYSTAL_ONLY_SYMBOLS, used_symbols - not_in_crystal)
+        self.assertEqual(
+            set(), missing_symbols(GOLD_SILVER_VARIANTS, used_symbols - not_in_crystal - CRYSTAL_ONLY_SYMBOLS)
+        )
         self.assertEqual(
             set(), missing_symbols(GEN1_VARIANTS, (not_in_crystal | gen1_symbols) - GEN1_PARTIAL_SYMBOLS.keys())
         )

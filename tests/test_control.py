@@ -330,7 +330,7 @@ class TestControlApp(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status, 200)
         data = await response.json()
         self.assertEqual(data["profile"], "testing")
-        self.assertEqual(len(data["files"]), 10)
+        self.assertEqual(len(data["files"]), 11)
         self.assertEqual(data["services"][0]["name"], "pokebot")
 
     async def test_another_profiles_settings(self):

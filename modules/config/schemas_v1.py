@@ -91,6 +91,23 @@ class Clock(BaseConfig):
     gen2_time_of_day: Literal["real", "morning", "day", "night"] = "real"
 
 
+class Rematch(BaseConfig):
+    """Schema for the rematch round (Crystal): phone rematches and buying Poké Balls while hunting."""
+
+    filename: ClassVar = "rematch.yml"
+    enable: bool = False
+    # Leave the hunt to buy Poké Balls when fewer than this are left.
+    poke_balls_minimum: Annotated[int, Field(ge=0, le=99)] = 10
+    # On every round, buy Poké Balls up to this many (as far as the money goes.)
+    poke_balls_target: Annotated[int, Field(ge=1, le=99)] = 50
+
+    @model_validator(mode="after")
+    def check_ball_numbers(self) -> "Rematch":
+        if self.poke_balls_minimum > self.poke_balls_target:
+            raise ValueError("`poke_balls_minimum` cannot be more than `poke_balls_target`.")
+        return self
+
+
 # Characters that Crystal's naming screen can type (`NameInputUpper` and `NameInputLower` in
 # pokecrystal's `data/text/name_input_chars.asm`), and the longest name it accepts.
 NAME_PATTERN = r"^[A-Za-z\-?!/.,×():;\[\] ]+$"

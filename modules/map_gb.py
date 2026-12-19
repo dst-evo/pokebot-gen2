@@ -225,6 +225,15 @@ def _gen2_map_header(key: MapKey) -> bytes:
     return _read_rom(bank, group_pointer + (map_number - 1) * GEN2_MAP_HEADER_SIZE, GEN2_MAP_HEADER_SIZE)
 
 
+def gen2_map_has_phone_service(key: MapKey) -> bool:
+    """
+    :return: Whether phone calls can come in on a Gen 2 map. The `map` macro (pokecrystal's
+             `data/maps/maps.asm`) stores the 'no phone service' flag in the upper nibble of the
+             header's 8th byte (`dn \\6, \\7`), which `GetMapPhoneService` reads.
+    """
+    return _gen2_map_header(key)[7] >> 4 == 0
+
+
 def _load_gen2_map(key: MapKey) -> GbMap:
     from modules.map_gen2 import get_map_name
 

@@ -52,6 +52,7 @@ while the bot runs. `customcatchfilters.py` needs a restart.
 |-------------------------|------|
 | `keys.yml`              | [Key Mappings](Configuration%20-%20Key%20Mappings.md) |
 | `clock.yml`             | [Clock](Configuration%20-%20Clock.md) (Gen 2 only) |
+| `rematch.yml`           | [Rematch Round](Configuration%20-%20Rematch%20Round.md) (Crystal only) |
 | `logging.yml`           | [Console, Logging and Image Config](Console,%20Logging%20and%20Image%20Config.md) |
 | `discord.yml`           | [Discord](Configuration%20-%20Discord.md) |
 | `catch_block.yml`       | [Catch Block List](Configuration%20-%20Catch%20Block%20List.md) |

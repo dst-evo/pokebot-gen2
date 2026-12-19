@@ -10,7 +10,7 @@ from typing import Generator, Literal
 
 from modules.context import context
 from modules.game import encode_string
-from modules.memory import game_has_started, get_gb_battle_mode, read_symbol
+from modules.memory import GameState, game_has_started, get_game_state, get_gb_battle_mode, read_symbol
 from modules.modes._interface import BotModeError
 
 SCREEN_WIDTH_TILES = 20
@@ -277,3 +277,27 @@ def tap_and_wait(button: str, frames: int = 2, hold_frames: int = 4) -> Generato
     yield from wait_frames(hold_frames)
     context.emulator.reset_held_buttons()
     yield from wait_frames(frames)
+
+
+def wait_until_overworld_control() -> Generator:
+    """
+    Waits until the player is in control in the overworld (no battle, no script), as the hunting
+    modes do between steps, casts or headbutts. Unlike `_navigation.wait_until_player_can_move()`,
+    this does not wait for the player to stand still, so Spin keeps walking without a break.
+
+    Texts that come up outside a battle in the meantime (a phone call in Crystal, a Pokémon fainting
+    from poison) are confirmed with B, which never accepts a YES/NO question. Battles are left to
+    the battle listener.
+    """
+    script_frames = 0
+    while get_game_state() != GameState.OVERWORLD or get_battle_mode() != 0 or is_script_running():
+        context.emulator.reset_held_buttons()
+        if get_battle_mode() == 0 and is_script_running():
+            script_frames += 1
+            # The "▼" shows that a text waits for a button. Some texts wait without it (or a script
+            # waits for a button), so B is also pressed now and then when nothing moves on.
+            if (script_frames % 10 == 9 and is_text_prompt_visible()) or script_frames % 120 == 119:
+                context.emulator.press_button("B")
+        else:
+            script_frames = 0
+        yield

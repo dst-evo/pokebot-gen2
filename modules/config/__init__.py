@@ -18,6 +18,7 @@ from modules.config.schemas_v1 import (
     HTTP,
     NewGame,
     ProfileMetadata,
+    Rematch,
 )
 from modules.runtime import get_base_path
 
@@ -33,6 +34,7 @@ CONFIG_ATTRS = {
     "logging",
     "http",
     "new_game",
+    "rematch",
 }
 
 
@@ -60,6 +62,7 @@ class Config:
         self.metadata: ProfileMetadata | None = None
         self.http: HTTP = HTTP()
         self.new_game: NewGame = NewGame()
+        self.rematch: Rematch = Rematch()
         self.load(strict=strict)
 
     def load(self, config_dir: str | Path | None = None, strict: bool = True):

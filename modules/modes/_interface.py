@@ -96,6 +96,17 @@ class BotMode:
         """
         pass
 
+    def on_trainer_battle_ended(self, outcome: "BattleOutcome") -> None:
+        """
+        This is called when a trainer battle that the bot fought (see `fights_trainer_battles`)
+        is over. Wild battles go to `on_battle_ended()` instead.
+
+        At that point, the game is back in the overworld (or blacking out, if the battle was lost.)
+
+        :param outcome: `BattleOutcome.Won` or `BattleOutcome.Lost`.
+        """
+        pass
+
     def on_pokemon_evolving_after_battle(self, pokemon: "Pokemon", party_index: int) -> bool:
         """
         This _might_ be called if a Pokémon evolves after levelling up in a battle.

@@ -215,6 +215,41 @@ def navigate_to_location(map_key: MapKey, coordinates: Coordinates, **kwargs) ->
     )
 
 
+def is_next_to(node: PathNode, map_key: MapKey, coordinates: Coordinates) -> bool:
+    """:return: Whether `node` is one of the four tiles around `coordinates` on that map."""
+    return node.map == map_key and abs(node.x - coordinates[0]) + abs(node.y - coordinates[1]) == 1
+
+
+def direction_towards(start: Coordinates, target: Coordinates) -> Direction | None:
+    """:return: The direction from `start` to a neighbouring tile `target`, or `None` if it is not next to it."""
+    for direction in Direction:
+        if (start[0] + direction.dx, start[1] + direction.dy) == target:
+            return direction
+    return None
+
+
+def talk_to_object(map_key: MapKey, coordinates: Coordinates, description: str, **navigation_options) -> Generator:
+    """
+    Walks to a tile next to a person standing at `coordinates` (an `object_event`'s position, as in
+    `GbMap.objects`), faces them and presses A. What they say is left to the caller.
+
+    :param navigation_options: Passed on to `navigate_to()`, such as `avoid_tiles`.
+    """
+    yield from navigate_to(
+        lambda node: is_next_to(node, map_key, coordinates),
+        description,
+        avoid_encounters=True,
+        **navigation_options,
+    )
+    _, position = get_current_position()
+    direction = direction_towards(position, coordinates)
+    if direction is None:
+        raise BotModeError(f"Could not get next to {description}.")
+    yield from face_direction(direction)
+    context.emulator.press_button("A")
+    yield from wait_frames(10)
+
+
 def find_pokemon_center_destination(node: PathNode) -> bool:
     try:
         gb_map = get_gb_map(node.map)
@@ -232,6 +267,14 @@ def find_pc_destination(node: PathNode) -> bool:
         return False
     pc = get_pc_tile(gb_map)
     return pc is not None and pc[0] == node.coordinates
+
+
+def path_length_to(is_destination: Callable[[PathNode], bool], avoid_encounters: bool = False) -> int | None:
+    """:return: How many steps it takes to reach a destination from where the player is, or `None` if it cannot be reached."""
+    try:
+        return len(find_path(_current_node(), is_destination, avoid_encounters=avoid_encounters))
+    except NoPathFound:
+        return None
 
 
 def assert_pokemon_center_is_reachable() -> None:

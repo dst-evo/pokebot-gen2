@@ -30,7 +30,7 @@ from modules.modes._interface import BattleAction, BotMode, BotModeError
 from ._menus import find_text_on_screen, get_cursor_row_for_column, select_menu_entry
 from ._navigation import face_direction, navigate_to, player_can_move
 from ._new_game import play_through_script
-from ._party import get_lead, party_is_fully_healed
+from ._party import get_lead, lead_needs_healing, party_is_fully_healed
 from ._pokecenter import heal_in_pokemon_center
 from ._save import close_menus, save_game
 from ._soft_reset import mash_button, soft_reset_to_overworld
@@ -39,7 +39,6 @@ from ._storage import get_party_count
 from ._util import get_battle_mode, is_script_running, tap_and_wait, wait_frames
 from .soft_resets import read_gift_pokemon_when_complete
 from .spin import Gen2SpinMode
-from .training import lead_needs_healing
 
 # Map keys (group, number) from pokecrystal's `constants/map_constants.asm`.
 ROUTE_29: MapKey = (24, 3)

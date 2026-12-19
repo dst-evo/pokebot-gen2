@@ -1,12 +1,20 @@
 from typing import Generator
 
 from modules.context import context
-from modules.memory import GameState, game_has_started, get_game_state, read_symbol
+from modules.map_gb import Direction, get_current_position
+from modules.memory import game_has_started, read_symbol
 from modules.modes._interface import BotMode, BotModeError
 from modules.pokemon_gen2 import get_party_gen2
 from ._soft_reset import mash_button
 from ._storage import assert_space_for_pokemon
-from ._util import assert_game_has_started, get_battle_mode, get_surrounding_collisions, is_script_running
+from ._rematch import UsesRematchRound
+from ._util import (
+    assert_game_has_started,
+    get_battle_mode,
+    get_surrounding_collisions,
+    is_script_running,
+    wait_until_overworld_control,
+)
 
 MOVE_HEADBUTT = 0x1D
 # `COLL_HEADBUTT_TREE` in pokecrystal's `constants/collision_constants.asm`.
@@ -30,13 +38,16 @@ def party_knows_move(move_id: int) -> bool:
     return any(move_id in pokemon.move_ids and not getattr(pokemon, "is_egg", False) for pokemon in get_party_gen2())
 
 
-class Gen2HeadbuttMode(BotMode):
+class Gen2HeadbuttMode(UsesRematchRound, BotMode):
     """
     Headbutts the tree in front of the player over and over.
 
     In Crystal, how likely a tree is to have a Pokémon depends on the tree's position and the
     player's Trainer ID (10%, 50% or 80%), but a tree can be headbutted any number of times.
     Wild Pokémon are handled by the battle listener (non-shinies are run from).
+
+    With the rematch round turned on (`rematch.yml`, Crystal only), it leaves the tree to fight
+    trainers who called for a rematch and to buy Poké Balls, then comes back and faces it again.
     """
 
     @staticmethod
@@ -56,10 +67,15 @@ class Gen2HeadbuttMode(BotMode):
         yield from self._wait_until_player_can_move()
         if get_surrounding_collisions()[get_facing_direction()] != COLLISION_HEADBUTT_TREE:
             raise BotModeError("The player needs to face a tree that can be headbutted.")
+        spot_map, spot_coordinates = get_current_position()
+        facing = Direction[get_facing_direction()]
+        self.rematch_round.set_up(spot_map)
 
         headbutts_without_encounter = 0
         while True:
             yield from self._wait_until_player_can_move()
+            if self.rematch_round.wants_to_start():
+                yield from self.run_rematch_round(spot_map, spot_coordinates, facing)
             had_encounter = yield from self._headbutt_once()
             if had_encounter:
                 headbutts_without_encounter = 0
@@ -73,9 +89,7 @@ class Gen2HeadbuttMode(BotMode):
 
     @staticmethod
     def _wait_until_player_can_move() -> Generator:
-        while get_game_state() != GameState.OVERWORLD or get_battle_mode() != 0 or is_script_running():
-            context.emulator.reset_held_buttons()
-            yield
+        yield from wait_until_overworld_control()
 
     @staticmethod
     def _headbutt_once() -> Generator:

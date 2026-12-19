@@ -206,6 +206,30 @@
                 </div>
                 <div class="message" id="clock-message"></div>
             </section>
+
+            <section class="card">
+                <h2>Rematch round</h2>
+                <p class="muted" style="margin-top: 0">Pokémon Crystal only. While Spin, Training, Fishing or Headbutt
+                    runs, the bot leaves its spot to fight Joey, Alan and Erin when they call for a rematch (once two
+                    of them are waiting, or one from 22:00 on), picks up Alan's Fire Stone, buys Poké Balls and walks
+                    back. Calls need Time of day set to Real time. Used from the bot's next start.</p>
+                <label class="check"><input type="checkbox" id="rematch-enable"> Do rematch rounds</label>
+                <div class="fields">
+                    <div class="field">
+                        <label for="rematch-poke_balls_minimum">Buy balls when fewer than</label>
+                        <input class="input" id="rematch-poke_balls_minimum" type="number" min="0" max="99" step="1">
+                    </div>
+                    <div class="field">
+                        <label for="rematch-poke_balls_target">Buy up to</label>
+                        <input class="input" id="rematch-poke_balls_target" type="number" min="1" max="99" step="1">
+                    </div>
+                </div>
+                <div class="actions" style="margin-top: 10px">
+                    <button class="action primary" id="rematch-save" type="button" disabled>Save</button>
+                    <span class="path" id="rematch-path"></span>
+                </div>
+                <div class="message" id="rematch-message"></div>
+            </section>
         </div>
 
         <div class="message warn" id="obs-warning" style="display: none"></div>
@@ -714,6 +738,7 @@
         makeForm("discord", {restart: "bot"});
         makeForm("battle", {restart: "bot"});
         makeForm("clock", {restart: "bot"});
+        makeForm("rematch", {restart: "bot"});
         makeForm("logging", {restart: "bot"});
         $("block-add").addEventListener("click", addToBlockList);
         $("block-add-name").addEventListener("keydown", event => {

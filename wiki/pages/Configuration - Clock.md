@@ -22,5 +22,8 @@ Gen 1 cartridges have no clock, so this setting only affects the Gen 2 games.
 The bot applies the setting once the player is in the overworld, and again after each soft reset and whenever you
 change it (reload with `Ctrl+C`).
 
+While the clock is stopped, nobody calls on the phone, so the
+[rematch round](Configuration%20-%20Rematch%20Round.md) only buys Poké Balls.
+
 While the clock is stopped, the day doesn't change either, so daily and weekly events (such as the Lapras in Union
 Cave on Fridays, or the weekday siblings) stay on the same day.

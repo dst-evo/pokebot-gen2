@@ -4,15 +4,18 @@ from modules.battle_state import EncounterType
 from modules.context import context
 from modules.encounter import EncounterInfo
 from modules.fishing import FishingAttempt, FishingResult, FishingRod
-from modules.memory import GameState, game_has_started, get_game_state, read_symbol, write_symbol
+from modules.map_gb import Direction, get_current_position
+from modules.memory import game_has_started, read_symbol, write_symbol
 from modules.modes._interface import BotMode, BotModeError
 from modules.pokemon_gen2 import get_item_name
+from ._rematch import UsesRematchRound
 from ._util import (
     WATER_COLLISIONS,
     assert_game_has_started,
     get_battle_mode,
     get_surrounding_collisions,
     is_script_running,
+    wait_until_overworld_control,
 )
 
 # Item IDs from pokecrystal's `constants/item_constants.asm`.
@@ -48,13 +51,16 @@ def _get_facing_direction() -> str:
     return FACING_DIRECTIONS[read_symbol("wPlayerDirection", size=1)[0] & 0x0C]
 
 
-class Gen2FishingMode(BotMode):
+class Gen2FishingMode(UsesRematchRound, BotMode):
     """
     Fishing for Pokémon Crystal.
 
     Stand facing water and start the mode. It uses the rod registered to Select. If no rod
     is registered, it registers the best one the player owns. Wild Pokémon are handled by
     the battle listener like in the Spin mode (non-shinies are run from).
+
+    With the rematch round turned on (`rematch.yml`), it leaves the spot to fight trainers who
+    called for a rematch and to buy Poké Balls, then comes back and faces the water again.
     """
 
     @staticmethod
@@ -88,9 +94,14 @@ class Gen2FishingMode(BotMode):
         yield from self._wait_until_player_can_move()
         if get_surrounding_collisions()[_get_facing_direction()] not in WATER_COLLISIONS:
             raise BotModeError("The player needs to face water to fish.")
+        spot_map, spot_coordinates = get_current_position()
+        facing = Direction[_get_facing_direction()]
+        self.rematch_round.set_up(spot_map)
 
         while True:
             yield from self._wait_until_player_can_move()
+            if self.rematch_round.wants_to_start():
+                yield from self.run_rematch_round(spot_map, spot_coordinates, facing)
             yield from self._fish_once(rod)
 
     @staticmethod
@@ -116,9 +127,7 @@ class Gen2FishingMode(BotMode):
 
     @staticmethod
     def _wait_until_player_can_move() -> Generator:
-        while get_game_state() != GameState.OVERWORLD or get_battle_mode() != 0 or is_script_running():
-            context.emulator.reset_held_buttons()
-            yield
+        yield from wait_until_overworld_control()
 
     @staticmethod
     def _fish_once(rod: FishingRod) -> Generator:

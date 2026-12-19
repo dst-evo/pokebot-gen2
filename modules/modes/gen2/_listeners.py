@@ -89,6 +89,8 @@ class Gen2BattleListener(BotListener):
                 self._fighting_trainer = False
                 won = get_last_battle_outcome(ran_away=False) == BattleOutcome.Won
                 console.print(f"[cyan]{'Won' if won else 'Lost'} the trainer battle.[/]")
+                if bot_mode is not None:
+                    bot_mode.on_trainer_battle_ended(BattleOutcome.Won if won else BattleOutcome.Lost)
             if self._encounter is not None:
                 outcome = get_last_battle_outcome(ran_away=self._action == BattleAction.RunAway)
                 if (

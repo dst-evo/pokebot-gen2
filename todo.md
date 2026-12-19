@@ -4,6 +4,9 @@
 
 ### Bot Modes
 
+- [ ] Try the rematch round on a Crystal ROM: the code is in (Spin, Training, Fishing and Headbutt, `rematch.yml`,
+      Settings card), but nothing of it has run on a ROM yet. What to check: `docs/rematch-round-plan.md`, section 6
+      (it includes the Spin fix for phone calls)
 - [ ] Train Party: spread Training mode levels across the whole party, not just the first Pokémon
 - [ ] Mew Glitch in Gen 1: a bot mode that performs the Gen 1 Mew glitch
 - [ ] Trade over an emulated link cable: run a Gen 1 and a Gen 2 core in one process, linked through libmgba-py's
