@@ -51,7 +51,10 @@ You have to register their numbers yourself (talk to them after beating them and
   trainer until the game clears their offer at midnight, and ends the round (after buying balls).
 - **A full bag:** Alan's Fire Stone stays with him, and the bot says so in the console and on the dashboard. It
   tries again the next day.
-- **A trainer the bot can't reach on foot** is skipped for the day.
+- **A trainer the bot can't reach on foot** is skipped for the day. This is always the case for Erin early on:
+  Route 46 is only reached through Dark Cave there (the way up from Route 29 is a one-way ledge), and rocks that need
+  Rock Smash block the cave. The bot doesn't use field moves, so it treats breakable rocks and Strength boulders as
+  walls.
 - **No Poké Mart reachable**, or a Mart visit that buys nothing: no more ball shopping until the mode is started
   again.
 - **No Pokémon Center reachable:** the round is turned off for this run.

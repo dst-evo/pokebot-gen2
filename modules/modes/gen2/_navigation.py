@@ -32,6 +32,7 @@ from ._util import (
     get_battle_mode,
     get_gen1_facing_direction,
     is_gen1_text_box_visible,
+    is_phone_call_active,
     is_script_running,
     player_is_standing_still,
     wait_frames,
@@ -113,6 +114,12 @@ def _take_step(step: PathStep, wait: Callable[[], Generator] | None = None) -> G
     """
     start = get_current_position()
     target = (step.to.map, step.to.coordinates)
+    # A ledge jump goes two tiles, and the game reports the tile in between on the way.
+    passing = None
+    if not step.changes_map and start[0] == step.to.map:
+        (start_x, start_y), (target_x, target_y) = start[1], step.to.coordinates
+        if abs(target_x - start_x) + abs(target_y - start_y) == 2:
+            passing = (step.to.map, ((start_x + target_x) // 2, (start_y + target_y) // 2))
     context.emulator.hold_button(step.direction.button)
     # Turning takes a few frames, a step 16 (Gen 1/2 walk at 1 pixel per frame), a ledge jump
     # twice that and a warp needs the screen to fade out and back in.
@@ -124,7 +131,7 @@ def _take_step(step: PathStep, wait: Callable[[], Generator] | None = None) -> G
         position = get_current_position()
         if position == target:
             break
-        if position != start and not step.changes_map:
+        if position != start and position != passing and not step.changes_map:
             # Walked somewhere else (e.g. slid on ice.)
             break
     context.emulator.reset_held_buttons()
@@ -231,7 +238,8 @@ def direction_towards(start: Coordinates, target: Coordinates) -> Direction | No
 def talk_to_object(map_key: MapKey, coordinates: Coordinates, description: str, **navigation_options) -> Generator:
     """
     Walks to a tile next to a person standing at `coordinates` (an `object_event`'s position, as in
-    `GbMap.objects`), faces them and presses A. What they say is left to the caller.
+    `GbMap.objects`), faces them and presses A until they start talking. What they say is left to
+    the caller.
 
     :param navigation_options: Passed on to `navigate_to()`, such as `avoid_tiles`.
     """
@@ -246,8 +254,28 @@ def talk_to_object(map_key: MapKey, coordinates: Coordinates, description: str, 
     if direction is None:
         raise BotModeError(f"Could not get next to {description}.")
     yield from face_direction(direction)
-    context.emulator.press_button("A")
-    yield from wait_frames(10)
+    yield from start_talking(description)
+
+
+def start_talking(description: str) -> Generator:
+    """
+    Presses A until the person (or object) the player faces starts talking, i.e. a script runs.
+    The overworld does not read the joypad on every frame, so a single press can go unnoticed.
+    A phone call that comes in first is waited out, then A is pressed again.
+    """
+    for _ in range(3):
+        for frame in range(60):
+            if frame % 3 == 0:
+                context.emulator.press_button("A")
+            yield
+            if is_script_running():
+                break
+        else:
+            raise BotModeError(f"{description} did not react when talked to.")
+        if not is_phone_call_active():
+            return
+        yield from wait_until_player_can_move()
+    raise BotModeError(f"Phone calls kept coming in while trying to talk to {description}.")
 
 
 def find_pokemon_center_destination(node: PathNode) -> bool:

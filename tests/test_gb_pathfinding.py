@@ -190,6 +190,18 @@ class TestGbPathfinding(unittest.TestCase):
         path = find_path(PathNode((1, 1), 0, 1), lambda node: node.coordinates == (2, 1), blocked={((1, 1), 1, 1)})
         self.assertNotIn((1, 1), [step.to.coordinates for step in path])
 
+    def test_rocks_and_boulders_are_walls(self):
+        rock, boulder, person = (1, 1, 0x59), (1, 3, 0x5A), (1, 2, 0x01)
+        self.maps[(1, 1)] = _make_map((1, 1), "Cave", ["#.#", "#.#", "#.#", "#.#", "#.#"], objects=[rock])
+        with self.assertRaises(NoPathFound):
+            find_path(PathNode((1, 1), 1, 0), lambda node: node.coordinates == (1, 4))
+        self.maps[(1, 1)] = _make_map((1, 1), "Cave", ["#.#", "#.#", "#.#", "#.#", "#.#"], objects=[boulder])
+        with self.assertRaises(NoPathFound):
+            find_path(PathNode((1, 1), 1, 0), lambda node: node.coordinates == (1, 4))
+        # People may step aside, so they do not block the path.
+        self.maps[(1, 1)] = _make_map((1, 1), "Cave", ["#.#", "#.#", "#.#", "#.#", "#.#"], objects=[person])
+        self.assertEqual(len(find_path(PathNode((1, 1), 1, 0), lambda node: node.coordinates == (1, 4))), 4)
+
     def test_nurse_counter_tile(self):
         pokecenter = _make_map(
             (1, 2),

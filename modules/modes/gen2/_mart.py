@@ -6,7 +6,8 @@ event, standing behind the counter and facing right. The player talks to them ac
 counter. The dialogue (`engine/items/mart.asm`) is:
 
 - 'Welcome! How may I help you?' with the BUY/SELL/QUIT menu,
-- the item list (a scrolling menu that ends in CANCEL),
+- the item list (a scrolling menu that shows four items with their prices at a time and ends
+  in CANCEL; the money box with '¥' is at the top),
 - 'How many?' with a quantity box: Up/Down change it by 1, Right/Left by 10, between 1 and 99
   (`Toss_Sell_Loop` in `engine/items/buy_sell_toss.asm`, value in `wItemQuantityChange`),
 - 'N POKé BALL(S) will be ¥X.' with YES/NO,
@@ -26,13 +27,14 @@ from ._catch import get_balls
 from ._menus import (
     answer_yes_no,
     find_text_on_screen,
+    get_cursor_positions,
     is_text_prompt_visible,
     is_yes_no_menu_visible,
     screen_text_contains,
     select_menu_entry,
 )
-from ._navigation import face_direction, navigate_to, player_can_move
-from ._util import press_and_wait, tap_and_wait, wait_frames
+from ._navigation import face_direction, navigate_to, player_can_move, start_talking
+from ._util import is_gen1_text_box_visible, press_and_wait, tap_and_wait
 
 POKE_BALL = 0x05
 POKE_BALL_PRICE = 200
@@ -41,6 +43,8 @@ POKE_BALL_NAME = "POKé BALL"
 
 # How long a mart visit may take before giving up (the dialogue takes well under a minute.)
 MAX_MART_FRAMES = 4800
+# The item list's cursor column (`MenuHeader_Buy` in `engine/items/mart.asm` puts the menu at x=1.)
+ITEM_LIST_CURSOR_COLUMN = 1
 
 
 def is_mart(gb_map: GbMap) -> bool:
@@ -83,6 +87,18 @@ def read_money() -> int:
     return int.from_bytes(read_symbol("wMoney", size=3), "big")
 
 
+def is_item_list_visible() -> bool:
+    """
+    :return: Whether the mart's item list waits for a choice: the money box ('¥') is shown and the
+             list's cursor is active (an active '▶', not the hollow one it leaves behind while
+             'How many?' is open.) CANCEL cannot be used to recognise it, as it is only on screen
+             once the list has been scrolled down to its end.
+    """
+    if find_text_on_screen("¥") is None or screen_text_contains("How many"):
+        return False
+    return any(column == ITEM_LIST_CURSOR_COLUMN for column, _ in get_cursor_positions())
+
+
 def _quantity_button(current: int, target: int) -> str | None:
     """:return: The button that brings the 'How many?' box closer to `target`, or `None` if it is there."""
     if current < target:
@@ -105,12 +121,10 @@ def buy_poke_balls(quantity: int, **navigation_options) -> Generator[None, None,
     yield from face_direction(Direction.Left)
 
     before = count_poke_balls()
-    context.emulator.press_button("A")
-    yield from wait_frames(10)
+    yield from start_talking("the Poké Mart clerk")
 
     # Whether the purchase has been made or turned down. From then on, every menu is left.
     done = False
-    talked = False
     idle_frames = 0
     for _ in range(MAX_MART_FRAMES):
         if screen_text_contains("How many?") and not done:
@@ -131,33 +145,40 @@ def buy_poke_balls(quantity: int, **navigation_options) -> Generator[None, None,
             yield from press_and_wait("B", 3)
             idle_frames = 0
             continue
-        if find_text_on_screen("CANCEL") is not None and find_text_on_screen(POKE_BALL_NAME) is not None:
-            # The item list.
-            talked = True
+        if is_item_list_visible():
+            idle_frames = 0
             if done:
                 yield from press_and_wait("B", 6)
-            elif not (yield from select_menu_entry(POKE_BALL_NAME, max_attempts=10)):
+            elif find_text_on_screen(POKE_BALL_NAME) is not None:
+                if not (yield from select_menu_entry(POKE_BALL_NAME, max_attempts=10)):
+                    done = True
+                    continue
+                # 'How many?' is typed out letter by letter while the list's cursor is still
+                # active, so wait for it instead of looking at the list again.
+                for _ in range(60):
+                    if screen_text_contains("How many?"):
+                        break
+                    yield
+            elif find_text_on_screen("CANCEL") is not None:
+                # Scrolled to the end of the list: this mart does not sell Poké Balls.
                 done = True
-            idle_frames = 0
+            else:
+                yield from tap_and_wait("Down", 6)
             continue
         if screen_text_contains("BUY") and screen_text_contains("SELL") and screen_text_contains("QUIT"):
-            talked = True
             yield from select_menu_entry("QUIT" if done else "BUY", max_attempts=10)
             idle_frames = 0
             continue
-        if is_text_prompt_visible():
+        # Once the purchase is over, texts without a '▼' (such as 'Please come again!') wait for
+        # a button too. Before that, such a text is still being typed out and leads to a menu.
+        if is_text_prompt_visible() or (done and is_gen1_text_box_visible()):
             yield from press_and_wait("B", 3)
             idle_frames = 0
             continue
         if player_can_move():
             idle_frames += 1
             if idle_frames > 30:
-                if talked:
-                    break
-                # The clerk was not reached (e.g. someone walked in the way): try once more.
-                talked = True
-                context.emulator.press_button("A")
-                idle_frames = 0
+                break
         else:
             idle_frames = 0
         yield

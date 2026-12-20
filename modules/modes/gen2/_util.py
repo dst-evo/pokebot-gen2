@@ -119,7 +119,21 @@ def is_script_running() -> bool:
         # Gen 1 has no script engine flag. Map scripts and scripted movement make the game ignore
         # the joypad, and text boxes (which do not always do that) are drawn into the tile map.
         return read_symbol("wJoyIgnore", size=1)[0] != 0 or is_gen1_text_box_visible() or is_gen1_font_visible()
-    return read_symbol("wScriptRunning", size=1)[0] != 0
+    # `wScriptMode` is SCRIPT_OFF (0) only while no script runs. `wScriptRunning` alone is not
+    # enough: it stays 0 during a phone call in Crystal (see `is_phone_call_active()`.)
+    return read_symbol("wScriptRunning", size=1)[0] != 0 or read_symbol("wScriptMode", size=1)[0] != 0
+
+
+def is_phone_call_active() -> bool:
+    """
+    :return: Whether a phone call is going on in Crystal. Calls are started from `CheckPhoneCall`
+             without going through `PlayerEvents`, so they run with `wScriptRunning` at 0 while
+             `wScriptMode` is set. Scripts the player starts (fishing, headbutting, talking to
+             someone) set both.
+    """
+    if context.rom.is_gen1:
+        return False
+    return read_symbol("wScriptRunning", size=1)[0] == 0 and read_symbol("wScriptMode", size=1)[0] != 0
 
 
 # Gen 1 text box border tiles (pokeyellow's `charmap.asm`): ┌ ┐ └ ┘
@@ -294,9 +308,11 @@ def wait_until_overworld_control() -> Generator:
         context.emulator.reset_held_buttons()
         if get_battle_mode() == 0 and is_script_running():
             script_frames += 1
-            # The "▼" shows that a text waits for a button. Some texts wait without it (or a script
-            # waits for a button), so B is also pressed now and then when nothing moves on.
-            if (script_frames % 10 == 9 and is_text_prompt_visible()) or script_frames % 120 == 119:
+            # The "▼" shows that a text waits for a button. Some texts wait without it (a phone
+            # call's lines never show it), so B is also pressed while a text box is open, and now
+            # and then when nothing moves on (a script can wait for a button without any text.)
+            text_waits = is_text_prompt_visible() or is_gen1_text_box_visible()
+            if (script_frames % 10 == 9 and text_waits) or script_frames % 120 == 119:
                 context.emulator.press_button("B")
         else:
             script_frames = 0

@@ -158,16 +158,25 @@ def _battle_mon_move_names() -> list[str]:
 
 
 def _select_move(index: int) -> Generator[None, None, bool]:
+    """
+    :return: Whether the move was chosen (the move list closed after pressing A on it.)
+    """
     names = _battle_mon_move_names()
+    pressed = False
     for _ in range(30):
         rows = _get_move_list_rows(names)
         if rows is None or index not in rows:
+            if pressed:
+                return True
             yield from wait_frames(4)
             continue
         column, row = rows[index]
         if (yield from move_cursor_to_row(row, column)):
+            # The move list is drawn some frames before it reads the joypad, and a press in that
+            # time is lost (when the cursor already is on the move, nothing else takes up that
+            # time.) So A is pressed again for as long as the list stays on screen.
             yield from press_and_wait("A", 10)
-            return True
+            pressed = True
     return False
 
 

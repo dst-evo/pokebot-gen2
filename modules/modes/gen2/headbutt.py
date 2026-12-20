@@ -12,6 +12,7 @@ from ._util import (
     assert_game_has_started,
     get_battle_mode,
     get_surrounding_collisions,
+    is_phone_call_active,
     is_script_running,
     wait_until_overworld_control,
 )
@@ -77,6 +78,8 @@ class Gen2HeadbuttMode(UsesRematchRound, BotMode):
             if self.rematch_round.wants_to_start():
                 yield from self.run_rematch_round(spot_map, spot_coordinates, facing)
             had_encounter = yield from self._headbutt_once()
+            if had_encounter is None:
+                continue
             if had_encounter:
                 headbutts_without_encounter = 0
             else:
@@ -98,7 +101,7 @@ class Gen2HeadbuttMode(UsesRematchRound, BotMode):
         so pressing A again headbutts. A battle (handled by the battle listener) or 'Nope.
         Nothing...' follows.
 
-        :return: Whether a battle started.
+        :return: Whether a battle started, or `None` if a phone call came in before the headbutt.
         """
         frame = 0
         while not is_script_running():
@@ -107,6 +110,9 @@ class Gen2HeadbuttMode(UsesRematchRound, BotMode):
                 raise BotModeError("Pressing A in front of the tree did nothing.")
             mash_button("A", frame)
             yield
+        if is_phone_call_active():
+            yield from wait_until_overworld_control()
+            return None
 
         frame = 0
         while is_script_running() and get_battle_mode() == 0:

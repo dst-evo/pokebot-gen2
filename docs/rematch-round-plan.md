@@ -317,7 +317,34 @@ learn how a trainer battle ended (win or black-out), e.g. `on_trainer_battle_end
 ## 8. Status
 
 Everything in sections 4.1 to 4.8 is written, with tests that need no ROM
-(`tests/test_rematch_round.py`). Nothing of it has run on a ROM yet: section 6 is still open.
+(`tests/test_rematch_round.py`). Section 6 has been checked on a pret-built Crystal ROM with a
+late-game save (phone numbers and flags written to memory, calls forced by setting
+`wReceiveCallDelay_MinsRemaining` to 0): Spin, Fishing, Training and Headbutt each ran a round
+(Joey, Alan with his Fire Stone, shopping in Cherrygrove) and kept hunting through dozens of calls.
+
+What the ROM run turned up, and how it was fixed:
+
+- Phone calls run with `wScriptRunning` at 0 and only `wScriptMode` set, so Spin and Fishing did not
+  notice them (4.1 was not enough). `is_script_running()` checks both now, `is_phone_call_active()`
+  tells a call apart from the player's own scripts, and `wait_until_overworld_control()` confirms a
+  call's lines with B while the text box is open (they never show a "▼").
+- Fishing confirmed its texts with A, which could land on the water just after the script ended and,
+  with a Surf user in the party, answer 'Want to SURF?' with YES. It uses B now.
+- A single A press can go unnoticed in the overworld, so talking to a trainer or the clerk missed now
+  and then (a missed second talk to Alan looked like a full bag). `start_talking()` presses A until a
+  script starts.
+- The Mart's item list only shows CANCEL once scrolled to its end, so it is recognised by the money
+  box and its active cursor instead. 'How many?' is typed out while that cursor is still active, so
+  the loop waits for it after choosing Poké Balls. 'Please come again!' has no "▼" and is closed
+  with B; a purchase takes about 700 frames.
+- The battle move list is drawn before it reads the joypad: A on a move that already had the cursor
+  was lost, and the battle looped. `_select_move()` presses A again while the list stays open.
+- A ledge jump reports the tile in between, which `_take_step()` took for walking somewhere else;
+  every jump counted as a failed step, and long walks gave up. Also `find_path()` stopped at 40 maps,
+  too few for Route 36 back to Route 30 (196 steps); it allows 120 now.
+- Erin can't be reached before Falkner: Route 46 is only reached through Dark Cave, and two rocks
+  that need Rock Smash block it. Rocks and boulders (`GEN2_OBSTACLE_SPRITES`) are walls for the
+  pathfinder now, so she is skipped without walking into the cave.
 
 Where the code differs from the plan above:
 

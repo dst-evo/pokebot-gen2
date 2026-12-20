@@ -20,7 +20,7 @@ group is always 0 there (like in `modules/map_gen1.py`.)
 import heapq
 from dataclasses import dataclass, field
 from enum import Enum
-from functools import cache
+from functools import cache, cached_property
 from typing import Callable, Iterable
 
 from modules.context import context
@@ -97,6 +97,13 @@ class GbTile:
     is_pc: bool = False
 
 
+# Gen 2 sprites of objects that only a field move gets out of the way (`SPRITE_ROCK` for Rock
+# Smash and `SPRITE_BOULDER` for Strength in pokecrystal's `constants/sprite_constants.asm`.)
+# The bot does not use field moves while walking, so they are treated as walls. Other objects
+# (people, item balls) are expected to move or go away, and are only avoided after bumping into them.
+GEN2_OBSTACLE_SPRITES = frozenset({0x59, 0x5A})
+
+
 @dataclass
 class GbMap:
     key: MapKey
@@ -116,6 +123,13 @@ class GbMap:
         if 0 <= x < self.width and 0 <= y < self.height:
             return self.tiles[y][x]
         return None
+
+    @cached_property
+    def obstacle_tiles(self) -> frozenset[tuple[int, int]]:
+        """:return: Tiles taken up by breakable rocks and boulders (Gen 2), which the player cannot walk through."""
+        if not context.rom.is_gen2:
+            return frozenset()
+        return frozenset((x, y) for x, y, sprite in self.objects if sprite in GEN2_OBSTACLE_SPRITES)
 
     def warp_at(self, x: int, y: int) -> int | None:
         for index, warp in enumerate(self.warps):
@@ -696,7 +710,7 @@ def _neighbours(
             continue
         if not _step_allowed(gb_map, node.x, node.y, direction):
             continue
-        if (node.map, new_x, new_y) in blocked:
+        if (node.map, new_x, new_y) in blocked or (new_x, new_y) in gb_map.obstacle_tiles:
             continue
 
         cost = 1
@@ -720,7 +734,7 @@ def find_path(
     is_destination: Callable[[PathNode], bool],
     blocked: set[tuple[MapKey, int, int]] | None = None,
     avoid_encounters: bool = False,
-    max_maps: int = 40,
+    max_maps: int = 120,
     max_nodes: int = 60000,
 ) -> list[PathStep]:
     """

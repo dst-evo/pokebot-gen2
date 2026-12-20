@@ -14,6 +14,7 @@ from ._util import (
     assert_game_has_started,
     get_battle_mode,
     get_surrounding_collisions,
+    is_phone_call_active,
     is_script_running,
     wait_until_overworld_control,
 )
@@ -142,14 +143,21 @@ class Gen2FishingMode(UsesRematchRound, BotMode):
                 break
         else:
             raise BotModeError("Could not use the fishing rod. Is the player facing water?")
+        if is_phone_call_active():
+            # A call came in instead of the cast. Its texts are confirmed with B, and the rod is
+            # cast again next time.
+            yield from wait_until_overworld_control()
+            return
 
-        # Press A through 'Not even a nibble!' or 'Oh! A bite!' until the player can move again
-        # or the battle starts. The battle itself is handled by the battle listener.
+        # Press B through 'Not even a nibble!' or 'Oh! A bite!' until the player can move again
+        # or the battle starts. The battle itself is handled by the battle listener. B rather than
+        # A: a press that comes just after the script has ended would talk to the water, and with
+        # a party member that knows Surf, A would then answer 'Want to SURF?' with YES.
         frame = 0
         while is_script_running() and get_battle_mode() == 0:
             frame += 1
             if frame % 3 == 0:
-                context.emulator.press_button("A")
+                context.emulator.press_button("B")
             yield
         context.emulator.reset_held_buttons()
 
