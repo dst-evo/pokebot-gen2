@@ -1,13 +1,20 @@
 # See wiki for documentation: https://github.com/dst-evo/pokebot-gen2/tree/main/wiki/pages/Configuration%20-%20Rematch%20Round.md
 
-# Pokémon Crystal only: the rematch round. While Spin, Training, Fishing or Headbutt runs,
-# trainers whose numbers are registered phone and ask for a rematch. When two of them are
-# waiting (or one from 22:00 on the game clock, before the offers run out at midnight), the bot
-# leaves its spot, heals if needed, fights them, picks up Schoolboy Alan's Fire Stone, buys
-# Poké Balls at the closest Mart and walks back to the spot.
+# Pokémon Crystal only: the rematch round. While Spin, Training, Fishing or Headbutt runs, the bot
+# earns the money it needs for Poké Balls with phone rematches:
 #
-# Phone calls only come while the game clock runs: set `gen2_time_of_day: real` in clock.yml.
-# There are no calls in Dark Cave or the Ruins of Alph chambers (no phone service there.)
+# - While the balls it has plus the balls its money buys are fewer than `poke_balls_target`, it
+#   calls the registered trainers on their weekly slot (that sets up a rematch for the day).
+# - From 22:00 on the game clock (before the offers run out at midnight) it leaves its spot, fights
+#   the waiting trainers (best prize money per step first), picks up evolution stones from Alan,
+#   Liz, Gina and Tully, asks beaten trainers for their numbers, buys Poké Balls and goes back.
+#   When even `poke_balls_minimum` balls can't be reached any more, it goes at once.
+# - Alan, Liz, Gina and Tully always keep their place in the phone. Other trainers are swapped
+#   for better ones when the phone is full.
+# - With the Storm Badge and a party Pokémon that knows Fly, it flies when that is quicker.
+#
+# Phone calls only work while the game clock runs: set `gen2_time_of_day: real` in clock.yml.
+# There is no phone service in Dark Cave and the Ruins of Alph chambers.
 enable: false
 
 # Leave the hunt to buy Poké Balls when fewer than this are left (and the money buys at least one.)
@@ -15,3 +22,7 @@ poke_balls_minimum: 10
 
 # On every round, buy Poké Balls up to this many, as far as the money goes. At most 99.
 poke_balls_target: 50
+
+# Trainers further away from the hunting spot than this many steps are left alone (a flight
+# counts as 30 steps.)
+max_walk_steps: 150

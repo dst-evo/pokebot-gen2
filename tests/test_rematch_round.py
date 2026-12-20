@@ -1,7 +1,7 @@
 """
-The rematch round (Crystal): which trainers wait, when the round starts, how many Poké Balls
-are bought, its settings, the Mart counter, and that trainer battles are only fought while the
-round runs. None of these need a ROM; the round itself has not been tried on a ROM yet.
+The rematch round (Crystal): the trainer table, which trainers wait, when to call them, when the
+round starts, which contacts to keep, how many Poké Balls are bought, its settings, the Mart
+counter, and that trainer battles are only fought while the round runs. None of these need a ROM.
 """
 
 import unittest
@@ -15,17 +15,28 @@ from modules.config.schemas_v1 import Rematch
 from modules.context import BotContext
 from modules.map_gb import Direction, TileType
 from modules.modes import BotMode
-from modules.modes.gen2 import _listeners, _mart, _rematch, _util
+from modules.modes.gen2 import _listeners, _mart, _rematch, _rematch_trainers, _util
 from modules.modes.gen2._listeners import BATTLE_MODE_TRAINER, Gen2BattleListener
 from modules.modes.gen2._mart import _quantity_button, get_mart_counter_tile
 from modules.modes.gen2._navigation import direction_towards, is_next_to
 from modules.modes.gen2._rematch import (
-    REMATCH_TRAINERS,
     RematchRound,
     balls_to_buy,
-    flag_is_set,
+    contact_value,
     get_pending_visits,
+    is_call_due,
+    needs_money,
+    needs_money_urgently,
+    plan_contacts,
     should_start_round,
+    wants_to_shop,
+)
+from modules.modes.gen2._rematch_trainers import (
+    FLYPOINTS,
+    REMATCH_TRAINERS,
+    TRAINERS_BY_PHONE_ID,
+    flag_is_set,
+    rematch_team,
 )
 from modules.modes.gen2.fishing import Gen2FishingMode
 from modules.modes.gen2.headbutt import Gen2HeadbuttMode
@@ -33,7 +44,9 @@ from modules.modes.gen2.spin import Gen2SpinMode
 from modules.modes.gen2.training import Gen2TrainingMode
 from modules.web.control import SETTING_GROUPS
 
-JOEY, WADE, ALAN, ERIN = REMATCH_TRAINERS
+BY_NAME = {trainer.short_name: trainer for trainer in REMATCH_TRAINERS}
+JOEY, WADE, ALAN, ERIN = BY_NAME["Joey"], BY_NAME["Wade"], BY_NAME["Alan"], BY_NAME["Erin"]
+LIZ, GINA, TULLY, RALPH, BRENT = BY_NAME["Liz"], BY_NAME["Gina"], BY_NAME["Tully"], BY_NAME["Ralph"], BY_NAME["Brent"]
 MOM, ELM = 1, 4
 
 
@@ -56,12 +69,46 @@ class TestPendingVisits(unittest.TestCase):
         self.assertFalse(flag_is_set(flags(14), 6))
 
     def test_the_trainers_bits_and_places(self):
+        self.assertEqual(len(REMATCH_TRAINERS), 24)
         # `ENGINE_*_READY_FOR_REMATCH` counted from `ENGINE_JACK_READY_FOR_REMATCH` (bit 0.)
+        self.assertEqual([t.rematch_bit for t in REMATCH_TRAINERS], list(range(24)))
         self.assertEqual(
-            [(t.phone_id, t.rematch_bit) for t in REMATCH_TRAINERS], [(15, 6), (16, 7), (24, 14), (36, 23)]
+            [(t.phone_id, t.rematch_bit, t.map_key, t.position) for t in (JOEY, WADE, ALAN, ERIN)],
+            [
+                (15, 6, (26, 1), (2, 28)),
+                (16, 7, (26, 2), (21, 13)),
+                (24, 14, (10, 3), (31, 14)),
+                (36, 23, (5, 9), (2, 13)),
+            ],
         )
-        self.assertEqual(ALAN.gift_bit, 4)
-        self.assertEqual([t.map_key for t in REMATCH_TRAINERS], [(26, 1), (26, 2), (10, 3), (5, 9)])
+        self.assertEqual(len(TRAINERS_BY_PHONE_ID), 24)
+        for trainer in REMATCH_TRAINERS:
+            self.assertEqual(len(trainer.payouts), len(trainer.gates) + 1, trainer.name)
+
+    def test_call_slots(self):
+        self.assertEqual((JOEY.call_weekday, JOEY.call_time), (1, "day"))
+        self.assertEqual((ALAN.call_weekday, ALAN.call_time), (3, "day"))
+        self.assertEqual((ERIN.call_weekday, ERIN.call_time), (6, "night"))
+        self.assertEqual((BRENT.call_weekday, BRENT.call_time), (1, "morning"))
+
+    def test_stone_gifters_stay_in_the_phone(self):
+        self.assertEqual(
+            {t.short_name: (t.gift_bit, t.gift_name) for t in REMATCH_TRAINERS if t.keep_in_phone},
+            {
+                "Alan": (4, "Fire Stone"),
+                "Liz": (5, "Thunderstone"),
+                "Gina": (3, "Leaf Stone"),
+                "Tully": (7, "Water Stone"),
+            },
+        )
+
+    def test_flypoints(self):
+        self.assertEqual(len(FLYPOINTS), 24)
+        self.assertEqual(
+            (FLYPOINTS[2].name, FLYPOINTS[2].map_key, FLYPOINTS[2].coordinates), ("Violet City", (10, 5), (31, 26))
+        )
+        self.assertTrue(FLYPOINTS[-1].is_kanto)
+        self.assertFalse(FLYPOINTS[11].is_kanto)
 
     def test_only_registered_trainers_with_a_flag(self):
         contacts = phone_list(MOM, ELM, JOEY.phone_id, ALAN.phone_id)
@@ -115,14 +162,31 @@ class TestRound(unittest.TestCase):
             yield
 
         round_ = RematchRound()
+        round_._costs_from_spot = {"Alan": 50}
         with (
             # Alan's rematch flag is never cleared: talking to him does not start the rematch.
             mock.patch.object(_rematch, "read_rematch_flags", lambda: flags(ALAN.rematch_bit)),
             mock.patch.object(_rematch, "read_phone_item_flags", lambda: flags(4)),
             mock.patch.object(_rematch, "read_phone_list", lambda: phone_list(ALAN.phone_id)),
-            mock.patch.object(_rematch, "path_length_to", lambda *args, **kwargs: 1),
+            mock.patch.object(_rematch, "plan_route", lambda *args, **kwargs: SimpleNamespace(cost=1)),
+            mock.patch.object(_rematch, "reachable_flypoints", lambda: []),
             mock.patch.object(_rematch, "lead_needs_healing", lambda: False),
+            mock.patch.object(_rematch, "travel_to", none),
             mock.patch.object(_rematch, "talk_to_object", none),
+            mock.patch.object(_rematch, "has_phone", lambda: True),
+            mock.patch.object(_rematch, "read_weekday", lambda: 0),
+            mock.patch.object(_rematch, "get_game_time", lambda: (22, 0)),
+            mock.patch.object(_rematch, "count_all_balls", lambda: 0),
+            mock.patch.object(_rematch, "read_money", lambda: 0),
+            mock.patch.object(_rematch, "rematch_payout", lambda trainer: 500),
+            mock.patch.object(_rematch, "get_event_flag", lambda flag: False),
+            mock.patch.object(
+                _rematch,
+                "context",
+                SimpleNamespace(
+                    config=SimpleNamespace(rematch=Rematch(), clock=SimpleNamespace(gen2_time_of_day="real"))
+                ),
+            ),
             mock.patch.object(_rematch, "wait_until_player_can_move", none),
             mock.patch.object(_rematch, "console", mock.Mock()),
         ):
@@ -133,24 +197,41 @@ class TestRound(unittest.TestCase):
 
 
 class TestWhenToGo(unittest.TestCase):
-    def go(self, visits=0, hours=12, balls=50, money=0, minimum=10, shopping=True) -> bool:
-        return should_start_round(visits, hours, balls, money, minimum, shopping)
+    def go(self, hours=12, short=True, urgent=False, rematches=0, gifts=0, registrations=0, shopping=False) -> bool:
+        return should_start_round(hours, short, urgent, rematches, gifts, registrations, shopping)
 
-    def test_two_visits(self):
-        self.assertFalse(self.go(visits=1, hours=21))
-        self.assertTrue(self.go(visits=2, hours=8))
+    def test_rematches_from_22_when_short_of_money(self):
+        self.assertFalse(self.go(hours=21, rematches=3))
+        self.assertTrue(self.go(hours=22, rematches=1))
+        self.assertTrue(self.go(hours=23, rematches=1))
+        self.assertFalse(self.go(hours=23, rematches=0))
+        self.assertFalse(self.go(hours=23, rematches=2, short=False))
 
-    def test_one_visit_late_in_the_evening(self):
-        self.assertTrue(self.go(visits=1, hours=22))
-        self.assertTrue(self.go(visits=1, hours=23))
-        self.assertFalse(self.go(visits=0, hours=23))
+    def test_urgent_goes_at_once(self):
+        self.assertTrue(self.go(hours=9, urgent=True, rematches=1))
+        self.assertFalse(self.go(hours=9, urgent=True, rematches=0))
+
+    def test_gifts_and_numbers_from_22(self):
+        self.assertFalse(self.go(hours=12, gifts=1))
+        self.assertTrue(self.go(hours=22, gifts=1, short=False))
+        self.assertTrue(self.go(hours=22, registrations=1))
+
+    def test_shopping(self):
+        self.assertTrue(self.go(hours=3, shopping=True, short=False))
+
+    def test_money(self):
+        # 10 balls and P2000 (10 more balls) make 20.
+        self.assertTrue(needs_money(10, 2000, 21))
+        self.assertFalse(needs_money(10, 2000, 20))
+        self.assertTrue(needs_money_urgently(2, 1000, 10))
+        self.assertFalse(needs_money_urgently(2, 1600, 10))
 
     def test_low_on_balls(self):
-        self.assertTrue(self.go(balls=9, money=200))
-        self.assertFalse(self.go(balls=10, money=200))
-        self.assertFalse(self.go(balls=9, money=199))
-        self.assertFalse(self.go(balls=9, money=5000, shopping=False))
-        self.assertFalse(self.go(balls=0, money=5000, minimum=0))
+        self.assertTrue(wants_to_shop(balls=9, money=200, poke_balls_minimum=10, shopping_possible=True))
+        self.assertFalse(wants_to_shop(balls=10, money=200, poke_balls_minimum=10, shopping_possible=True))
+        self.assertFalse(wants_to_shop(balls=9, money=199, poke_balls_minimum=10, shopping_possible=True))
+        self.assertFalse(wants_to_shop(balls=9, money=5000, poke_balls_minimum=10, shopping_possible=False))
+        self.assertFalse(wants_to_shop(balls=0, money=5000, poke_balls_minimum=0, shopping_possible=True))
 
     def test_balls_to_buy(self):
         self.assertEqual(balls_to_buy(balls=8, poke_balls=8, money=100000, target=50), 42)
@@ -166,10 +247,80 @@ class TestWhenToGo(unittest.TestCase):
         self.assertFalse(RematchRound().wants_to_start())
 
 
+class TestCalls(unittest.TestCase):
+    def test_joey_on_monday_afternoon(self):
+        nothing = flags()
+        self.assertTrue(is_call_due(JOEY, 1, 14, nothing, nothing, nothing))
+        self.assertFalse(is_call_due(JOEY, 1, 9, nothing, nothing, nothing))
+        self.assertFalse(is_call_due(JOEY, 2, 14, nothing, nothing, nothing))
+        # Already waiting, or already called in this slot today.
+        self.assertFalse(is_call_due(JOEY, 1, 14, flags(JOEY.rematch_bit), nothing, nothing))
+        self.assertFalse(is_call_due(JOEY, 1, 14, nothing, flags(JOEY.rematch_bit), nothing))
+
+    def test_night_wraps_around_midnight(self):
+        self.assertTrue(is_call_due(ERIN, 6, 23, flags(), flags(), flags()))
+        self.assertTrue(is_call_due(ERIN, 6, 2, flags(), flags(), flags()))
+        self.assertFalse(is_call_due(ERIN, 6, 5, flags(), flags(), flags()))
+
+    def test_a_waiting_gift_takes_the_call(self):
+        self.assertFalse(is_call_due(ALAN, 3, 12, flags(), flags(), flags(ALAN.gift_bit)))
+
+
+class TestTeams(unittest.TestCase):
+    def test_team_follows_the_gates(self):
+        open_gates = set()
+        with mock.patch.object(_rematch_trainers, "gate_is_open", lambda gate: gate in open_gates):
+            self.assertEqual(rematch_team(JOEY, 0), 0)
+            # Fought once, but the Goldenrod fly point is not set yet: the first team again.
+            self.assertEqual(rematch_team(JOEY, 1), 0)
+            open_gates.add("ENGINE_FLYPOINT_GOLDENROD")
+            self.assertEqual(rematch_team(JOEY, 1), 1)
+            # The count is ahead of the story: the best team whose gate is open.
+            self.assertEqual(rematch_team(JOEY, 4), 1)
+            open_gates.update(JOEY.gates)
+            self.assertEqual(rematch_team(JOEY, 4), 4)
+
+
+class TestContacts(unittest.TestCase):
+    def test_free_slots_are_filled_best_first(self):
+        plan = plan_contacts([MOM, ELM], [(JOEY, 1.0), (BRENT, 9.0)], {})
+        self.assertEqual(plan, [(BRENT, None), (JOEY, None)])
+
+    def test_a_much_better_trainer_replaces_the_weakest(self):
+        registered = [MOM, ELM] + [
+            t.phone_id
+            for t in (JOEY, WADE, RALPH, ERIN, BY_NAME["Dana"], BY_NAME["Chad"], BY_NAME["Todd"], BY_NAME["Arnie"])
+        ]
+        values = {phone_id: 5.0 for phone_id in registered}
+        values.update({JOEY.phone_id: 1.0, WADE.phone_id: 0.5})
+        self.assertEqual(plan_contacts(registered, [(BRENT, 9.0)], values), [(BRENT, WADE)])
+        # Only a little better: no change.
+        self.assertEqual(plan_contacts(registered, [(BRENT, 0.55)], values), [])
+
+    def test_stone_gifters_always_get_a_slot_and_keep_it(self):
+        full = [MOM, ELM, ALAN.phone_id, LIZ.phone_id, GINA.phone_id] + [
+            t.phone_id for t in (JOEY, WADE, RALPH, ERIN, BRENT)
+        ]
+        values = {JOEY.phone_id: 3.0, WADE.phone_id: 4.0, RALPH.phone_id: 5.0, ERIN.phone_id: 6.0, BRENT.phone_id: 7.0}
+        self.assertEqual(plan_contacts(full, [(TULLY, 0.1)], values), [(TULLY, JOEY)])
+        # Alan, Liz and Gina are never the ones to go.
+        everyone_else = [(t, 100.0) for t in REMATCH_TRAINERS if t.phone_id not in full and not t.keep_in_phone]
+        deleted = {deleted for _, deleted in plan_contacts(full, everyone_else, values)}
+        self.assertFalse(any(trainer.keep_in_phone for trainer in deleted))
+        self.assertEqual(len(deleted), 5)
+
+    def test_value(self):
+        self.assertEqual(contact_value(JOEY, 600, None), 0.0)
+        self.assertAlmostEqual(contact_value(JOEY, 600, 40), 10.0)
+
+
 class TestSettings(unittest.TestCase):
     def test_defaults(self):
         settings = Rematch()
-        self.assertEqual((settings.enable, settings.poke_balls_minimum, settings.poke_balls_target), (False, 10, 50))
+        self.assertEqual(
+            (settings.enable, settings.poke_balls_minimum, settings.poke_balls_target, settings.max_walk_steps),
+            (False, 10, 50, 150),
+        )
 
     def test_bad_numbers(self):
         Rematch(poke_balls_minimum=0, poke_balls_target=99)

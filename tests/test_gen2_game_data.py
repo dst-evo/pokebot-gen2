@@ -31,7 +31,7 @@ GEN1_SOURCE_FILES = [
 GEN1_PARTIAL_SYMBOLS = {"MewBaseStats": ("Red", "Blue")}
 # Symbols that only Crystal code paths use (the rematch round checks `rom.is_crystal` first.)
 # Gold and Silver keep the daily rematch and gift flags in a different layout.
-CRYSTAL_ONLY_SYMBOLS = {"wDailyRematchFlags", "wDailyPhoneItemFlags"}
+CRYSTAL_ONLY_SYMBOLS = {"wDailyRematchFlags", "wDailyPhoneItemFlags", "wDailyPhoneTimeOfDayFlags"}
 SYMBOL_CALL = re.compile(r"\b(?:get_symbol|read_symbol|write_symbol)\(\s*\"([A-Za-z0-9_]+)\"")
 
 

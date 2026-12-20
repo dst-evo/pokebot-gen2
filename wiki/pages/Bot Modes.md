@@ -220,9 +220,9 @@ should start right away.
 ## 📞 Rematch round (Crystal)
 
 Turn on `enable` in [`rematch.yml`](Configuration%20-%20Rematch%20Round.md) and Spin, Training, Fishing and
-Headbutt leave their spot now and then: to fight the trainers who called for a rematch (only Joey before the
-first gym, Alan and Erin later), to pick up Alan's Fire Stone and to buy Poké Balls with the prize money. Then they walk
-back and carry on.
+Headbutt earn the money for Poké Balls with phone rematches: they call registered trainers on their weekly slot, leave
+their spot from 22:00 on to fight them, pick up evolution stones, ask beaten trainers for their numbers and buy Poké
+Balls. Then they go back (flying if a party Pokémon knows Fly) and carry on.
 
 ## 🕐 Time of day
 

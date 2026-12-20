@@ -98,8 +98,11 @@ class Rematch(BaseConfig):
     enable: bool = False
     # Leave the hunt to buy Poké Balls when fewer than this are left.
     poke_balls_minimum: Annotated[int, Field(ge=0, le=99)] = 10
-    # On every round, buy Poké Balls up to this many (as far as the money goes.)
+    # On every round, buy Poké Balls up to this many (as far as the money goes.) While the balls
+    # plus what the money buys are fewer than this, the bot fights rematches for money.
     poke_balls_target: Annotated[int, Field(ge=1, le=99)] = 50
+    # Trainers further away than this many steps (flying counts as 30) are not visited or called.
+    max_walk_steps: Annotated[int, Field(ge=10, le=2000)] = 150
 
     @model_validator(mode="after")
     def check_ball_numbers(self) -> "Rematch":

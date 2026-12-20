@@ -210,9 +210,11 @@
             <section class="card">
                 <h2>Rematch round</h2>
                 <p class="muted" style="margin-top: 0">Pokémon Crystal only. While Spin, Training, Fishing or Headbutt
-                    runs, the bot leaves its spot to fight registered trainers who call for a rematch (once two are
-                    waiting, or one from 22:00 on; before Falkner only Joey can be reached), picks up Alan's Fire Stone,
-                    buys Poké Balls and walks back. Calls need Time of day set to Real time. Used from the bot's next start.</p>
+                    runs and the bot is short of money for Poké Balls, it calls registered trainers on their weekly
+                    slot, and from 22:00 on (at once when balls run out) leaves its spot to fight them, best prize per
+                    step first. It also collects evolution stones, asks beaten trainers for their numbers, buys Poké
+                    Balls and goes back (flying if a party Pokémon knows Fly). Needs Time of day set to Real time.
+                    Used from the bot's next start.</p>
                 <label class="check"><input type="checkbox" id="rematch-enable"> Do rematch rounds</label>
                 <div class="fields">
                     <div class="field">
@@ -222,6 +224,10 @@
                     <div class="field">
                         <label for="rematch-poke_balls_target">Buy up to</label>
                         <input class="input" id="rematch-poke_balls_target" type="number" min="1" max="99" step="1">
+                    </div>
+                    <div class="field">
+                        <label for="rematch-max_walk_steps">Furthest trainer (steps)</label>
+                        <input class="input" id="rematch-max_walk_steps" type="number" min="10" max="2000" step="10">
                     </div>
                 </div>
                 <div class="actions" style="margin-top: 10px">

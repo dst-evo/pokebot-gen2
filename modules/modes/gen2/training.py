@@ -26,7 +26,8 @@ from modules.encounter import EncounterInfo, handle_encounter
 from modules.map_gb import get_current_position, get_gb_map
 from modules.memory import game_has_started
 from modules.modes._interface import BattleAction, BotMode, BotModeError
-from ._navigation import assert_pokemon_center_is_reachable, navigate_to_location, wait_until_player_can_move
+from ._fly import travel_to_location
+from ._navigation import assert_pokemon_center_is_reachable, wait_until_player_can_move
 from ._party import get_party, lead_needs_healing
 from ._pokecenter import change_box_at_pc, heal_in_pokemon_center
 from ._rematch import UsesRematchRound
@@ -104,7 +105,7 @@ class Gen2TrainingMode(UsesRematchRound, BotMode):
             if not has_space_for_pokemon():
                 yield from change_box_at_pc()
 
-            yield from navigate_to_location(spot_map, spot_coordinates)
+            yield from travel_to_location(spot_map, spot_coordinates)
             yield from walk_back_and_forth(candidates, stop_condition=self._should_leave_spot)
 
     def _should_leave_spot(self) -> bool:

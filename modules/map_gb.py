@@ -268,6 +268,16 @@ def gen2_map_has_phone_service(key: MapKey) -> bool:
     return _gen2_map_header(key)[7] >> 4 == 0
 
 
+def gen2_map_environment(key: MapKey) -> int:
+    """:return: The map's environment (`TOWN` = 1, `ROUTE` = 2, `INDOOR` = 3, `CAVE` = 4, ...)"""
+    return _gen2_map_header(key)[2]
+
+
+def gen2_map_landmark(key: MapKey) -> int:
+    """:return: The map's landmark (`LANDMARK_*`), which also tells Johto (< 47) from Kanto."""
+    return _gen2_map_header(key)[5]
+
+
 def _load_gen2_map(key: MapKey) -> GbMap:
     from modules.map_gen2 import get_map_name
 
@@ -774,6 +784,7 @@ def find_path(
     avoid_encounters: bool = False,
     max_maps: int = 120,
     max_nodes: int = 60000,
+    max_cost: int | None = None,
 ) -> list[PathStep]:
     """
     Finds the shortest path from `start` to any tile for which `is_destination` returns True,
@@ -782,6 +793,8 @@ def find_path(
     :param blocked: Tiles to treat as walls, as (map, x, y), e.g. ones that NPCs stand on.
     :param avoid_encounters: Makes tiles with wild encounters more expensive, so that the path
                              goes around grass if that is not much longer.
+    :param max_cost: Give up on paths that cost more than this (keeps searches for far-away or
+                     unreachable places short.)
     :return: The steps to take. An empty list if the player already is at a destination.
     """
     if blocked is None:
@@ -820,6 +833,8 @@ def find_path(
                     continue
                 visited_maps.add(step.to.map)
             new_cost = cost + step_cost
+            if max_cost is not None and new_cost > max_cost:
+                continue
             key = state_key(step.to)
             if new_cost < best_cost.get(key, 1 << 30):
                 best_cost[key] = new_cost

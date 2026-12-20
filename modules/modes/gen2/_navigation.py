@@ -100,7 +100,7 @@ def face_direction(direction: Direction) -> Generator:
     yield from wait_until_player_can_move()
 
 
-def _current_node() -> PathNode:
+def current_node() -> PathNode:
     map_key, (x, y) = get_current_position()
     return PathNode(map_key, x, y, get_last_map_key())
 
@@ -171,7 +171,7 @@ def navigate_to(
     while True:
         if stop_condition is not None and stop_condition():
             return
-        start = _current_node()
+        start = current_node()
         try:
             path = find_path(start, is_destination, blocked=blocked | avoid_tiles, avoid_encounters=avoid_encounters)
         except NoPathFound:
@@ -297,17 +297,32 @@ def find_pc_destination(node: PathNode) -> bool:
     return pc is not None and pc[0] == node.coordinates
 
 
-def path_length_to(is_destination: Callable[[PathNode], bool], avoid_encounters: bool = False) -> int | None:
-    """:return: How many steps it takes to reach a destination from where the player is, or `None` if it cannot be reached."""
+def path_length_to(
+    is_destination: Callable[[PathNode], bool],
+    avoid_encounters: bool = False,
+    start: PathNode | None = None,
+    max_cost: int | None = None,
+) -> int | None:
+    """
+    :param start: Where to start (default: where the player is.)
+    :param max_cost: Treat places that are further away than this as unreachable.
+    :return: How many steps it takes to reach a destination, or `None` if it cannot be reached.
+    """
     try:
-        return len(find_path(_current_node(), is_destination, avoid_encounters=avoid_encounters))
+        path = find_path(
+            start if start is not None else current_node(),
+            is_destination,
+            avoid_encounters=avoid_encounters,
+            max_cost=max_cost,
+        )
     except NoPathFound:
         return None
+    return len(path)
 
 
 def assert_pokemon_center_is_reachable() -> None:
     """Raises a `BotModeError` if there is no Pokémon Center that the player can walk to."""
-    start = _current_node()
+    start = current_node()
     try:
         find_path(start, find_pokemon_center_destination)
     except NoPathFound:

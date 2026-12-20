@@ -1,0 +1,237 @@
+"""
+Travelling with Fly in Pokémon Crystal, when a party Pokémon already knows it.
+
+Fly works from outdoor maps (towns and routes) once the Storm Badge is won, and only to the
+visited fly points of the region the player is in (pokecrystal's `FlyMap`: the Johto map from
+Johto, the Kanto map from Kanto once Indigo Plateau has been visited.) On the fly map Up and Down
+step through the visited fly points (`wTownMapPlayerIconLandmark` holds the `FLY_*` index of the
+selected one) and A flies there.
+
+`travel_to()` compares walking with flying to a fly point and walking from where the player lands,
+and takes whichever is shorter.
+"""
+
+from dataclasses import dataclass
+from typing import Callable, Generator
+
+from modules.console import console
+from modules.context import context
+from modules.map_gb import (
+    NoPathFound,
+    PathNode,
+    describe_location,
+    find_path,
+    gen2_map_environment,
+    gen2_map_landmark,
+    get_current_position,
+)
+from modules.memory import read_symbol
+from ._menus import find_text_on_screen, select_menu_entry
+from ._navigation import current_node, navigate_to, wait_until_player_can_move
+from ._party import get_party
+from ._rematch_trainers import FLYPOINTS, Flypoint, has_visited_spawn
+from ._save import close_menus
+from ._util import tap_and_wait, wait_frames
+
+MOVE_FLY = 0x13
+# Bit of the Storm Badge in `wJohtoBadges`, which Fly needs outside of battle.
+STORM_BADGE_BIT = 5
+# `KANTO_LANDMARK` in pokecrystal's `constants/landmark_constants.asm`.
+KANTO_LANDMARK = 47
+# Map environments that Fly works from (`TOWN`, `ROUTE` in `constants/map_data_constants.asm`.)
+OUTDOOR_ENVIRONMENTS = (1, 2)
+# What flying costs, counted in steps: opening the menus, the map and the flight take about as
+# long as walking this far.
+FLY_COST_IN_STEPS = 30
+
+
+def fly_user_index() -> int | None:
+    """:return: The party index of a Pokémon that can use Fly now, or `None`."""
+    if not context.rom.is_crystal:
+        return None
+    if not read_symbol("wJohtoBadges", size=1)[0] & (1 << STORM_BADGE_BIT):
+        return None
+    for mon in get_party():
+        if not mon.is_egg and not mon.has_fainted and MOVE_FLY in mon.moves:
+            return mon.index
+    return None
+
+
+def can_fly_from_here() -> bool:
+    map_key, _ = get_current_position()
+    return gen2_map_environment(map_key) in OUTDOOR_ENVIRONMENTS and fly_user_index() is not None
+
+
+def _is_in_kanto() -> bool:
+    map_key, _ = get_current_position()
+    return gen2_map_landmark(map_key) >= KANTO_LANDMARK
+
+
+def reachable_flypoints() -> list[Flypoint]:
+    """:return: The fly points that Fly can take the player to from here."""
+    if not can_fly_from_here():
+        return []
+    kanto = _is_in_kanto()
+    if kanto and not has_visited_spawn(FLYPOINTS[-1].spawn):
+        # The Kanto fly map only opens once Indigo Plateau has been visited.
+        kanto = False
+    return [flypoint for flypoint in FLYPOINTS if flypoint.is_kanto == kanto and has_visited_spawn(flypoint.spawn)]
+
+
+@dataclass(frozen=True)
+class Route:
+    """How to get somewhere: optionally fly to `flypoint` first, then walk `steps` steps."""
+
+    flypoint: Flypoint | None
+    steps: int
+
+    @property
+    def cost(self) -> int:
+        return self.steps + (FLY_COST_IN_STEPS if self.flypoint is not None else 0)
+
+
+# Walking distances from a fly point's landing spot, by (fly point index, destination key).
+_distances_from_flypoints: dict[tuple[int, str], int | None] = {}
+
+
+def _steps(start: PathNode, is_destination: Callable[[PathNode], bool], max_cost: int | None) -> int | None:
+    try:
+        return len(find_path(start, is_destination, max_cost=max_cost))
+    except NoPathFound:
+        return None
+
+
+def plan_route(
+    is_destination: Callable[[PathNode], bool],
+    destination_key: str | None = None,
+    max_cost: int | None = None,
+    start: PathNode | None = None,
+    flypoints: list[Flypoint] | None = None,
+) -> Route | None:
+    """
+    :param destination_key: A name for the destination, so that walking distances from fly points
+                            (which do not change) are only worked out once.
+    :param max_cost: Routes that cost more than this are not looked for.
+    :param start: Where the player is (default: where the player is now.)
+    :param flypoints: The fly points to consider (default: those that can be flown to from here.)
+    :return: The cheapest route, or `None` if there is none within `max_cost`.
+    """
+    best: Route | None = None
+    steps = _steps(start if start is not None else current_node(), is_destination, max_cost)
+    if steps is not None:
+        best = Route(None, steps)
+    if flypoints is None:
+        flypoints = reachable_flypoints()
+    for flypoint in flypoints:
+        budget = None if max_cost is None else max_cost - FLY_COST_IN_STEPS
+        if best is not None:
+            budget = best.cost - FLY_COST_IN_STEPS - 1
+        if budget is not None and budget < 0:
+            continue
+        cache_key = (flypoint.index, destination_key) if destination_key is not None else None
+        if cache_key is not None and cache_key in _distances_from_flypoints:
+            distance = _distances_from_flypoints[cache_key]
+            if distance is not None and budget is not None and distance > budget:
+                continue
+        else:
+            landing = PathNode(flypoint.map_key, *flypoint.coordinates, None)
+            # Without a budget the result does not depend on it, so it can be cached.
+            distance = _steps(landing, is_destination, None if cache_key is not None else budget)
+            if cache_key is not None:
+                _distances_from_flypoints[cache_key] = distance
+        if distance is None:
+            continue
+        route = Route(flypoint, distance)
+        if best is None or route.cost < best.cost:
+            best = route
+    if best is not None and max_cost is not None and best.cost > max_cost:
+        return None
+    return best
+
+
+def fly_to(flypoint: Flypoint) -> Generator[None, None, bool]:
+    """
+    START → POKéMON → the Pokémon that knows Fly → FLY → the fly point on the map → A.
+
+    :return: Whether the player arrived there.
+    """
+    party_index = fly_user_index()
+    if party_index is None:
+        return False
+    console.print(f"[cyan]Flying to {flypoint.name}.[/]")
+    yield from wait_until_player_can_move()
+    try:
+        yield from tap_and_wait("Start", 20)
+        if not (yield from select_menu_entry("POKéMON")):
+            return False
+        for _ in range(60):
+            if find_text_on_screen("Choose a") is not None:
+                break
+            yield from wait_frames(5)
+        yield from wait_frames(10)
+        for _ in range(12):
+            cursor = read_symbol("wMenuCursorY", size=1)[0] - 1
+            if cursor == party_index:
+                break
+            yield from tap_and_wait("Down" if cursor < party_index else "Up", 6)
+        yield from tap_and_wait("A", 10)
+        # The submenu (FLY, STATS, SWITCH, ...) is drawn before it takes input, so select FLY
+        # until the submenu is gone.
+        for _ in range(4):
+            yield from wait_frames(20)
+            if find_text_on_screen("FLY") is None:
+                break
+            yield from select_menu_entry("FLY", max_attempts=10)
+        else:
+            return False
+        # The fly map: wait for it to show up, then step through the fly points.
+        yield from wait_frames(60)
+        for _ in range(2 * len(FLYPOINTS)):
+            selected = read_symbol("wTownMapPlayerIconLandmark", size=1)[0]
+            if selected == flypoint.index:
+                break
+            # Up goes to the next visited fly point, Down to the previous one.
+            yield from tap_and_wait("Up" if selected < flypoint.index else "Down", 8)
+        else:
+            return False
+        yield from tap_and_wait("A", 10)
+        for _ in range(600):
+            if get_current_position()[0] == flypoint.map_key:
+                break
+            yield
+        yield from wait_until_player_can_move()
+    finally:
+        context.emulator.reset_held_buttons()
+    if get_current_position()[0] != flypoint.map_key:
+        console.print(f"[yellow]Flying to {flypoint.name} did not work.[/]")
+        yield from close_menus()
+        return False
+    return True
+
+
+def travel_to(
+    is_destination: Callable[[PathNode], bool],
+    description: str,
+    destination_key: str | None = None,
+    **navigation_options,
+) -> Generator:
+    """
+    Gets the player to a destination, flying first if that is quicker than walking all the way.
+
+    :param navigation_options: Passed on to `navigate_to()`, such as `avoid_tiles`.
+    """
+    flypoints = reachable_flypoints()
+    if len(flypoints) > 0:
+        route = plan_route(is_destination, destination_key, flypoints=flypoints)
+        if route is not None and route.flypoint is not None:
+            yield from fly_to(route.flypoint)
+    yield from navigate_to(is_destination, description, avoid_encounters=True, **navigation_options)
+
+
+def travel_to_location(map_key, coordinates, **navigation_options) -> Generator:
+    yield from travel_to(
+        lambda node: node.map == map_key and node.coordinates == coordinates,
+        describe_location(map_key, coordinates),
+        destination_key=f"location {map_key} {coordinates}",
+        **navigation_options,
+    )
