@@ -86,17 +86,11 @@ def run_custom_catch_filters(pokemon: "Pokemon") -> str | bool:
 
 
 def is_repeat_encounter(pokemon: "Pokemon") -> bool:
-    # For the first encounter, do a more expensive lookup whether the encounter's PV
-    # is already in the stats DB. Normally, this shouldn't be necessary (and we want
-    # to avoid putting more load on sqlite.) But during the first encounter, there's a
-    # chance that we've just reloaded a save state from a shiny encounter, and we don't
-    # want this to be counted again and mess up the stats. Thus, _only_ for the first
-    # encounter, we will check the entire encounter DB.
-    if context.stats.is_first_encounter:
-        return context.stats.has_encounter_with_personality_value(pokemon.personality_value)
-
-    # Otherwise, we just check whether the personality value matches the previous
-    # encounter.
+    # An encounter is a repeat if it is the same Pokémon as the previous encounter of this game. This also
+    # covers the first encounter after a start: `last_encounter` is then loaded from the stats database, so
+    # reloading a save state from a shiny encounter does not count that shiny twice.
+    # (The whole database is not searched: in Gen 2 the personality value is only species, level and DVs,
+    # so an earlier shiny with the same DVs would make a new shiny look like a repeat.)
     return (
         context.stats.last_encounter is not None
         and context.stats.last_encounter.pokemon.personality_value == pokemon.personality_value

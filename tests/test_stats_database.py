@@ -144,6 +144,42 @@ class TestStatsDatabase(unittest.TestCase):
         names = sorted(summary.species_name for summary in reopened._encounter_summaries.values())
         self.assertEqual(names, ["Unown (A)", "Unown (V)"])
 
+    def test_a_new_shiny_like_an_old_one_is_not_a_repeat(self):
+        from modules.context import context
+        from modules.encounter import is_repeat_encounter
+
+        with log_all_encounters():
+            database = self.open_database()
+            self.log(database, make_pokemon(SENTRET, SHINY_DV_BYTES))
+            self.log(database, make_pokemon(CYNDAQUIL, b"\x00\x00"))
+
+        # After a restart, a new shiny with the same species, level and DVs as an older one is still logged.
+        reopened = self.open_database()
+        with mock.patch.object(context, "stats", reopened):
+            self.assertFalse(is_repeat_encounter(make_pokemon(SENTRET, SHINY_DV_BYTES)))
+
+    def test_reloading_the_last_encounter_is_a_repeat(self):
+        from modules.context import context
+        from modules.encounter import is_repeat_encounter
+
+        database = self.open_database()
+        self.log(database, make_pokemon(SENTRET, SHINY_DV_BYTES))
+
+        # Reloading the save state of the last encounter after a restart does not count that shiny twice.
+        reopened = self.open_database()
+        with mock.patch.object(context, "stats", reopened):
+            self.assertTrue(is_repeat_encounter(make_pokemon(SENTRET, SHINY_DV_BYTES)))
+
+    def test_the_previous_encounter_is_a_repeat(self):
+        from modules.context import context
+        from modules.encounter import is_repeat_encounter
+
+        database = self.open_database()
+        self.log(database, make_pokemon(CYNDAQUIL, b"\x12\x34"))
+        with mock.patch.object(context, "stats", database):
+            self.assertTrue(is_repeat_encounter(make_pokemon(CYNDAQUIL, b"\x12\x34")))
+            self.assertFalse(is_repeat_encounter(make_pokemon(CYNDAQUIL, b"\x12\x35")))
+
     def test_every_encounter_is_stored_by_default(self):
         from modules.config.schemas_v1 import Logging
 

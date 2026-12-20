@@ -1208,7 +1208,7 @@ class StatsDatabase:
         return data_list
 
     def _get_last_encounter(self) -> Encounter | None:
-        result = list(self.query_encounters(limit=1))
+        result = list(self.query_encounters("game = ?", [self.game], limit=1))
         if len(result) == 0:
             return None
         else:
