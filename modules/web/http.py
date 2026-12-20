@@ -658,7 +658,7 @@ def http_server(host: str, port: int) -> web.AppRunner:
             - stats
         """
 
-        return web.json_response(context.stats.get_global_stats().to_dict())
+        return web.json_response(await _run_via_work_queue(lambda: context.stats.get_global_stats().to_dict()))
 
     dashboard_data = None
 
@@ -1478,7 +1478,9 @@ def http_server(host: str, port: int) -> web.AppRunner:
     async def http_dashboard_bot(request: web.Request):
         # The dashboard pages reach the bot's API under /bot/ (dashboard.py passes those on). Here,
         # in the bot itself, the same calls are simply the bot's own routes.
-        raise web.HTTPTemporaryRedirect(location=f"/{request.match_info['tail']}{_query(request)}")
+        # Without leading slashes, so that `/bot//other.example` can't redirect to another site.
+        tail = request.match_info["tail"].lstrip("/\\")
+        raise web.HTTPTemporaryRedirect(location=f"/{tail}{_query(request)}")
 
     @route.get("/control/{tail:.*}")
     async def http_dashboard_control(request: web.Request):

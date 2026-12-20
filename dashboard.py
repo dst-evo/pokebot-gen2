@@ -50,6 +50,17 @@ def _query(request: web.Request) -> str:
     return f"?{request.query_string}" if request.query_string else ""
 
 
+def is_plain_path(tail: str) -> bool:
+    """A path to pass on: no `.`, `..` or empty segments, no backslash, nothing that leaves the forwarded prefix."""
+    if "\\" in tail or tail.startswith("/"):
+        return False
+    segments = tail.split("/")
+    # A trailing slash leaves one empty last segment, which is fine.
+    if segments and segments[-1] == "":
+        segments = segments[:-1]
+    return all(segment not in ("", ".", "..") for segment in segments)
+
+
 class Forwarder:
     """
     Passes requests from the dashboard's pages on to another local server (the control helper, or
@@ -102,6 +113,8 @@ class Forwarder:
 
     async def forward(self, request: web.Request) -> web.Response:
         tail = request.match_info["tail"]
+        if not is_plain_path(tail):
+            return web.json_response({"ok": False, "error": "This path is not passed on."}, status=400)
         if request.method not in ("GET", "POST"):
             return web.json_response({"ok": False, "error": "Only GET and POST are passed on."}, status=405)
         allowed = self.allowed_get if request.method == "GET" else self.allowed_post

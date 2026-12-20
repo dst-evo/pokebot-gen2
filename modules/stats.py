@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from modules.profiles import Profile
 
 
-current_schema_version = 4
+current_schema_version = 5
 
 
 def pokemon_from_stored_data(data: bytes) -> "Pokemon":
@@ -37,6 +37,17 @@ def pokemon_from_stored_data(data: bytes) -> "Pokemon":
 
         return PokemonGen2.from_party_struct(data)
     return Pokemon(data)
+
+
+def _summary_key(pokemon: "Pokemon") -> int:
+    """
+    The key of a Pokémon's entry in the encounter summaries. Unown have one entry per letter,
+    keyed `20100 + letter index`; every other species is keyed by its species index.
+    """
+    if pokemon.species.name == "Unown":
+        return 20100 + get_unown_index_by_letter(pokemon.unown_letter)
+    else:
+        return pokemon.species.index
 
 
 class StatsDatabaseSchemaTooNew(Exception):
@@ -678,8 +689,10 @@ class StatsDatabase:
 
         db_schema_version = self._get_schema_version()
         if db_schema_version < current_schema_version:
-            self._update_schema(db_schema_version, _get_database_owner_game(self.database_path, profile))
-            if db_schema_version == 0 and (profile.path / "stats").is_dir():
+            migrated_from_version = self._update_schema(
+                db_schema_version, _get_database_owner_game(self.database_path, profile)
+            )
+            if migrated_from_version == 0 and (profile.path / "stats").is_dir():
                 self._migrate_old_stats(profile)
         elif db_schema_version > current_schema_version:
             # Close it, so the file isn't kept open (on Windows, it couldn't be moved or deleted.)
@@ -767,11 +780,7 @@ class StatsDatabase:
         self.current_shiny_phase.update(encounter)
         self._update_shiny_phase(self.current_shiny_phase)
 
-        if encounter.pokemon.species.name == "Unown":
-            species_index = 20100 + get_unown_index_by_letter(encounter.pokemon.unown_letter)
-        else:
-            species_index = encounter.pokemon.species.index
-
+        species_index = _summary_key(encounter.pokemon)
         if species_index not in self._encounter_summaries:
             self._encounter_summaries[species_index] = EncounterSummary.create(encounter)
         else:
@@ -880,9 +889,10 @@ class StatsDatabase:
             self._begin_write()
             self.last_encounter.outcome = battle_outcome
             self._update_encounter_outcome(self.last_encounter)
-            if self.last_encounter.species_id in self._encounter_summaries and encounter_info.is_of_interest:
-                self._encounter_summaries[self.last_encounter.species_id].update_outcome(battle_outcome)
-                self._insert_or_update_encounter_summary(self._encounter_summaries[self.last_encounter.species_id])
+            key = _summary_key(self.last_encounter.pokemon)
+            if key in self._encounter_summaries and encounter_info.is_of_interest:
+                self._encounter_summaries[key].update_outcome(battle_outcome)
+                self._insert_or_update_encounter_summary(self._encounter_summaries[key])
             self._commit()
 
     def log_pickup_items(self, picked_up_items: list["Item"]) -> None:
@@ -1442,7 +1452,7 @@ class StatsDatabase:
 
         return int(result[0])
 
-    def _update_schema(self, from_schema_version: int, owner_game: str = "") -> None:
+    def _update_schema(self, from_schema_version: int, owner_game: str = "") -> int:
         """
         Updates the database schema to the current version.
 
@@ -1464,126 +1474,165 @@ class StatsDatabase:
                                     no database.)
         :param owner_game: Game of the profile the database belongs to, for rows recorded
                            before the database had a `game` column.
+        :return: The version the schema was actually updated from. It is read again once the
+                 database is locked, so it can differ from `from_schema_version` if another bot
+                 updated the schema in the meantime.
         """
 
-        if from_schema_version <= 0:
-            self._execute_write("CREATE TABLE schema_version (version INT UNSIGNED)")
+        # Everything happens in one transaction, so that a migration that is interrupted (the bot
+        # being stopped, a power loss) leaves the database as it was and simply runs again on the
+        # next start. Python's `sqlite3` does not start a transaction by itself before `CREATE` or
+        # `ALTER TABLE`, so without this each of those would be committed on its own. Never use
+        # `executescript()` here: it commits whatever transaction is open first.
+        #
+        # `BEGIN IMMEDIATE` also takes the write lock, so that two bots sharing a database (see
+        # `shared_stats_database` in logging.yml) cannot both run the migration.
+        with self._lock:
+            if not self._connection.in_transaction:
+                try:
+                    self._connection.execute("BEGIN IMMEDIATE")
+                except sqlite3.OperationalError as exception:
+                    self._handle_sqlite_error(exception)
+                    raise
 
-            self._execute_write(dedent("""
-                    CREATE TABLE base_data (
-                        data_key INT UNSIGNED PRIMARY KEY,
-                        value TEXT DEFAULT NULL
-                    )
-                    """))
+        try:
+            # Another bot may have updated the schema while this one was waiting for the lock.
+            from_schema_version = self._get_schema_version()
+            if from_schema_version >= current_schema_version:
+                self._connection.commit()
+                return from_schema_version
 
-            self._execute_write(dedent("""
-                    CREATE TABLE encounter_summaries (
-                        species_id INT UNSIGNED PRIMARY KEY,
-                        species_name TEXT NOT NULL,
-                        total_encounters INT UNSIGNED,
-                        shiny_encounters INT UNSIGNED,
-                        catches INT UNSIGNED,
-                        total_highest_iv_sum INT UNSIGNED,
-                        total_lowest_iv_sum INT UNSIGNED,
-                        total_highest_sv INT UNSIGNED,
-                        total_lowest_sv INT UNSIGNED,
-                        phase_encounters INT UNSIGNED,
-                        phase_highest_iv_sum INT UNSIGNED DEFAULT NULL,
-                        phase_lowest_iv_sum INT UNSIGNED DEFAULT NULL,
-                        phase_highest_sv INT UNSIGNED DEFAULT NULL,
-                        phase_lowest_sv INT UNSIGNED DEFAULT NULL,
-                        last_encounter_time DATETIME
-                    )
-                    """))
+            if from_schema_version <= 0:
+                self._execute_write("CREATE TABLE schema_version (version INT UNSIGNED)")
 
-            self._execute_write(dedent("""
-                    CREATE TABLE shiny_phases (
-                        shiny_phase_id INT UNSIGNED PRIMARY KEY,
-                        start_time DATETIME NOT NULL,
-                        end_time DATETIME DEFAULT NULL,
-                        shiny_encounter_id INT UNSIGNED DEFAULT NULL,
-                        encounters INT UNSIGNED DEFAULT 0,
-                        highest_iv_sum INT UNSIGNED DEFAULT NULL,
-                        highest_iv_sum_species INT UNSIGNED DEFAULT NULL,
-                        lowest_iv_sum INT UNSIGNED DEFAULT NULL,
-                        lowest_iv_sum_species INT UNSIGNED DEFAULT NULL,
-                        highest_sv INT UNSIGNED DEFAULT NULL,
-                        highest_sv_species INT UNSIGNED DEFAULT NULL,
-                        lowest_sv INT UNSIGNED DEFAULT NULL,
-                        lowest_sv_species INT UNSIGNED DEFAULT NULL,
-                        longest_streak INT UNSIGNED DEFAULT 0,
-                        longest_streak_species INT UNSIGNED DEFAULT NULL,
-                        current_streak INT UNSIGNED DEFAULT 0,
-                        current_streak_species INT UNSIGNED DEFAULT NULL,
-                        fishing_attempts INT UNSIGNED DEFAULT 0,
-                        successful_fishing_attempts INT UNSIGNED DEFAULT 0,
-                        longest_unsuccessful_fishing_streak INT UNSIGNED DEFAULT 0,
-                        current_unsuccessful_fishing_streak INT UNSIGNED DEFAULT 0,
-                        snapshot_total_encounters INT UNSIGNED DEFAULT NULL,
-                        snapshot_total_shiny_encounters INT UNSIGNED DEFAULT NULL,
-                        snapshot_species_encounters INT UNSIGNED DEFAULT NULL,
-                        snapshot_species_shiny_encounters INT UNSIGNED DEFAULT NULL
-                    )
-                    """))
+                self._execute_write(dedent("""
+                        CREATE TABLE base_data (
+                            data_key INT UNSIGNED PRIMARY KEY,
+                            value TEXT DEFAULT NULL
+                        )
+                        """))
 
-            self._execute_write(dedent("""
-                    CREATE TABLE encounters (
-                        encounter_id INT UNSIGNED PRIMARY KEY,
-                        species_id INT UNSIGNED NOT NULL,
-                        personality_value INT UNSIGNED NOT NULL,
-                        shiny_phase_id INT UNSIGNED NOT NULL,
-                        is_shiny INT UNSIGNED DEFAULT 0,
-                        is_roamer INT UNSIGNED DEFAULT 0,
-                        matching_custom_catch_filters TEXT DEFAULT NULL,
-                        encounter_time DATETIME NOT NULL,
-                        map TEXT,
-                        coordinates TEXT,
-                        bot_mode TEXT,
-                        type TEXT DEFAULT NULL,
-                        outcome INT UNSIGNED DEFAULT NULL,
-                        data BLOB NOT NULL
-                    )
-                    """))
+                self._execute_write(dedent("""
+                        CREATE TABLE encounter_summaries (
+                            species_id INT UNSIGNED PRIMARY KEY,
+                            species_name TEXT NOT NULL,
+                            total_encounters INT UNSIGNED,
+                            shiny_encounters INT UNSIGNED,
+                            catches INT UNSIGNED,
+                            total_highest_iv_sum INT UNSIGNED,
+                            total_lowest_iv_sum INT UNSIGNED,
+                            total_highest_sv INT UNSIGNED,
+                            total_lowest_sv INT UNSIGNED,
+                            phase_encounters INT UNSIGNED,
+                            phase_highest_iv_sum INT UNSIGNED DEFAULT NULL,
+                            phase_lowest_iv_sum INT UNSIGNED DEFAULT NULL,
+                            phase_highest_sv INT UNSIGNED DEFAULT NULL,
+                            phase_lowest_sv INT UNSIGNED DEFAULT NULL,
+                            last_encounter_time DATETIME
+                        )
+                        """))
 
-            self._execute_write(dedent("""
-                    CREATE TABLE pickup_items (
-                        item_id INT UNSIGNED PRIMARY KEY,
-                        item_name TEXT NOT NULL,
-                        times_picked_up INT NOT NULL DEFAULT 0
-                    )
-                    """))
+                self._execute_write(dedent("""
+                        CREATE TABLE shiny_phases (
+                            shiny_phase_id INT UNSIGNED PRIMARY KEY,
+                            start_time DATETIME NOT NULL,
+                            end_time DATETIME DEFAULT NULL,
+                            shiny_encounter_id INT UNSIGNED DEFAULT NULL,
+                            encounters INT UNSIGNED DEFAULT 0,
+                            highest_iv_sum INT UNSIGNED DEFAULT NULL,
+                            highest_iv_sum_species INT UNSIGNED DEFAULT NULL,
+                            lowest_iv_sum INT UNSIGNED DEFAULT NULL,
+                            lowest_iv_sum_species INT UNSIGNED DEFAULT NULL,
+                            highest_sv INT UNSIGNED DEFAULT NULL,
+                            highest_sv_species INT UNSIGNED DEFAULT NULL,
+                            lowest_sv INT UNSIGNED DEFAULT NULL,
+                            lowest_sv_species INT UNSIGNED DEFAULT NULL,
+                            longest_streak INT UNSIGNED DEFAULT 0,
+                            longest_streak_species INT UNSIGNED DEFAULT NULL,
+                            current_streak INT UNSIGNED DEFAULT 0,
+                            current_streak_species INT UNSIGNED DEFAULT NULL,
+                            fishing_attempts INT UNSIGNED DEFAULT 0,
+                            successful_fishing_attempts INT UNSIGNED DEFAULT 0,
+                            longest_unsuccessful_fishing_streak INT UNSIGNED DEFAULT 0,
+                            current_unsuccessful_fishing_streak INT UNSIGNED DEFAULT 0,
+                            snapshot_total_encounters INT UNSIGNED DEFAULT NULL,
+                            snapshot_total_shiny_encounters INT UNSIGNED DEFAULT NULL,
+                            snapshot_species_encounters INT UNSIGNED DEFAULT NULL,
+                            snapshot_species_shiny_encounters INT UNSIGNED DEFAULT NULL
+                        )
+                        """))
 
-        if from_schema_version <= 1:
-            self._execute_write(dedent("""
+                self._execute_write(dedent("""
+                        CREATE TABLE encounters (
+                            encounter_id INT UNSIGNED PRIMARY KEY,
+                            species_id INT UNSIGNED NOT NULL,
+                            personality_value INT UNSIGNED NOT NULL,
+                            shiny_phase_id INT UNSIGNED NOT NULL,
+                            is_shiny INT UNSIGNED DEFAULT 0,
+                            is_roamer INT UNSIGNED DEFAULT 0,
+                            matching_custom_catch_filters TEXT DEFAULT NULL,
+                            encounter_time DATETIME NOT NULL,
+                            map TEXT,
+                            coordinates TEXT,
+                            bot_mode TEXT,
+                            type TEXT DEFAULT NULL,
+                            outcome INT UNSIGNED DEFAULT NULL,
+                            data BLOB NOT NULL
+                        )
+                        """))
+
+                self._execute_write(dedent("""
+                        CREATE TABLE pickup_items (
+                            item_id INT UNSIGNED PRIMARY KEY,
+                            item_name TEXT NOT NULL,
+                            times_picked_up INT NOT NULL DEFAULT 0
+                        )
+                        """))
+
+            if from_schema_version <= 1:
+                self._execute_write(dedent("""
+                        ALTER TABLE shiny_phases
+                            ADD pokenav_calls INT UNSIGNED DEFAULT 0
+                        """))
+
+                self._execute_write(dedent("""
+                        DROP TABLE base_data
+                        """))
+
+                self._execute_write(dedent("""
+                        CREATE TABLE base_data (
+                            data_key TEXT PRIMARY KEY,
+                            value TEXT DEFAULT NULL
+                        )
+                        """))
+
+            if from_schema_version <= 2:
+                self._execute_write(dedent("""
                     ALTER TABLE shiny_phases
-                        ADD pokenav_calls INT UNSIGNED DEFAULT 0
+                        ADD anti_shiny_encounters INT UNSIGNED DEFAULT 0
                     """))
 
-            self._execute_write(dedent("""
-                    DROP TABLE base_data
-                    """))
+            if from_schema_version <= 3:
+                # Several profiles (e.g. Crystal and Yellow) can share a database, see
+                # `shared_stats_database` in logging.yml.
+                self._execute_write("ALTER TABLE encounters ADD game TEXT DEFAULT NULL")
+                self._execute_write("ALTER TABLE shiny_phases ADD game TEXT DEFAULT NULL")
+                self._execute_write("UPDATE encounters SET game = ? WHERE game IS NULL", (owner_game,))
+                self._execute_write("UPDATE shiny_phases SET game = ? WHERE game IS NULL", (owner_game,))
 
-            self._execute_write(dedent("""
-                    CREATE TABLE base_data (
-                        data_key TEXT PRIMARY KEY,
-                        value TEXT DEFAULT NULL
-                    )
-                    """))
+            if from_schema_version <= 4:
+                self._execute_write(
+                    "CREATE INDEX IF NOT EXISTS encounters_shiny_phase_id ON encounters (shiny_phase_id)"
+                )
+                self._execute_write(
+                    "CREATE INDEX IF NOT EXISTS encounters_personality_value ON encounters (personality_value)"
+                )
 
-        if from_schema_version <= 2:
-            self._execute_write(dedent("""
-                ALTER TABLE shiny_phases
-                    ADD anti_shiny_encounters INT UNSIGNED DEFAULT 0
-                """))
+            self._execute_write("DELETE FROM schema_version")
+            self._execute_write("INSERT INTO schema_version VALUES (?)", (current_schema_version,))
+            self._connection.commit()
+        except BaseException:
+            self._connection.rollback()
+            raise
 
-        if from_schema_version <= 3:
-            # Several profiles (e.g. Crystal and Yellow) can share a database, see
-            # `shared_stats_database` in logging.yml.
-            self._execute_write("ALTER TABLE encounters ADD game TEXT DEFAULT NULL")
-            self._execute_write("ALTER TABLE shiny_phases ADD game TEXT DEFAULT NULL")
-            self._execute_write("UPDATE encounters SET game = ? WHERE game IS NULL", (owner_game,))
-            self._execute_write("UPDATE shiny_phases SET game = ? WHERE game IS NULL", (owner_game,))
-
-        self._execute_write("DELETE FROM schema_version")
-        self._execute_write("INSERT INTO schema_version VALUES (?)", (current_schema_version,))
-        self._connection.commit()
+        return from_schema_version

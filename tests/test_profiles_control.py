@@ -277,7 +277,7 @@ class TestProfileRoutes(unittest.IsolatedAsyncioTestCase):
 
         app = build_control_app(ConfigFiles(profiles_path, "crystal", REPOSITORY_ROOT), run_options, Services([]))
         add_profile_routes(app, Profiles(profiles_path, "crystal", run_options, Services([]), lambda: []))
-        self.client = TestClient(TestServer(app))
+        self.client = TestClient(TestServer(app), headers={"X-Pokebot": "1"})
         await self.client.start_server()
 
     async def asyncTearDown(self):
@@ -333,7 +333,7 @@ class TestRestartAfterReply(unittest.IsolatedAsyncioTestCase):
         app = build_control_app(ConfigFiles(profiles_path, "crystal", REPOSITORY_ROOT), run_options, services)
         rom = RomInfo(root / "crystal.gbc", "Pokémon Crystal (E)", "BYT", 0, "E")
         add_profile_routes(app, Profiles(profiles_path, "crystal", run_options, services, lambda: [rom]))
-        self.client = TestClient(TestServer(app))
+        self.client = TestClient(TestServer(app), headers={"X-Pokebot": "1"})
         await self.client.start_server()
 
     async def asyncTearDown(self):
@@ -378,6 +378,24 @@ class TestRestartAfterReply(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(403, response.status)
         await asyncio.sleep(self.delay + 0.2)
         self.assertFalse(self.log.exists())
+
+
+class TestWriteBytesAtomically(unittest.TestCase):
+    def test_the_file_is_replaced_whole_and_no_temporary_file_is_left(self):
+        from modules.web.profiles_control import _write_bytes_atomically
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "x.ss1"
+            _write_bytes_atomically(path, b"one")
+            _write_bytes_atomically(path, b"two")
+            self.assertEqual(b"two", path.read_bytes())
+            self.assertEqual(["x.ss1"], [file.name for file in Path(directory).iterdir()])
+
+            with unittest.mock.patch("modules.web.profiles_control.os.replace", side_effect=OSError("disk full")):
+                with self.assertRaises(OSError):
+                    _write_bytes_atomically(path, b"three")
+            self.assertEqual(b"two", path.read_bytes())
+            self.assertEqual(["x.ss1"], [file.name for file in Path(directory).iterdir()])
 
 
 if __name__ == "__main__":

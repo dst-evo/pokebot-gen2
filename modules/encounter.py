@@ -135,7 +135,12 @@ def judge_encounter(pokemon: "Pokemon") -> EncounterValue:
         return EncounterValue.RepeatEncounter
 
     if pokemon.is_shiny:
-        context.config.reload_file("catch_block")
+        try:
+            context.config.reload_file("catch_block")
+        except Exception:
+            console.print(
+                "[yellow]catch_block.yml could not be read again, using the block list the bot started with.[/]"
+            )
         block_list = context.config.catch_block.block_list
         if pokemon.species_name_for_stats in block_list or pokemon.species.name in block_list:
             return EncounterValue.ShinyOnBlockList

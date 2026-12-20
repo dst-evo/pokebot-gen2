@@ -827,9 +827,16 @@ class DashboardData(ShiniesMixin):
             row[1] == "game" for row in connection.execute("PRAGMA table_info(encounters)")
         ) and any(row[1] == "game" for row in connection.execute("PRAGMA table_info(shiny_phases)"))
         game_column = "game" if self._has_game_column else "NULL"
-        newest = connection.execute("SELECT MAX(encounter_id), COUNT(*) FROM encounters").fetchone()
-        newest_id = newest[0] if newest[0] is not None else -1
-        if newest_id < self._last_encounter_id or newest[1] < self._totals[None].count:
+        newest_id = connection.execute("SELECT MAX(encounter_id) FROM encounters").fetchone()[0]
+        newest_id = newest_id if newest_id is not None else -1
+        last_seen_is_gone = (
+            self._last_encounter_id >= 0
+            and connection.execute(
+                "SELECT 1 FROM encounters WHERE encounter_id = ?", (self._last_encounter_id,)
+            ).fetchone()
+            is None
+        )
+        if newest_id < self._last_encounter_id or last_seen_is_gone:
             # Rows have been removed (e.g. the profile's stats were reset), so start over.
             self._totals = {None: _EncounterTotals()}
             self._newest_game = None

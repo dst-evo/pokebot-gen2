@@ -1027,6 +1027,27 @@ def build_control_app(config_files: ConfigFiles, run_options: RunOptions, servic
             await _send_then_run(request, response, action)
         return response
 
-    app = web.Application(middlewares=[errors], client_max_size=MAX_FILE_SIZE * 2)
+    from modules.web.request_checks import default_host_names, host_check, is_changing_request_allowed
+
+    @web.middleware
+    async def changes_only_from_scripts(request: web.Request, handler):
+        # Other web pages open in the same browser can't send JSON with a custom header without asking
+        # first (CORS preflight), and this helper never says yes (see modules/web/request_checks.py).
+        if not is_changing_request_allowed(request, "X-Pokebot"):
+            return web.json_response(
+                {
+                    "ok": False,
+                    "error": "Changes must be sent as JSON (Content-Type: application/json) "
+                    "with an `X-Pokebot: 1` header.",
+                },
+                status=403,
+            )
+        return await handler(request)
+
+    # Requests for other host names are refused (DNS rebinding, see modules/web/request_checks.py).
+    app = web.Application(
+        middlewares=[host_check(default_host_names()), changes_only_from_scripts, errors],
+        client_max_size=MAX_FILE_SIZE * 2,
+    )
     app.add_routes(routes)
     return app

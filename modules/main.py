@@ -116,10 +116,7 @@ def main_loop() -> None:
         while True:
             # Process work queue, which can be used to get the main thread to access the emulator
             # at a 'safe' time (i.e. not in the middle of emulating a frame.)
-            while not work_queue.empty():
-                callback = work_queue.get_nowait()
-                callback()
-                work_queue.task_done()
+            run_work_queue_callbacks()
 
             context.frame += 1
 
@@ -228,3 +225,24 @@ def submit_to_work_queue(callback: Callable[[], T]) -> Future[T]:
 
     work_queue.put_nowait(run_callback)
     return future
+
+
+_reported_work_queue_errors: set[str] = set()
+
+
+def run_work_queue_callbacks() -> None:
+    """
+    Runs what other threads have put on `work_queue`. An exception in one callback is printed (once per kind
+    of error) and does not end the bot: these callbacks come from the HTTP server and stream clients.
+    """
+    while not work_queue.empty():
+        callback = work_queue.get_nowait()
+        try:
+            callback()
+        except Exception as error:
+            key = f"{getattr(callback, '__qualname__', repr(callback))}: {type(error).__name__}: {error}"
+            if key not in _reported_work_queue_errors:
+                _reported_work_queue_errors.add(key)
+                console.print(f"[yellow]A background request failed and was skipped ({key}).[/]")
+        finally:
+            work_queue.task_done()

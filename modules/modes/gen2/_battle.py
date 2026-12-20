@@ -56,18 +56,35 @@ def _get_battle_mon_moves() -> list[tuple[int, int]]:
     return [(move_id, pp[index] & 0x3F) for index, move_id in enumerate(moves) if move_id != 0]
 
 
+def _get_disabled_move_id() -> int | None:
+    """:return: The ID of the active Pokémon's move that Disable blocks, or `None`."""
+    if context.rom.is_gen1:
+        if read_symbol("wPlayerDisabledMove", size=1)[0] == 0:
+            return None
+        move_id = read_symbol("wPlayerDisabledMoveNumber", size=1)[0]
+    else:
+        if read_symbol("wPlayerDisableCount", size=1)[0] == 0:
+            return None
+        move_id = read_symbol("wDisabledMove", size=1)[0]
+    return move_id or None
+
+
 def _get_battle_mon_level() -> int:
     return read_symbol("wBattleMonLevel", size=1)[0]
 
 
 def choose_best_move() -> int | None:
-    """:return: The index (0-3) of the move to use, or `None` if no attacking move is usable."""
+    """
+    :return: The index (0-3) of the move to use, or `None` if no attacking move is usable (no PP,
+             or disabled.)
+    """
+    disabled = _get_disabled_move_id()
     attacker_types = _get_types("wBattleMonType1")
     defender_types = _get_types("wEnemyMonType1")
     level = _get_battle_mon_level()
     best_index, best_score = None, 0.0
     for index, (move_id, pp) in enumerate(_get_battle_mon_moves()):
-        if pp == 0:
+        if pp == 0 or move_id == disabled:
             continue
         score = get_move_score(move_id, attacker_types, defender_types, level)
         if score > best_score:

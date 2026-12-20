@@ -102,11 +102,14 @@ def get_pending_visits(
     for trainer in REMATCH_TRAINERS:
         if trainer.phone_id not in phone_list:
             continue
-        rematch = flag_is_set(rematch_flags, trainer.rematch_bit) and (trainer.name, "rematch") not in skipped
+        rematch_waiting = flag_is_set(rematch_flags, trainer.rematch_bit)
+        rematch = rematch_waiting and (trainer.name, "rematch") not in skipped
         gift = (
             trainer.gift_bit is not None
             and flag_is_set(item_flags, trainer.gift_bit)
             and (trainer.name, "gift") not in skipped
+            # Talking to the trainer would start the skipped rematch before handing over the gift.
+            and not (rematch_waiting and (trainer.name, "rematch") in skipped)
         )
         if rematch or gift:
             visits.append(Visit(trainer, rematch, gift))
@@ -241,7 +244,7 @@ class RematchRound:
         self.running = True
         try:
             console.print("[cyan]Starting a rematch round.[/]")
-            while True:
+            for _ in range(2 * len(REMATCH_TRAINERS) + 2):
                 visit = self._closest_visit()
                 if visit is None:
                     break
@@ -252,6 +255,8 @@ class RematchRound:
                     # Blacked out: the party has been healed in the last Pokémon Center, but half the
                     # money is gone. Leave the other trainers for the next round.
                     break
+            else:
+                console.print("[yellow]The rematch round stopped after too many visits.[/]")
             yield from self._shop(**navigation_options)
             if lead_needs_healing():
                 yield from heal_in_pokemon_center(**navigation_options)
@@ -310,7 +315,7 @@ class RematchRound:
                     console.print(
                         f"[yellow]The rematch against {trainer.name} did not happen, skipping it for today.[/]"
                     )
-                    self._skipped.add((trainer.name, "rematch"))
+                    self._skip(visit)
                     return False
                 console.print(f"[cyan]Won the rematch against {trainer.name}.[/]")
                 continue

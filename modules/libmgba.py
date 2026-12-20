@@ -1,5 +1,7 @@
 import atexit
+import os
 import queue
+import threading
 import time
 import zlib
 from collections import deque
@@ -260,9 +262,20 @@ class LibmgbaEmulator:
         console.print(f"Save state {backup_path} created!")
 
         # Once that succeeds, override `current_state.ss1` (which is what the bot loads on startup.)
+        # It is written to a temporary file that is then swapped in, so a crash never leaves it half written.
         if backup_path.stat().st_size > 0:
-            with open(self._current_state_path, "wb") as state_file:
-                screenshot.save(state_file, format="PNG", pnginfo=extra_chunks)
+            # The thread ID is in the name because the Windows console-close handler runs on its own thread.
+            temporary = self._current_state_path.with_name(
+                f".{self._current_state_path.name}.{os.getpid()}.{threading.get_ident()}.tmp"
+            )
+            try:
+                with open(temporary, "wb") as state_file:
+                    screenshot.save(state_file, format="PNG", pnginfo=extra_chunks)
+                    state_file.flush()
+                    os.fsync(state_file.fileno())
+                os.replace(temporary, self._current_state_path)
+            finally:
+                temporary.unlink(missing_ok=True)
 
         console.print("Updated `current_state.ss1`!")
 

@@ -306,6 +306,32 @@ class TestPhaseRecords(unittest.TestCase):
         self.assertEqual(self.phase_species(DashboardData(self.database_path, "test")), {"Cyndaquil": 3})
 
 
+class TestRemovedEncounters(unittest.TestCase):
+    """Once the encounters it has read are removed (e.g. the stats were reset), the dashboard starts over."""
+
+    setUp = TestDashboardData.setUp
+    tearDown = TestDashboardData.tearDown
+    write = TestPhaseRecords.write
+    add_encounter = TestPhaseRecords.add_encounter
+
+    def test_removed_encounters_start_over(self):
+        dashboard = DashboardData(self.database_path, "test")
+        self.assertEqual(dashboard.snapshot()["totals"]["logged_encounters"], 3)
+
+        # The new encounter has a lower id than the newest one read before.
+        self.write("DELETE FROM encounters")
+        self.add_encounter(1, datetime.now(timezone.utc), bytes([0x12, 0x34]))
+        self.assertEqual(dashboard.snapshot()["totals"]["logged_encounters"], 1)
+
+        # The new encounters have higher ids than the newest one read before.
+        self.write("DELETE FROM encounters")
+        self.add_encounter(5, datetime.now(timezone.utc), bytes([0x12, 0x34]))
+        self.add_encounter(6, datetime.now(timezone.utc), bytes([0x56, 0x78]))
+        data = dashboard.snapshot()
+        self.assertEqual(data["totals"]["logged_encounters"], 2)
+        self.assertEqual([entry["encounter_id"] for entry in data["recent"]], [6, 5])
+
+
 if __name__ == "__main__":
     unittest.main()
 

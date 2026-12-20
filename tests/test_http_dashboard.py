@@ -134,6 +134,13 @@ class TestBotHttpServer(unittest.IsolatedAsyncioTestCase):
         api = await response.json()
         self.assertIn("/dashboard_data", api["paths"])
 
+    async def test_bot_alias_stays_on_this_site(self):
+        # `//evil.example` would be a protocol-relative address of another site.
+        response = await self.client.get("/bot//evil.example", allow_redirects=False)
+        self.assertEqual(response.status, 307)
+        self.assertTrue(response.headers["Location"].startswith("/"))
+        self.assertFalse(response.headers["Location"].startswith("//"))
+
 
 def free_port() -> int:
     with socket.socket() as sock:

@@ -117,18 +117,34 @@ async def _process_message(message: DiscordMessage) -> None:
         await asyncio.sleep(message.delay)
 
     # If sending the webhook doesn't succeed, we will try again two more times.
-    tries_remaining = 3
+    # HTTP 429 (rate limited) is already waited out inside `execute()` (`rate_limit_retry=True`).
+    max_attempts = 3
+    tries_remaining = max_attempts
     while tries_remaining > 0:
         try:
             response = webhook.execute()
             if response.status_code < 400:
-                break
+                return
+            if response.status_code < 500 and response.status_code != 429:
+                # A client error (deleted webhook, bad token, malformed payload) will not go
+                # away by sending the same request again.
+                console.print(
+                    f"[bold red]Discord Warning:[/] [red]Discord refused the message (HTTP {response.status_code}). Check the webhook URL in discord.yml.[/]"
+                )
+                return
         except (RequestException, JSONDecodeError):
             # The `JSONDecodeError` needs to be handled because the `discord-webhook`
             # library still passes the response content into `json.loads()` even if
             # the response code looks like an error.
+            pass
+
+        tries_remaining -= 1
+        if tries_remaining > 0:
             await asyncio.sleep(5.0)
-            tries_remaining -= 1
+
+    console.print(
+        f"[bold red]Discord Warning:[/] [red]Could not send the message to Discord after {max_attempts} attempts.[/]"
+    )
 
 
 def discord_rich_presence_loop() -> None:

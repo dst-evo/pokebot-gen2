@@ -32,6 +32,52 @@ def log_all_encounters():
     return log_encounters(True)
 
 
+class TestUnownCatches(unittest.TestCase):
+    def setUp(self):
+        self._directory = tempfile.TemporaryDirectory()
+        self.profile = SimpleNamespace(path=Path(self._directory.name))
+        self.databases = []
+
+    def tearDown(self):
+        for database in self.databases:
+            database._connection.close()
+        self._directory.cleanup()
+
+    def open_database(self):
+        from modules.stats import StatsDatabase
+
+        database = StatsDatabase(self.profile)
+        self.databases.append(database)
+        return database
+
+    def test_caught_unown_is_counted(self):
+        from modules.battle_state import BattleOutcome, EncounterType
+        from modules.encounter import EncounterInfo, EncounterValue
+
+        database = self.open_database()
+        info = EncounterInfo(
+            pokemon=make_pokemon(UNOWN, SHINY_DV_BYTES),  # V
+            encounter_time=datetime.now(timezone.utc) - timedelta(minutes=5),
+            type=EncounterType.Land,
+            value=EncounterValue.Shiny,
+            map=SimpleNamespace(name="RUINS_OF_ALPH_INNER_CHAMBER"),
+            coordinates=(5, 4),
+            bot_mode="Spin",
+            catch_filters_result=None,
+            battle_outcome=BattleOutcome.Caught,
+        )
+        database.log_encounter(info)
+
+        def unown_v(summaries):
+            return next(summary for summary in summaries.values() if summary.species_name == "Unown (V)")
+
+        self.assertEqual(unown_v(database._encounter_summaries).catches, 1)
+
+        # The catch is stored, not only counted in memory.
+        reopened = self.open_database()
+        self.assertEqual(unown_v(reopened._encounter_summaries).catches, 1)
+
+
 class TestStatsDatabase(unittest.TestCase):
     def setUp(self):
         self._directory = tempfile.TemporaryDirectory()
@@ -243,6 +289,134 @@ class TestStatsDatabase(unittest.TestCase):
         connection.close()
         with self.assertRaises(StatsDatabaseSchemaTooNew):
             self.open_database()
+
+
+class TestStatsSchemaMigration(unittest.TestCase):
+    def setUp(self):
+        self._directory = tempfile.TemporaryDirectory()
+        self.profile = SimpleNamespace(path=Path(self._directory.name))
+        self.time = datetime.now(timezone.utc) - timedelta(minutes=30)
+        self.databases = []
+
+    def tearDown(self):
+        for database in self.databases:
+            database._connection.close()
+        self._directory.cleanup()
+
+    def open_database(self):
+        from modules.stats import StatsDatabase
+
+        database = StatsDatabase(self.profile)
+        self.databases.append(database)
+        return database
+
+    def log(self, database, pokemon):
+        from modules.battle_state import EncounterType
+        from modules.encounter import EncounterInfo, EncounterValue
+
+        self.time += timedelta(seconds=10)
+        info = EncounterInfo(
+            pokemon=pokemon,
+            encounter_time=self.time,
+            type=EncounterType.Land,
+            value=EncounterValue.Trash,
+            map=SimpleNamespace(name="ROUTE_29"),
+            coordinates=(12, 7),
+            bot_mode="Spin",
+            catch_filters_result=None,
+        )
+        return database.log_encounter(info)
+
+    def make_version_3_database(self):
+        """Creates a database with one encounter, then turns it back into schema version 3."""
+        with log_all_encounters():
+            database = self.open_database()
+            self.log(database, make_pokemon(SENTRET, b"\x12\x34"))
+        database._connection.close()
+        self.databases.clear()
+
+        connection = sqlite3.connect(self.profile.path / "stats.db")
+        connection.execute("ALTER TABLE encounters DROP COLUMN game")
+        connection.execute("ALTER TABLE shiny_phases DROP COLUMN game")
+        connection.execute("UPDATE schema_version SET version = 3")
+        connection.commit()
+        connection.close()
+
+    def read_raw_schema(self) -> tuple[list[str], int]:
+        connection = sqlite3.connect(self.profile.path / "stats.db")
+        try:
+            columns = [row[1] for row in connection.execute("PRAGMA table_info(encounters)")]
+            version = connection.execute("SELECT version FROM schema_version").fetchone()[0]
+        finally:
+            connection.close()
+        return columns, version
+
+    def test_interrupted_migration_can_run_again(self):
+        from modules.stats import StatsDatabase, current_schema_version
+
+        self.make_version_3_database()
+
+        original_execute_write = StatsDatabase._execute_write
+        interrupted_databases = []
+
+        def interrupt_while_filling_in_game(self_, query, parameters=()):
+            if query.startswith("UPDATE encounters SET game"):
+                interrupted_databases.append(self_)
+                raise KeyboardInterrupt
+            return original_execute_write(self_, query, parameters)
+
+        with mock.patch.object(StatsDatabase, "_execute_write", interrupt_while_filling_in_game):
+            with self.assertRaises(KeyboardInterrupt):
+                self.open_database()
+        self.assertEqual(len(interrupted_databases), 1)
+        interrupted_databases[0]._connection.close()
+
+        # Nothing of the interrupted migration was kept, not even the `ALTER TABLE`.
+        columns, version = self.read_raw_schema()
+        self.assertNotIn("game", columns)
+        self.assertEqual(version, 3)
+
+        database = self.open_database()
+        self.assertEqual(database._get_schema_version(), current_schema_version)
+        self.assertEqual(database.count_encounters(), 1)
+
+    def test_migration_skips_when_already_done(self):
+        from modules.stats import current_schema_version
+
+        database = self.open_database()
+        # Another bot sharing the database could have updated it after this one read the version.
+        self.assertEqual(database._update_schema(3), current_schema_version)
+        self.assertEqual(database._get_schema_version(), current_schema_version)
+        self.assertFalse(database._connection.in_transaction)
+
+    def index_names(self) -> set[str]:
+        connection = sqlite3.connect(self.profile.path / "stats.db")
+        try:
+            return {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'index'")}
+        finally:
+            connection.close()
+
+    def test_encounter_indexes_exist(self):
+        from modules.stats import current_schema_version
+
+        indexes = {"encounters_shiny_phase_id", "encounters_personality_value"}
+        database = self.open_database()
+        self.assertLessEqual(indexes, self.index_names())
+
+        # A version 4 database gets them when it is updated.
+        database._connection.close()
+        self.databases.clear()
+        connection = sqlite3.connect(self.profile.path / "stats.db")
+        for index in indexes:
+            connection.execute(f"DROP INDEX {index}")
+        connection.execute("UPDATE schema_version SET version = 4")
+        connection.commit()
+        connection.close()
+        self.assertFalse(indexes & self.index_names())
+
+        database = self.open_database()
+        self.assertEqual(database._get_schema_version(), current_schema_version)
+        self.assertLessEqual(indexes, self.index_names())
 
 
 if __name__ == "__main__":

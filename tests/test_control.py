@@ -318,7 +318,7 @@ class TestControlApp(unittest.IsolatedAsyncioTestCase):
             RunOptions(self.profiles, MODE_FOLDERS, {"POKEBOT_PROFILE": "testing"}),
             Services(["pokebot"]),
         )
-        self.client = TestClient(TestServer(app))
+        self.client = TestClient(TestServer(app), headers={"X-Pokebot": "1"})
         await self.client.start_server()
 
     async def asyncTearDown(self):
@@ -369,6 +369,32 @@ class TestControlApp(unittest.IsolatedAsyncioTestCase):
         self.assertFalse((await response.json())["ok"])
         response = await self.client.get("/file", params={"id": "nope"})
         self.assertEqual(response.status, 404)
+
+    async def test_changes_need_json_and_the_header(self):
+        # A client without the default `X-Pokebot` header, like another web page in the same browser.
+        app = build_control_app(
+            ConfigFiles(self.profiles, "testing", TEMPLATES),
+            RunOptions(self.profiles, MODE_FOLDERS, {"POKEBOT_PROFILE": "testing"}),
+            Services(["pokebot"]),
+        )
+        async with TestClient(TestServer(app)) as client:
+            response = await client.post(
+                "/live_view", data='{"enable": true, "fps": 10}', headers={"Content-Type": "text/plain"}
+            )
+            self.assertEqual(response.status, 403)
+            self.assertFalse((await response.json())["ok"])
+            response = await client.post("/live_view", json={"enable": True, "fps": 10})
+            self.assertEqual(response.status, 403)
+            response = await client.get("/status")
+            self.assertEqual(response.status, 200)
+
+    async def test_foreign_host_names_are_refused(self):
+        response = await self.client.get("/status", headers={"Host": "evil.example"})
+        self.assertEqual(response.status, 421)
+        response = await self.client.get("/status", headers={"Host": "localhost"})
+        self.assertEqual(response.status, 200)
+        response = await self.client.get("/status", headers={"Host": "127.0.0.1:8890"})
+        self.assertEqual(response.status, 200)
 
     async def test_live_view(self):
         response = await self.client.post("/live_view", json={"enable": "yes", "fps": 10})

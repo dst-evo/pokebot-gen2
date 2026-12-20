@@ -185,6 +185,30 @@ class TestBotForwarding(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status, 502)
         self.assertIn("not reachable", (await response.json())["error"])
 
+    async def test_dot_segments_are_refused(self):
+        # Called directly, so no client-side URL normalisation gets in the way. Without an allow-list
+        # (like the control helper's forwarder), `../file/save` would otherwise reach `/file/save`.
+        import dashboard
+        from aiohttp.test_utils import make_mocked_request
+
+        forwarder = dashboard.Forwarder("http://127.0.0.1:1", "control helper")
+        try:
+            for tail in ("../file/save", "a/../b", "./status", "a//b", "/etc", "a\\b"):
+                with self.subTest(tail=tail):
+                    request = make_mocked_request("POST", "/control/x", match_info={"tail": tail})
+                    self.assertEqual((await forwarder.forward(request)).status, 400)
+        finally:
+            await forwarder.close()
+
+    def test_is_plain_path(self):
+        import dashboard
+
+        cases = [("status", True), ("settings/http", True), ("profiles/", True)]
+        cases += [(tail, False) for tail in ("../file/save", "a/../b", "./status", "a//b", "/etc", "a\\b")]
+        for tail, expected in cases:
+            with self.subTest(tail=tail):
+                self.assertEqual(dashboard.is_plain_path(tail), expected)
+
 
 class TestSaveStates(unittest.TestCase):
     def setUp(self):

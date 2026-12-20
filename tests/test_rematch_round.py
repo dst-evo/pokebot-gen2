@@ -83,6 +83,14 @@ class TestPendingVisits(unittest.TestCase):
         visits = get_pending_visits(contacts, flags(6, 14), flags(4), skipped)
         self.assertEqual([(v.trainer, v.rematch, v.gift) for v in visits], [(ALAN, True, False)])
 
+    def test_no_gift_while_the_rematch_is_skipped(self):
+        # Talking to Alan would start the skipped rematch first.
+        contacts = phone_list(ALAN.phone_id)
+        skipped = {(ALAN.name, "rematch")}
+        self.assertEqual(get_pending_visits(contacts, flags(ALAN.rematch_bit), flags(4), skipped), [])
+        visits = get_pending_visits(contacts, flags(), flags(4), skipped)
+        self.assertEqual([(v.trainer, v.rematch, v.gift) for v in visits], [(ALAN, False, True)])
+
     def test_a_skip_lasts_until_the_flag_is_cleared(self):
         round_ = RematchRound()
         round_._skipped = {(JOEY.name, "rematch"), (ALAN.name, "gift")}
@@ -98,6 +106,30 @@ class TestPendingVisits(unittest.TestCase):
             round_.pending_visits()
             state["rematch"] = flags(6)
             self.assertEqual([v.trainer for v in round_.pending_visits()], [JOEY])
+
+
+class TestRound(unittest.TestCase):
+    def test_a_rematch_that_does_not_happen_ends_the_round(self):
+        def none(*args, **kwargs):
+            return
+            yield
+
+        round_ = RematchRound()
+        with (
+            # Alan's rematch flag is never cleared: talking to him does not start the rematch.
+            mock.patch.object(_rematch, "read_rematch_flags", lambda: flags(ALAN.rematch_bit)),
+            mock.patch.object(_rematch, "read_phone_item_flags", lambda: flags(4)),
+            mock.patch.object(_rematch, "read_phone_list", lambda: phone_list(ALAN.phone_id)),
+            mock.patch.object(_rematch, "path_length_to", lambda *args, **kwargs: 1),
+            mock.patch.object(_rematch, "lead_needs_healing", lambda: False),
+            mock.patch.object(_rematch, "talk_to_object", none),
+            mock.patch.object(_rematch, "wait_until_player_can_move", none),
+            mock.patch.object(_rematch, "console", mock.Mock()),
+        ):
+            list(round_.run())
+        self.assertIn((ALAN.name, "rematch"), round_._skipped)
+        self.assertIn((ALAN.name, "gift"), round_._skipped)
+        self.assertFalse(round_.running)
 
 
 class TestWhenToGo(unittest.TestCase):
