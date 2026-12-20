@@ -102,6 +102,18 @@ class GbTile:
 # The bot does not use field moves while walking, so they are treated as walls. Other objects
 # (people, item balls) are expected to move or go away, and are only avoided after bumping into them.
 GEN2_OBSTACLE_SPRITES = frozenset({0x59, 0x5A})
+# Gen 2 sprites of Pokémon that stand in the way until they are battled (`SPRITE_WEIRD_TREE` for
+# Sudowoodo on Route 36, `SPRITE_BIG_SNORLAX` outside Diglett's Cave.) Unlike rocks, they go away
+# for good: the object's event flag is set once it has been dealt with.
+GEN2_BLOCKING_POKEMON_SPRITES = frozenset({0xF4, 0x33})
+# An object's event flag of -1: it is always there.
+NO_EVENT_FLAG = 0xFFFF
+
+
+def _event_flag_is_set(flag: int) -> bool:
+    from modules.memory import read_symbol
+
+    return bool(read_symbol("wEventFlags", offset=flag // 8, size=1)[0] & (1 << (flag % 8)))
 
 
 @dataclass
@@ -118,6 +130,8 @@ class GbMap:
     objects: list[tuple[int, int, int]] = field(default_factory=list)
     # Gen 1 tile IDs that warp the player immediately when stepped on.
     warp_tile_ids: frozenset[int] = frozenset()
+    # (x, y, event flag that hides it) of Pokémon that block the way, such as Sudowoodo (Gen 2.)
+    blocking_pokemon: list[tuple[int, int, int]] = field(default_factory=list)
 
     def tile(self, x: int, y: int) -> GbTile | None:
         if 0 <= x < self.width and 0 <= y < self.height:
@@ -130,6 +144,12 @@ class GbMap:
         if not context.rom.is_gen2:
             return frozenset()
         return frozenset((x, y) for x, y, sprite in self.objects if sprite in GEN2_OBSTACLE_SPRITES)
+
+    def blocking_pokemon_tiles(self) -> frozenset[tuple[int, int]]:
+        """:return: Tiles of Pokémon that block the way and are still there (read from the game each time.)"""
+        return frozenset(
+            (x, y) for x, y, flag in self.blocking_pokemon if flag == NO_EVENT_FLAG or not _event_flag_is_set(flag)
+        )
 
     def warp_at(self, x: int, y: int) -> int | None:
         for index, warp in enumerate(self.warps):
@@ -289,9 +309,13 @@ def _load_gen2_map(key: MapKey) -> GbMap:
     (object_count,) = _read_rom(events_bank, address, 1)
     address += 1
     objects = []
+    blocking_pokemon = []
     for _ in range(object_count):
+        # `object_event`: sprite, y + 4, x + 4, movement, radius, hours, type, sight, script, event flag.
         data = _read_rom(events_bank, address, 13)
         objects.append((data[2] - 4, data[1] - 4, data[0]))
+        if data[0] in GEN2_BLOCKING_POKEMON_SPRITES:
+            blocking_pokemon.append((data[2] - 4, data[1] - 4, int.from_bytes(data[11:13], "little")))
         address += 13
 
     # Tileset: `dba GFX, Meta, Coll` (bank + pointer each), followed by 6 bytes of pointers.
@@ -343,7 +367,18 @@ def _load_gen2_map(key: MapKey) -> GbMap:
             )
         tiles.append(row)
 
-    return GbMap(key, get_map_name(*key), width, height, tileset, tiles, warps, connections, objects)
+    return GbMap(
+        key,
+        get_map_name(*key),
+        width,
+        height,
+        tileset,
+        tiles,
+        warps,
+        connections,
+        objects,
+        blocking_pokemon=blocking_pokemon,
+    )
 
 
 # ---------------------------------------------------------------------------------------------
@@ -650,6 +685,9 @@ def _neighbours(
 ) -> Iterable[tuple[PathStep, int]]:
     gb_map = get_gb_map(node.map)
     current_tile = gb_map.tile(node.x, node.y)
+    obstacles = gb_map.obstacle_tiles
+    if gb_map.blocking_pokemon:
+        obstacles = obstacles | gb_map.blocking_pokemon_tiles()
 
     for direction in Direction:
         new_x, new_y = node.x + direction.dx, node.y + direction.dy
@@ -710,7 +748,7 @@ def _neighbours(
             continue
         if not _step_allowed(gb_map, node.x, node.y, direction):
             continue
-        if (node.map, new_x, new_y) in blocked or (new_x, new_y) in gb_map.obstacle_tiles:
+        if (node.map, new_x, new_y) in blocked or (new_x, new_y) in obstacles:
             continue
 
         cost = 1

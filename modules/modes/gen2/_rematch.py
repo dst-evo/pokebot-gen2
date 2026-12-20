@@ -13,8 +13,10 @@ Game facts this relies on (pokecrystal):
 - Calls only happen if the trainer's number is in `wPhoneList`, the RTC is running, and the
   player's map has phone service.
 
-Before Falkner every rematch is the trainer's first team. Wade only offers rematches once the
-Goldenrod flypoint is set, so before that he never sets his bit; he is listed anyway, for later.
+Before Falkner only Joey can be reached on foot: Alan stands behind Sudowoodo on Route 36, and
+Erin on the part of Route 46 that is only reached from Route 45 or through Dark Cave (Rock Smash).
+Wade only offers rematches once the Goldenrod flypoint is set. All four are listed, for later; the
+pathfinder skips the ones that can't be reached yet.
 """
 
 from dataclasses import dataclass
@@ -70,7 +72,7 @@ class RematchTrainer:
     gift_name: str | None = None
 
 
-# The trainers with a rematch who can be registered before the first gym.
+# The trainers with a rematch on the routes around Violet City.
 REMATCH_TRAINERS: tuple[RematchTrainer, ...] = (
     RematchTrainer("Youngster Joey", 15, 6, (26, 1), (2, 28)),
     RematchTrainer("Bug Catcher Wade", 16, 7, (26, 2), (21, 13)),

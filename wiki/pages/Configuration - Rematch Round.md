@@ -4,9 +4,12 @@
 
 [`profiles/rematch.yml`](../../modules/config/templates/rematch.yml)
 
-**Pokémon Crystal only.** Gen 2 has no Pickup, so a long hunt runs out of Poké Balls. Before the first gym, the
-best money comes from trainer rematches: trainers whose numbers you registered call and ask for a battle. The
-rematch round fights them, buys Poké Balls with the prize money and goes back to hunting.
+**Pokémon Crystal only.** Gen 2 has no Pickup, so a long hunt runs out of Poké Balls. Trainers whose numbers you
+registered call and ask for a battle, and those rematches are money you can earn again and again. The rematch round
+fights them, buys Poké Balls with the prize money and goes back to hunting.
+
+**Before Falkner, that's only Youngster Joey** (see [the trainers](#the-trainers)), which is P64 a day at most. Until
+you get further, the round mostly turns the money you have into Poké Balls when you run low.
 
 It works with **Spin**, **Training**, **Fishing** and **Headbutt**.
 
@@ -34,16 +37,18 @@ Mom isn't touched: if she's saving money, she keeps her 25% of each prize.
 
 ## The trainers
 
-Before Falkner, every rematch is against the trainer's first team.
+Prizes are for the trainers' first teams, which they keep until you reach Olivine (Alan) or later.
 
-| Trainer          | Where    | Prize | Asks for a battle on | Gift |
-|------------------|----------|-------|----------------------|------|
-| Schoolboy Alan   | Route 36 | P512  | 1 in 3 calls         | Fire Stone (picked up) |
-| Picnicker Erin   | Route 46 | P320  | 2 in 3 calls         | — |
-| Youngster Joey   | Route 30 | P64   | 2 in 3 calls         | — |
-| Bug Catcher Wade | Route 31 | —     | only after you reach Goldenrod | berries (not picked up) |
+| Trainer          | Where    | Reachable                                   | Prize | Asks for a battle on | Gift |
+|------------------|----------|---------------------------------------------|-------|----------------------|------|
+| Youngster Joey   | Route 30 | from the start                              | P64   | 2 in 3 calls         | — |
+| Schoolboy Alan   | Route 36 | once Sudowoodo is gone (needs the SquirtBottle from Goldenrod) | P512 | 1 in 3 calls | Fire Stone (picked up) |
+| Picnicker Erin   | Route 46 | from Route 45, or through Dark Cave with Rock Smash | P320 | 2 in 3 calls | — |
+| Bug Catcher Wade | Route 31 | from the start, but no rematches before you reach Goldenrod | — | | berries (not picked up) |
 
-You have to register their numbers yourself (talk to them after beating them and say yes).
+You have to register their numbers yourself (talk to them after beating them and say yes), so before Falkner only
+Joey's number can be in the phone. With just one trainer, "two waiting" never happens: the bot goes to Joey from
+22:00 on, once a day, if he called.
 
 ## When things go wrong
 
@@ -51,10 +56,9 @@ You have to register their numbers yourself (talk to them after beating them and
   trainer until the game clears their offer at midnight, and ends the round (after buying balls).
 - **A full bag:** Alan's Fire Stone stays with him, and the bot says so in the console and on the dashboard. It
   tries again the next day.
-- **A trainer the bot can't reach on foot** is skipped for the day. This is always the case for Erin early on:
-  Route 46 is only reached through Dark Cave there (the way up from Route 29 is a one-way ledge), and rocks that need
-  Rock Smash block the cave. The bot doesn't use field moves, so it treats breakable rocks and Strength boulders as
-  walls.
+- **A trainer the bot can't reach on foot** is skipped for the day. The bot doesn't use field moves, so it treats
+  breakable rocks and Strength boulders as walls, and Sudowoodo too while it's still there. That matters for Erin
+  (the way up Route 46 from Route 29 is a one-way ledge, and rocks block Dark Cave) and for Alan (behind Sudowoodo).
 - **No Poké Mart reachable**, or a Mart visit that buys nothing: no more ball shopping until the mode is started
   again.
 - **No Pokémon Center reachable:** the round is turned off for this run.

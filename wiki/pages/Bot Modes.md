@@ -220,8 +220,8 @@ should start right away.
 ## 📞 Rematch round (Crystal)
 
 Turn on `enable` in [`rematch.yml`](Configuration%20-%20Rematch%20Round.md) and Spin, Training, Fishing and
-Headbutt leave their spot now and then: to fight the trainers who called for a rematch (Joey, Alan and Erin
-before the first gym), to pick up Alan's Fire Stone and to buy Poké Balls with the prize money. Then they walk
+Headbutt leave their spot now and then: to fight the trainers who called for a rematch (only Joey before the
+first gym, Alan and Erin later), to pick up Alan's Fire Stone and to buy Poké Balls with the prize money. Then they walk
 back and carry on.
 
 ## 🕐 Time of day

@@ -345,6 +345,11 @@ What the ROM run turned up, and how it was fixed:
 - Erin can't be reached before Falkner: Route 46 is only reached through Dark Cave, and two rocks
   that need Rock Smash block it. Rocks and boulders (`GEN2_OBSTACLE_SPRITES`) are walls for the
   pathfinder now, so she is skipped without walking into the cave.
+- Alan can't be reached before Falkner either: he stands west of Sudowoodo on Route 36, which only
+  goes away with the SquirtBottle (Goldenrod). The late-game save above had Sudowoodo gone already.
+  Sudowoodo (`SPRITE_WEIRD_TREE`) and the big Snorlax are walls for the pathfinder while their
+  object's event flag is clear (`GbMap.blocking_pokemon`). So before Falkner only Joey can be
+  visited, and with one trainer the round goes from 22:00 on, P64 a day at most.
 
 Where the code differs from the plan above:
 

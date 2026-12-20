@@ -202,6 +202,24 @@ class TestGbPathfinding(unittest.TestCase):
         self.maps[(1, 1)] = _make_map((1, 1), "Cave", ["#.#", "#.#", "#.#", "#.#", "#.#"], objects=[person])
         self.assertEqual(len(find_path(PathNode((1, 1), 1, 0), lambda node: node.coordinates == (1, 4))), 4)
 
+    def test_sudowoodo_blocks_the_way_until_it_is_gone(self):
+        # Sudowoodo's object is hidden by EVENT_ROUTE_36_SUDOWOODO (flag 1234 here) once it has been dealt with.
+        event_flags = bytearray(512)
+        corridor = _make_map((1, 1), "Route36", ["#.#", "#.#", "#.#"])
+        corridor.blocking_pokemon = [(1, 1, 1234)]
+        self.maps[(1, 1)] = corridor
+        with mock.patch(
+            "modules.memory.read_symbol", lambda name, offset=0, size=1: bytes(event_flags[offset : offset + size])
+        ):
+            with self.assertRaises(NoPathFound):
+                find_path(PathNode((1, 1), 1, 0), lambda node: node.coordinates == (1, 2))
+            event_flags[1234 // 8] |= 1 << (1234 % 8)
+            self.assertEqual(len(find_path(PathNode((1, 1), 1, 0), lambda node: node.coordinates == (1, 2))), 2)
+        # A blocking Pokémon without an event flag is always there.
+        corridor.blocking_pokemon = [(1, 1, 0xFFFF)]
+        with self.assertRaises(NoPathFound):
+            find_path(PathNode((1, 1), 1, 0), lambda node: node.coordinates == (1, 2))
+
     def test_nurse_counter_tile(self):
         pokecenter = _make_map(
             (1, 2),
