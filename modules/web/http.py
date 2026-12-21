@@ -455,7 +455,8 @@ def http_server(host: str, port: int) -> web.AppRunner:
             Everything the dashboard's Trainer page (`/dashboard/trainer`) shows, read in one go: the
             trainer (as `/player`), the party (as `/party`, plus each Pokémon's status condition, types,
             moves with PP, EXP and Pokérus), the Poké Balls in the bag and the PC, the bag's pockets and
-            the PC's items, Pokédex counts, how full the PC boxes are, the active Repel and the Day-Care.
+            the PC's items, Pokédex counts, how full the PC boxes are, the active Repel, the Day-Care and,
+            in Crystal, the Pokégear's phone contacts (`phone`: rematch and gift flags, call slots.)
             Game Boy games only, and only once a save is loaded; otherwise `available` is false.
           responses:
             200:

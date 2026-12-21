@@ -39,6 +39,11 @@ PARTIAL_SYMBOLS = {
     "wPlayerGender": ["pokecrystal.sym", "pokecrystal11.sym", "pokecrystal_au.sym"],
     "SuperRodFishingSlots": ["pokeyellow.sym"],
     "SuperRodData": ["pokered.sym", "pokeblue.sym"],
+    # The Trainer page's phone list is Crystal only (its rematch tables come from pokecrystal.)
+    **{
+        symbol: ["pokecrystal.sym", "pokecrystal11.sym", "pokecrystal_au.sym"]
+        for symbol in ("wPhoneList", "wDailyRematchFlags", "wDailyPhoneItemFlags", "wDailyPhoneTimeOfDayFlags")
+    },
 }
 
 
@@ -213,6 +218,18 @@ class TestTrainerPage(unittest.TestCase):
         static = REPOSITORY_ROOT / "modules" / "web" / "static"
         self.assertTrue((static / "dashboard-trainer.html").is_file())
         self.assertIn('href: "/dashboard/trainer"', (static / "dashboard-common.js").read_text(encoding="utf-8"))
+
+    def test_every_phone_contact_has_a_name(self):
+        from modules.gb_info import _OTHER_PHONE_CONTACTS
+        from modules.modes.gen2._rematch_trainers import TRAINERS_BY_PHONE_ID
+
+        # `constants/phone_constants.asm`: 1-37, without the three skipped IDs after Huey and the one after Alan.
+        phone_ids = set(range(1, 38)) - {8, 9, 10, 25}
+        self.assertFalse(set(_OTHER_PHONE_CONTACTS) & set(TRAINERS_BY_PHONE_ID))
+        self.assertEqual(set(_OTHER_PHONE_CONTACTS) | set(TRAINERS_BY_PHONE_ID), phone_ids)
+        # The Nugget callers' bits in `wDailyPhoneItemFlags` (ENGINE_BEVERLY_HAS_NUGGET, ENGINE_DEREK_HAS_NUGGET.)
+        self.assertEqual(_OTHER_PHONE_CONTACTS[6], ("Pokéfan Beverly", (0, "Nugget")))
+        self.assertEqual(_OTHER_PHONE_CONTACTS[28], ("Pokéfan Derek", (6, "Nugget")))
 
 
 if __name__ == "__main__":

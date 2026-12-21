@@ -12,7 +12,7 @@ Game facts this relies on (pokecrystal):
 - That happens when they call (at random), or when the player calls them on their weekday at their
   time of day (`engine/phone/scripts/*.asm`). That slot works once a day
   (`wDailyPhoneTimeOfDayFlags`, same bit as the rematch flag.)
-- Alan, Liz, Gina and Tully give evolution stones (`wDailyPhoneItemFlags`). Their scripts check
+- Alan, Dana, Gina and Tully give evolution stones (`wDailyPhoneItemFlags`). Their scripts check
   the rematch bit first, so with both set they have to be talked to twice.
 - The phone holds 10 contacts. A beaten trainer who is not in the phone asks for the player's
   number when talked to again.

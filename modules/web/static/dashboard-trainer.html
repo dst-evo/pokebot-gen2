@@ -87,6 +87,19 @@
         .daycare-mon { display: flex; align-items: center; gap: 6px; font-size: 13px; }
         .daycare-mon img { width: 32px; height: 32px; image-rendering: pixelated; }
 
+        .contacts { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px; }
+        .contact { background: var(--surface-2); border-radius: 8px; padding: 8px 12px; display: grid; gap: 4px; min-width: 0; align-content: start; }
+        .contact.ready { outline: 1px solid color-mix(in srgb, var(--good) 55%, transparent); }
+        .contact.gift { outline: 1px solid color-mix(in srgb, var(--warning) 55%, transparent); }
+        .contact-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; min-width: 0; }
+        .contact-name { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .contact-pay { color: var(--text-secondary); font-size: 12px; flex: none; }
+        .contact-sub { color: var(--text-secondary); font-size: 12px; }
+        .contact-flags { display: flex; flex-wrap: wrap; gap: 4px; }
+        .flag { font-size: 11px; border-radius: 4px; padding: 0 5px; border: 1px solid var(--border); color: var(--text-secondary); }
+        .flag.on.battle { color: var(--good); border-color: color-mix(in srgb, var(--good) 55%, transparent); font-weight: 600; }
+        .flag.on.gift { color: var(--warning); border-color: color-mix(in srgb, var(--warning) 55%, transparent); font-weight: 600; }
+
         table.items td img { width: 24px; height: 24px; margin: -4px 6px -4px -2px; }
         .tab-count { color: var(--text-secondary); font-size: 11px; margin-left: 3px; }
         .unavailable { padding: 24px; text-align: center; color: var(--text-secondary); }
@@ -162,6 +175,14 @@
                     <div class="facts" id="daycare"></div>
                 </div>
             </div>
+        </section>
+
+        <section class="card" id="phone-card" style="display: none; margin-bottom: 12px">
+            <div class="card-head">
+                <h2>Phone</h2>
+                <span class="muted" id="phone-summary"></span>
+            </div>
+            <div class="contacts" id="phone"></div>
         </section>
 
         <section class="card">
@@ -357,6 +378,49 @@
         $("daycare").innerHTML = rows.join("");
     }
 
+    const TIME_LABEL = {morning: "morning", day: "day", night: "night"};
+
+    function contactCard(contact) {
+        const flags = [];
+        if (contact.trainer) {
+            flags.push(contact.ready_for_rematch
+                ? `<span class="flag on battle" title="Talk to them for a rematch (until midnight)">Ready to battle</span>`
+                : `<span class="flag" title="Calling them on ${escapeHtml(contact.call_weekday)} ${TIME_LABEL[contact.call_time]} sets up a rematch">` +
+                  `Call ${escapeHtml(contact.call_weekday.slice(0, 3))} ${TIME_LABEL[contact.call_time]}${contact.called_today ? " · called" : ""}</span>`);
+        }
+        if (contact.gift) {
+            flags.push(contact.gift_ready
+                ? `<span class="flag on gift" title="Waiting to be picked up">Gift ready: ${escapeHtml(contact.gift)}</span>`
+                : `<span class="flag" title="Calls when there is one to pick up">Gives ${escapeHtml(contact.gift)}</span>`);
+        }
+        if (contact.keep_in_phone && contact.trainer) flags.push(`<span class="flag" title="The bot never deletes this number">kept</span>`);
+        const classes = ["contact"];
+        if (contact.ready_for_rematch) classes.push("ready");
+        else if (contact.gift_ready) classes.push("gift");
+        return `<div class="${classes.join(" ")}">
+            <div class="contact-top">
+                <span class="contact-name">${escapeHtml(contact.name)}</span>
+                ${contact.rematch_payout !== null ? `<span class="contact-pay" title="Prize money for the next rematch">₽${numberFormat.format(contact.rematch_payout)}</span>` : ""}
+            </div>
+            ${contact.location ? `<div class="contact-sub">${escapeHtml(contact.location)}</div>` : ""}
+            ${flags.length ? `<div class="contact-flags">${flags.join("")}</div>` : ""}
+        </div>`;
+    }
+
+    function renderPhone(data) {
+        const phone = data.phone;
+        $("phone-card").style.display = phone ? "" : "none";
+        if (!phone) return;
+        const contacts = phone.contacts;
+        const ready = contacts.filter(c => c.ready_for_rematch).length;
+        const gifts = contacts.filter(c => c.gift_ready).length;
+        const parts = [`${contacts.length} / ${phone.size}`];
+        if (ready) parts.push(`${ready} ready to battle`);
+        if (gifts) parts.push(`${gifts} gift${gifts === 1 ? "" : "s"} ready`);
+        $("phone-summary").textContent = parts.join(" · ");
+        $("phone").innerHTML = contacts.map(contactCard).join("") || `<div class="empty">No numbers registered.</div>`;
+    }
+
     function pocketItems(data, key) {
         return key === "pc" ? data.pc_items : (data.bag[key] || []);
     }
@@ -412,6 +476,7 @@
         renderSupplies(data);
         renderPc(data);
         renderDaycare(data);
+        renderPhone(data);
         renderPockets(data);
     }
 

@@ -49,7 +49,7 @@ The phone holds 10 numbers, and Mom and Elm take two of them.
 - When a trainer you have beaten isn't in the phone, the bot asks for their number (it talks to them and says yes).
 - When the phone is full, a new trainer replaces the registered one with the least prize money per step, if they are
   clearly better (25 % more).
-- **Alan (Fire Stone), Liz (Thunderstone), Gina (Leaf Stone) and Tully (Water Stone) always keep their place**, and
+- **Alan (Fire Stone), Dana (Thunderstone), Gina (Leaf Stone) and Tully (Water Stone) always keep their place**, and
   get one before anybody else. Their stones are picked up whenever one is ready.
 - Bill, Buena and the trainers who only give items (Beverly, Derek, Kenji, Irwin) are never deleted.
 
@@ -72,13 +72,13 @@ reward × the level of the trainer's last Pokémon.
 | Youngster Joey | Route 30 | Monday day | Goldenrod, Olivine, Radio Tower, Elite Four | 64 / 240 / 336 / 480 / 592 | — |
 | Bug Catcher Wade | Route 31 | Tuesday night | Goldenrod, Mahogany, Radio Tower, Elite Four | 32 / 144 / 224 / 384 / 544 | Berry |
 | Fisher Ralph | Route 32 | Wednesday morning | Ecruteak, Lake of Rage, Elite Four, Power Plant | 400 / 680 / 760 / 1280 / 1560 | — |
-| Picnicker Liz | Route 32 | Thursday day | Ecruteak, Rocket Hideout, Radio Tower, Elite Four | 180 / 300 / 420 / 520 / 640 | Thunderstone (always kept in the phone) |
+| Picnicker Liz | Route 32 | Thursday day | Ecruteak, Rocket Hideout, Radio Tower, Elite Four | 180 / 300 / 420 / 520 / 640 | — |
 | Hiker Anthony | Route 33 | Friday night | Olivine, Radio Tower, Elite Four, Power Plant | 352 / 576 / 928 / 1024 / 1088 | — |
 | Camper Todd | Route 34 | Saturday morning | Cianwood, Blackthorn, Elite Four, Power Plant | 280 / 460 / 520 / 640 / 680 | — |
 | Picnicker Gina | Route 34 | Sunday day | Mahogany, Radio Tower, Elite Four, Power Plant | 240 / 340 / 580 / 640 / 760 | Leaf Stone (always kept in the phone) |
 | Bug Catcher Arnie | Route 35 | Tuesday morning | Lake of Rage, Blackthorn, Elite Four, Power Plant | 240 / 304 / 448 / 576 / 640 | — |
 | Schoolboy Alan | Route 36 | Wednesday day | Olivine, Blackthorn, Elite Four, Power Plant | 512 / 544 / 800 / 960 / 1120 | Fire Stone (always kept in the phone) |
-| Lass Dana | Route 38 | Thursday night | Cianwood, Radio Tower, Elite Four, Power Plant | 432 / 504 / 696 / 768 / 864 | — |
+| Lass Dana | Route 38 | Thursday night | Cianwood, Radio Tower, Elite Four, Power Plant | 432 / 504 / 696 / 768 / 864 | Thunderstone (always kept in the phone) |
 | Schoolboy Chad | Route 38 | Friday morning | Mahogany, Radio Tower, Elite Four, Power Plant | 608 / 608 / 992 / 1088 / 1216 | — |
 | Fisher Tully | Route 42 | Sunday night | Rocket Hideout, Elite Four, Power Plant | 720 / 920 / 1280 / 1480 | Water Stone (always kept in the phone) |
 | Pokemaniac Brent | Route 43 | Monday morning | Rocket Hideout, Elite Four, Power Plant | 1140 / 1500 / 2160 / 2460 | — |

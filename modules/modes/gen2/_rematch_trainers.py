@@ -214,9 +214,6 @@ REMATCH_TRAINERS: tuple[RematchTrainer, ...] = (
             "EVENT_BEAT_ELITE_FOUR",
         ),
         payouts=(180, 300, 420, 520, 640),
-        gift_bit=5,
-        gift_name="Thunderstone",
-        keep_in_phone=True,
     ),  # Route32
     RematchTrainer(
         "Hiker Anthony",
@@ -331,6 +328,9 @@ REMATCH_TRAINERS: tuple[RematchTrainer, ...] = (
             "EVENT_RESTORED_POWER_TO_KANTO",
         ),
         payouts=(432, 504, 696, 768, 864),
+        gift_bit=5,
+        gift_name="Thunderstone",
+        keep_in_phone=True,
     ),  # Route38
     RematchTrainer(
         "Schoolboy Chad",

@@ -46,7 +46,7 @@ from modules.web.control import SETTING_GROUPS
 
 BY_NAME = {trainer.short_name: trainer for trainer in REMATCH_TRAINERS}
 JOEY, WADE, ALAN, ERIN = BY_NAME["Joey"], BY_NAME["Wade"], BY_NAME["Alan"], BY_NAME["Erin"]
-LIZ, GINA, TULLY, RALPH, BRENT = BY_NAME["Liz"], BY_NAME["Gina"], BY_NAME["Tully"], BY_NAME["Ralph"], BY_NAME["Brent"]
+DANA, GINA, TULLY, RALPH, BRENT = BY_NAME["Dana"], BY_NAME["Gina"], BY_NAME["Tully"], BY_NAME["Ralph"], BY_NAME["Brent"]
 MOM, ELM = 1, 4
 
 
@@ -96,7 +96,7 @@ class TestPendingVisits(unittest.TestCase):
             {t.short_name: (t.gift_bit, t.gift_name) for t in REMATCH_TRAINERS if t.keep_in_phone},
             {
                 "Alan": (4, "Fire Stone"),
-                "Liz": (5, "Thunderstone"),
+                "Dana": (5, "Thunderstone"),
                 "Gina": (3, "Leaf Stone"),
                 "Tully": (7, "Water Stone"),
             },
@@ -298,12 +298,12 @@ class TestContacts(unittest.TestCase):
         self.assertEqual(plan_contacts(registered, [(BRENT, 0.55)], values), [])
 
     def test_stone_gifters_always_get_a_slot_and_keep_it(self):
-        full = [MOM, ELM, ALAN.phone_id, LIZ.phone_id, GINA.phone_id] + [
+        full = [MOM, ELM, ALAN.phone_id, DANA.phone_id, GINA.phone_id] + [
             t.phone_id for t in (JOEY, WADE, RALPH, ERIN, BRENT)
         ]
         values = {JOEY.phone_id: 3.0, WADE.phone_id: 4.0, RALPH.phone_id: 5.0, ERIN.phone_id: 6.0, BRENT.phone_id: 7.0}
         self.assertEqual(plan_contacts(full, [(TULLY, 0.1)], values), [(TULLY, JOEY)])
-        # Alan, Liz and Gina are never the ones to go.
+        # Alan, Dana and Gina are never the ones to go.
         everyone_else = [(t, 100.0) for t in REMATCH_TRAINERS if t.phone_id not in full and not t.keep_in_phone]
         deleted = {deleted for _, deleted in plan_contacts(full, everyone_else, values)}
         self.assertFalse(any(trainer.keep_in_phone for trainer in deleted))

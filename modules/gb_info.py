@@ -1048,12 +1048,93 @@ def _box_counts() -> dict:
     }
 
 
+# Phone contacts that are not rematch trainers (`constants/phone_constants.asm`.) Beverly and Derek
+# call when they have a Nugget for the player (bit in `wDailyPhoneItemFlags`.)
+_OTHER_PHONE_CONTACTS = {
+    1: ("Mom", None),
+    2: ("Prof. Oak", None),
+    3: ("Bill", None),
+    4: ("Prof. Elm", None),
+    6: ("Pokéfan Beverly", (0, "Nugget")),
+    22: ("Juggler Irwin", None),
+    28: ("Pokéfan Derek", (6, "Nugget")),
+    34: ("Black Belt Kenji", None),
+    37: ("Buena", None),
+}
+
+
+def _phone_contacts() -> dict | None:
+    """
+    :return: The Pokégear's phone list (Crystal only) in the order the phone card shows it, with
+             each rematch trainer's call slot, whether they wait for a rematch, whether they have a
+             gift ready and what the next rematch pays; None if the player has no phone yet.
+    """
+    if not context.rom.is_crystal:
+        return None
+    from modules.modes.gen2._pokegear import CONTACT_LIST_SIZE, has_phone
+    from modules.modes.gen2._rematch_trainers import (
+        TRAINERS_BY_PHONE_ID,
+        WEEKDAY_NAMES,
+        flag_is_set,
+        rematch_payout,
+    )
+    from modules.map_gb import map_name_for_key
+
+    if not has_phone():
+        return None
+    phone_list = [phone_id for phone_id in read_symbol("wPhoneList", size=CONTACT_LIST_SIZE) if phone_id != 0]
+    rematch_flags = read_symbol("wDailyRematchFlags", size=4)
+    item_flags = read_symbol("wDailyPhoneItemFlags", size=4)
+    called_flags = read_symbol("wDailyPhoneTimeOfDayFlags", size=4)
+    contacts = []
+    for phone_id in phone_list:
+        trainer = TRAINERS_BY_PHONE_ID.get(phone_id)
+        if trainer is not None:
+            gift = (trainer.gift_bit, trainer.gift_name) if trainer.gift_bit is not None else None
+            contacts.append(
+                {
+                    "phone_id": phone_id,
+                    "name": trainer.name,
+                    "trainer": True,
+                    "location": _pretty_name(map_name_for_key(trainer.map_key)),
+                    "call_weekday": WEEKDAY_NAMES[trainer.call_weekday],
+                    "call_time": trainer.call_time,
+                    "called_today": flag_is_set(called_flags, trainer.rematch_bit),
+                    "ready_for_rematch": flag_is_set(rematch_flags, trainer.rematch_bit),
+                    "rematch_payout": rematch_payout(trainer),
+                    "gift": gift[1] if gift else None,
+                    "gift_ready": bool(gift) and flag_is_set(item_flags, gift[0]),
+                    "keep_in_phone": trainer.keep_in_phone,
+                }
+            )
+        else:
+            name, gift = _OTHER_PHONE_CONTACTS.get(phone_id, (f"Contact {phone_id}", None))
+            contacts.append(
+                {
+                    "phone_id": phone_id,
+                    "name": name,
+                    "trainer": False,
+                    "location": None,
+                    "call_weekday": None,
+                    "call_time": None,
+                    "called_today": False,
+                    "ready_for_rematch": False,
+                    "rematch_payout": None,
+                    "gift": gift[1] if gift else None,
+                    "gift_ready": bool(gift) and flag_is_set(item_flags, gift[0]),
+                    "keep_in_phone": phone_id in (1, 4),
+                }
+            )
+    return {"size": CONTACT_LIST_SIZE, "contacts": contacts}
+
+
 def get_trainer_dict() -> dict:
     """
     Everything the dashboard's Trainer page shows, in one go: the trainer (as `/player`), the party
     (as `/party`, plus `status`, `types`, `move_details`, `experience` and `pokerus`), Poké Balls in
     the bag and the PC, the bag's pockets and the PC's items (as `/items`), the Pokédex counts, how
-    full the PC boxes are, the Repel that is active and the Day-Care (as `/daycare`.)
+    full the PC boxes are, the Repel that is active, the Day-Care (as `/daycare`) and, in Crystal,
+    the Pokégear's phone contacts (`phone`, None without a phone.)
     """
     from modules.memory import game_has_started
 
@@ -1080,4 +1161,5 @@ def get_trainer_dict() -> dict:
         "pc_boxes": _box_counts(),
         "repel": {"steps": repel_steps, "level": _get_repel_level()},
         "daycare": get_daycare_dict(),
+        "phone": _phone_contacts(),
     }
