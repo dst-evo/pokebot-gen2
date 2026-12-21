@@ -265,6 +265,42 @@ class TestCalls(unittest.TestCase):
     def test_a_waiting_gift_takes_the_call(self):
         self.assertFalse(is_call_due(ALAN, 3, 12, flags(), flags(), flags(ALAN.gift_bit)))
 
+    def test_called_again_a_week_later(self):
+        calls = []
+
+        def call_contact(phone_id, name):
+            calls.append(name)
+            return False
+            yield
+
+        round_ = RematchRound()
+        round_._phone_service = True
+        round_._costs_from_spot = {"Joey": 10}
+        today = {"day": 8}  # a Monday
+        with (
+            mock.patch.object(_rematch, "read_symbol", lambda name, size: bytes([today["day"]])),
+            mock.patch.object(_rematch, "read_rematch_flags", flags),
+            mock.patch.object(_rematch, "read_called_flags", flags),
+            mock.patch.object(_rematch, "read_phone_item_flags", flags),
+            mock.patch.object(_rematch, "read_phone_list", lambda: phone_list(JOEY.phone_id)),
+            mock.patch.object(_rematch, "has_phone", lambda: True),
+            mock.patch.object(_rematch, "get_game_time", lambda: (14, 0)),
+            mock.patch.object(_rematch, "call_contact", call_contact),
+            mock.patch.object(round_, "_money_state", lambda: (True, False)),
+            mock.patch.object(
+                _rematch,
+                "context",
+                SimpleNamespace(config=SimpleNamespace(clock=SimpleNamespace(gen2_time_of_day="real"))),
+            ),
+        ):
+            list(round_._make_calls())
+            list(round_._make_calls())
+            self.assertEqual(calls, [JOEY.name])
+            # Nobody was called in between.
+            today["day"] += 7
+            list(round_._make_calls())
+            self.assertEqual(calls, [JOEY.name] * 2)
+
 
 class TestTeams(unittest.TestCase):
     def test_team_follows_the_gates(self):

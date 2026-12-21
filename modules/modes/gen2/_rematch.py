@@ -240,8 +240,13 @@ def read_called_flags() -> bytes:
     return read_symbol("wDailyPhoneTimeOfDayFlags", size=4)
 
 
+def read_day() -> int:
+    """:return: The game's day counter (it starts over after 20 weeks.)"""
+    return read_symbol("wCurDay", size=1)[0]
+
+
 def read_weekday() -> int:
-    return read_symbol("wCurDay", size=1)[0] % 7
+    return read_day() % 7
 
 
 def registered_trainers(phone_list: bytes) -> list[RematchTrainer]:
@@ -271,7 +276,8 @@ class RematchRound:
         self._skipped: set[tuple[str, str]] = set()
         self._skipped_registrations_day: int | None = None
         self._last_outcome: BattleOutcome | None = None
-        # Trainers called today, as (weekday, name): a call is not repeated even if it did not work.
+        # Trainers called today, as (day, name): a call is not repeated even if it did not work. This is
+        # the day counter and not the weekday, as each trainer is only ever called on the same weekday.
         self._called: set[tuple[int, str]] = set()
         # How far each trainer is from the hunting spot (`None`: further than `max_walk_steps`.)
         self._costs_from_spot: dict[str, int | None] = {}
@@ -389,15 +395,15 @@ class RematchRound:
         """:return: Registered trainers within reach whom calling now would set up a rematch."""
         if not self._phone_service or context.config.clock.gen2_time_of_day != "real" or not has_phone():
             return []
-        weekday = read_weekday()
+        day = read_day()
         hours, _ = get_game_time()
         rematch_flags, called_flags, item_flags = read_rematch_flags(), read_called_flags(), read_phone_item_flags()
         return [
             trainer
             for trainer in registered_trainers(read_phone_list())
-            if (weekday, trainer.name) not in self._called
+            if (day, trainer.name) not in self._called
             and self._cost_from_spot(trainer) is not None
-            and is_call_due(trainer, weekday, hours, rematch_flags, called_flags, item_flags)
+            and is_call_due(trainer, day % 7, hours, rematch_flags, called_flags, item_flags)
         ]
 
     def _round_is_due(self) -> bool:
@@ -470,14 +476,13 @@ class RematchRound:
         if not short_of_money:
             return
         for trainer in self.due_calls():
-            weekday = read_weekday()
-            self._called.add((weekday, trainer.name))
+            day = read_day()
             # Calls from earlier days do not matter any more.
-            self._called = {entry for entry in self._called if entry[0] == weekday}
+            self._called = {entry for entry in self._called if entry[0] == day} | {(day, trainer.name)}
             if (yield from call_contact(trainer.phone_id, trainer.name)):
                 if flag_is_set(read_rematch_flags(), trainer.rematch_bit):
                     console.print(
-                        f"[cyan]{trainer.name} wants a rematch ({WEEKDAY_NAMES[weekday]} {trainer.call_time}).[/]"
+                        f"[cyan]{trainer.name} wants a rematch ({WEEKDAY_NAMES[day % 7]} {trainer.call_time}).[/]"
                     )
 
     def _candidate_visits(self) -> list[tuple[Visit, float]]:

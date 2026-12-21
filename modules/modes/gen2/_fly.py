@@ -90,8 +90,23 @@ class Route:
         return self.steps + (FLY_COST_IN_STEPS if self.flypoint is not None else 0)
 
 
+@dataclass(frozen=True)
+class KnownDistance:
+    """The result of looking for a way from a fly point's landing spot to a destination."""
+
+    steps: int | None
+    # How far was searched (`None`: without a limit.)
+    budget: int | None
+
+    def answers(self, budget: int | None) -> bool:
+        """:return: Whether searching again, up to `budget`, could not find anything new."""
+        if self.steps is not None or self.budget is None:
+            return True
+        return budget is not None and budget <= self.budget
+
+
 # Walking distances from a fly point's landing spot, by (fly point index, destination key).
-_distances_from_flypoints: dict[tuple[int, str], int | None] = {}
+_distances_from_flypoints: dict[tuple[int, str], KnownDistance] = {}
 
 
 def _steps(start: PathNode, is_destination: Callable[[PathNode], bool], max_cost: int | None) -> int | None:
@@ -129,19 +144,15 @@ def plan_route(
         if budget is not None and budget < 0:
             continue
         cache_key = (flypoint.index, destination_key) if destination_key is not None else None
-        if cache_key is not None and cache_key in _distances_from_flypoints:
-            distance = _distances_from_flypoints[cache_key]
-            if distance is not None and budget is not None and distance > budget:
-                continue
-        else:
+        known = _distances_from_flypoints.get(cache_key) if cache_key is not None else None
+        if known is None or not known.answers(budget):
             landing = PathNode(flypoint.map_key, *flypoint.coordinates, None)
-            # Without a budget the result does not depend on it, so it can be cached.
-            distance = _steps(landing, is_destination, None if cache_key is not None else budget)
+            known = KnownDistance(_steps(landing, is_destination, budget), budget)
             if cache_key is not None:
-                _distances_from_flypoints[cache_key] = distance
-        if distance is None:
+                _distances_from_flypoints[cache_key] = known
+        if known.steps is None or (budget is not None and known.steps > budget):
             continue
-        route = Route(flypoint, distance)
+        route = Route(flypoint, known.steps)
         if best is None or route.cost < best.cost:
             best = route
     if best is not None and max_cost is not None and best.cost > max_cost:
@@ -153,13 +164,23 @@ def fly_to(flypoint: Flypoint) -> Generator[None, None, bool]:
     """
     START → POKéMON → the Pokémon that knows Fly → FLY → the fly point on the map → A.
 
-    :return: Whether the player arrived there.
+    :return: Whether the player arrived there. If not, any menus that were opened are closed again.
     """
     party_index = fly_user_index()
     if party_index is None:
         return False
     console.print(f"[cyan]Flying to {flypoint.name}.[/]")
     yield from wait_until_player_can_move()
+    if (yield from _take_off(flypoint, party_index)):
+        yield from wait_until_player_can_move()
+        return True
+    console.print(f"[yellow]Flying to {flypoint.name} did not work.[/]")
+    yield from close_menus()
+    return False
+
+
+def _take_off(flypoint: Flypoint, party_index: int) -> Generator[None, None, bool]:
+    """:return: Whether the player is on the fly point's map. If not, a menu may still be open."""
     try:
         yield from tap_and_wait("Start", 20)
         if not (yield from select_menu_entry("POKéMON")):
@@ -197,16 +218,11 @@ def fly_to(flypoint: Flypoint) -> Generator[None, None, bool]:
         yield from tap_and_wait("A", 10)
         for _ in range(600):
             if get_current_position()[0] == flypoint.map_key:
-                break
+                return True
             yield
-        yield from wait_until_player_can_move()
+        return False
     finally:
         context.emulator.reset_held_buttons()
-    if get_current_position()[0] != flypoint.map_key:
-        console.print(f"[yellow]Flying to {flypoint.name} did not work.[/]")
-        yield from close_menus()
-        return False
-    return True
 
 
 def travel_to(
