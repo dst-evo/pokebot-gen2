@@ -13,6 +13,19 @@
       `GB.attach_sio()` (a Python `GBSIODriver` that swaps the serial bytes and raises the serial interrupt), and trade
       the shiny that Catch and Check Stats found to Gen 2 through the Time Capsule, then confirm it's shiny there
 
+### Sweet Scent benchmark
+
+Crystal, 200 encounters per map and method. Frames from overworld control to the wild battle
+flag, including menu and animation time, excluding the battle and escape.
+
+| Map | Land rate | Walking mean / median | Sweet Scent mean / median |
+| --- | --- | --- | --- |
+| Sprout Tower 2F | 5/256 | 1064.55 / 805.5 | 360.55 / 362 |
+| Silver Cave Outside | 25/256 | 401.67 / 350 | 387.16 / 387 |
+
+Sweet Scent was much faster at the lower rate. At 25/256 the means were close and the median
+favoured walking. Spin defaults to walking. The fastest setting prefers Sweet Scent below 25/256.
+
 ### Game Boy support
 
 - [x] Recognise roaming Raikou and Entei on English Crystal Rev 1. Export the first encounter per species.

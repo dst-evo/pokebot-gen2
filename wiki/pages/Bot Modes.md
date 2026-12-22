@@ -74,7 +74,14 @@ Press `Tab` to switch between Manual and the last mode you used.
 
 Gen 1 and Gen 2 only roll for a wild encounter after the player completes a step onto an encounter tile, so turning
 on the spot (as in the Gen 3 bot) does nothing. This mode walks back and forth between two neighbouring
-encounter tiles instead. It keeps the name Spin because it does the same job.
+encounter tiles by default.
+
+In Gen 2, set `encounter_method` in `battle.yml` or under Battle in Settings. The default is `spin`.
+Choose `sweet_scent` to use the field move every time. Stand on a tile with wild encounters and
+bring a conscious Pokémon that knows Sweet Scent. Field use costs no PP. With `fastest`, the bot uses
+the move when available below a rate of 25/256 or when there is no adjacent encounter tile.
+At Sprout Tower 2F the move averaged 361 frames per encounter versus 1,065 walking. At Silver
+Cave Outside the means were close. Gen 1 always walks with `fastest`.
 
 ## 🏋️ Training
 

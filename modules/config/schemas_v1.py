@@ -14,6 +14,7 @@ class Battle(BaseConfig):
 
     filename: ClassVar = "battle.yml"
     auto_catch: bool = True
+    encounter_method: Literal["spin", "sweet_scent", "fastest"] = "spin"
     weaken_before_catching: bool = True
     switch_to_weaken: bool = False
     save_after_catching: bool = False

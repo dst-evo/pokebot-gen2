@@ -8,6 +8,10 @@
 # Soft Resets, Rock Smash and gift Pokémon always switch to Manual mode.
 auto_catch: true
 
+# Spin mode. In Gen 2, sweet_scent uses the field move and fastest chooses
+# by the local encounter rate and available party moves.
+encounter_method: spin
+
 # Try False Swipe and sleep (also paralysis in Gen 1) when safe before throwing.
 weaken_before_catching: true
 # Allow one switch for these moves. Switching gives the wild Pokémon a free turn.

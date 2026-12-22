@@ -65,6 +65,7 @@ SETTING_GROUPS: dict[str, tuple[str, dict[str, str]]] = {
             "trainer_battles": "text",
             "trainer_healing_items": "text",
             "training_strategy": "text",
+            "encounter_method": "text",
             "weaken_before_catching": "bool",
             "switch_to_weaken": "bool",
             "switch_box_before_resets": "bool",

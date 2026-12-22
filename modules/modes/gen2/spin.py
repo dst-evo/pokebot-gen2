@@ -4,10 +4,14 @@ from modules.context import context
 from modules.memory import game_has_started, read_symbol
 from modules.modes._interface import BotMode, BotModeError
 from modules.map_gb import get_current_position
+from modules.gb_info import get_wild_encounters_for_gb_map
+from ._fly import select_field_move
+from ._party import get_party
 from ._pokecenter import ensure_box_space
 from ._rematch import UsesRematchRound
 from ._storage import has_space_for_pokemon
 from ._util import (
+    WATER_COLLISIONS,
     assert_game_has_started,
     get_battle_mode,
     get_player_coordinates,
@@ -18,6 +22,46 @@ from ._util import (
 )
 
 OPPOSITE_DIRECTION = {"Left": "Right", "Right": "Left", "Up": "Down", "Down": "Up"}
+
+
+SWEET_SCENT = 230
+
+
+def sweet_scent_user(method: str, collision: int, can_walk: bool) -> int | None:
+    """Return the party index for a field move, or None to walk."""
+    if method == "spin":
+        return None
+    if context.rom.is_gen1:
+        if method == "sweet_scent":
+            raise BotModeError("Sweet Scent is only available in Gen 2.")
+        return None
+    water = collision in WATER_COLLISIONS
+    encounters, _ = get_wild_encounters_for_gb_map(get_current_position()[0])
+    rate = encounters.surf_encounter_rate if water else encounters.land_encounter_rate
+    if not rate or not (water or tile_can_have_encounters(collision)):
+        raise BotModeError("Stand on a tile with wild encounters before using Spin.")
+    # At 25/256 the two means are close and walking has the lower median (see todo.md).
+    if method == "fastest" and can_walk and rate >= 25:
+        return None
+    for mon in get_party():
+        if not mon.is_egg and not mon.has_fainted and SWEET_SCENT in mon.moves:
+            return mon.index
+    if method == "sweet_scent" or not can_walk:
+        raise BotModeError("Bring a conscious Pokémon that knows Sweet Scent.")
+    return None
+
+
+def use_sweet_scent(user: int) -> Generator:
+    # The field move helper reads the game's remembered cursor before moving it.
+    if not (yield from select_field_move("SWEET SCENT", user)):
+        raise BotModeError("Could not select Sweet Scent in the party menu.")
+    for frame in range(1000):
+        if get_battle_mode():
+            return
+        if frame % 3 == 0:
+            context.emulator.press_button("B")
+        yield
+    raise BotModeError("Sweet Scent did not start a wild battle. Check the tile and the party.")
 
 
 def walk_back_and_forth(candidates: list[str], stop_condition: Callable[[], bool] | None = None) -> Generator:
@@ -96,14 +140,18 @@ class Gen2SpinMode(UsesRematchRound, BotMode):
             yield from self._wait_until_player_can_move()
 
             collisions = get_surrounding_collisions()
-            if not tile_can_have_encounters(collisions["Current"]):
-                raise BotModeError("Please stand in tall grass (or inside a cave) before starting this mode.")
-
             candidates = [
                 direction
                 for direction in ("Left", "Right", "Up", "Down")
                 if tile_can_have_encounters(collisions[direction])
             ]
+            user = sweet_scent_user(context.config.battle.encounter_method, collisions["Current"], bool(candidates))
+            if user is not None:
+                yield from use_sweet_scent(user)
+                yield from self._wait_until_player_can_move()
+                continue
+            if not tile_can_have_encounters(collisions["Current"]):
+                raise BotModeError("Please stand in tall grass (or inside a cave) before starting this mode.")
             if len(candidates) == 0:
                 raise BotModeError("There is no other grass tile next to the player to walk back and forth on.")
 
