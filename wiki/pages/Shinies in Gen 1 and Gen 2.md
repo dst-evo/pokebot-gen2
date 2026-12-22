@@ -35,8 +35,8 @@ For every encounter, the console, the stats database and the [dashboard](Encount
 
 ## Gen 1
 
-Gen 1 has no shinies. But a Pokémon keeps its DVs when it moves to Gen 2 (through the Time Capsule, or by
-importing it with PKHeX), so a Gen 1 Pokémon with shiny DVs **becomes shiny in Crystal**. The bot treats those as
+Gen 1 has no shinies. But a Pokémon keeps its DVs when it moves to Gen 2 (through the
+[Time Capsule](Time%20Capsule.md), or by importing it with PKHeX), so a Gen 1 Pokémon with shiny DVs **becomes shiny in Crystal**. The bot treats those as
 shinies in Yellow, Red and Blue: it stops, says "Shiny in Crystal!", and logs it like any other shiny.
 
 Gen 1 and Gen 2 use the same RNG and the same DV layout, so the odds are the same 1 in 8192.

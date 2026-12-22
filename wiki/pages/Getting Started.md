@@ -29,10 +29,12 @@
 
   | Game | Generation | Notes |
   |------|:----------:|-------|
-  | Pokémon Crystal 1.0 and 1.1 (US/EU), Crystal (Australia) | 2 | All modes |
-  | Pokémon Yellow (US/EU) | 1 | Spin, Soft Resets, Fishing |
-  | Pokémon Red and Blue (US/EU) | 1 | Spin, Soft Resets, Fishing |
-  | Pokémon Gold and Silver (US/EU) | 2 | All modes |
+  | Pokémon Crystal 1.0 and 1.1 (US/EU), Crystal (Australia) | 2 | All Gen 2 modes |
+  | Pokémon Yellow (US/EU) | 1 | All Gen 1 modes |
+  | Pokémon Red and Blue (US/EU) | 1 | All Gen 1 modes |
+  | Pokémon Gold and Silver (US/EU) | 2 | All Gen 2 modes except Money Maker and Start the Game |
+
+  The [bot modes](Bot%20Modes.md) page lists the modes for each game.
 
   If you don't have a dump, you can build a byte-identical ROM from the pret disassemblies:
   [Crystal](../../docs/building-crystal-rom.md), [Gold and Silver](../../docs/building-gold-silver-roms.md),
@@ -49,8 +51,8 @@ git clone https://github.com/dst-evo/pokebot-gen2.git
 [GitHub Desktop](https://desktop.github.com/) works too: **Clone a repository from the Internet...**, then
 **Fetch origin** and **Pull origin** to update.
 
-> ⚠️ Run the bot from a git checkout. In a folder without `.git`, the built-in updater looks for releases of the
-> upstream Gen 3 bot and offers to install them over this one. Answer `N` if it asks.
+In a folder without `.git`, the built-in updater looks for releases of this bot and offers to install them. See
+[Save protection and updates](../../Readme.md#save-protection-and-updates). It never installs the Gen 3 bot.
 
 Back up your `profiles/` folder before you update.
 
@@ -83,13 +85,15 @@ The default keys are on the [key mappings](Configuration%20-%20Key%20Mappings.md
 
 ## Import a save
 
-- In mGBA, load your game and make a save state: **File** > **Save State File...** > **Save**.
-- Run `python pokebot.py`, type a profile name and click **Load Existing Save**.
-- Pick the save state file. The bot finds the matching ROM in `roms/` by its checksum, creates the profile in
-  `profiles/<name>/` and starts it.
+You can import a raw `.sav` file or an mGBA save state (`.ss0` to `.ss9`).
 
-Only mGBA save states can be imported this way. Raw `.sav` files are only recognised for the Gen 3 games, so
-for a Game Boy `.sav`, load it in mGBA first and make a save state from it.
+- To make a save state in mGBA, load your game and use **File** > **Save State File...** > **Save**.
+- Run `python pokebot.py`, type a profile name, pick the game and click **Load Existing Save**.
+- Pick the file. A save state must belong to the chosen game. The bot creates the profile in `profiles/<name>/` and
+  starts it.
+
+The dashboard's [Profiles page](Encounter%20Dashboard.md#profiles-page-dashboardprofiles) can create a profile from
+the same files.
 
 ## Command-line options
 

@@ -47,7 +47,8 @@ picked once a save is loaded.
 - **Trainer battles** pause in Manual by default. With `trainer_battles: fight` in `battle.yml`, Spin,
   Training, Fishing and Headbutt fight trainers they meet. The bot estimates damage, uses healing items
   below `hp_threshold`, and switches for stronger matchups. A loss costs money. After a loss the bot
-  heals and tries to walk back. Start the Game and active rematch rounds always fight.
+  heals and tries to walk back. Start the Game, Money Maker, the Mew Glitch setup and active rematch rounds
+  always fight.
   `trainer_healing_items` decides when items from the bag are used: `except_rematches` (default) saves them
   during rematch rounds, `always` uses them there too, and `never` keeps them in every trainer battle.
 - **After a catch**, if `save_after_catching` is on and the save cannot be confirmed, the bot pauses in Manual
@@ -55,7 +56,8 @@ picked once a save is loaded.
   keep the emulator open.
 - **Storage space** matters when both the party and the active box are full. Spin, Training, Fishing and
   Headbutt walk to a Pokémon Center PC, switch to the first box with room and return to the hunting spot.
-  Fishing and Headbutt face the water or tree again. Changing boxes saves the game at the PC. If all boxes
+  Fishing and Headbutt face the water or tree again. Safari Zone and Bug-Catching Contest change the box
+  before a visit or contest. Changing boxes saves the game at the PC. If all boxes
   are full or the bot cannot plan a round trip on foot, it stops before leaving.
 - **Soft Resets and Rock Smash** stop by default if the save has no room. Set
   `switch_box_before_resets: true` in `battle.yml` to allow one PC trip before hunting. The bot keeps a
@@ -173,7 +175,8 @@ opens START → POKéMON → the new Pokémon → STATS, shows both pages, and w
 Speed and Special with the stat formula. For a freshly caught Pokémon that is exact from level 50 on.
 
 If the DVs would be shiny in Gen 2 (Defense, Speed and Special 10; Attack 2, 3, 6, 7, 10, 11, 14 or 15), the bot
-saves the game, makes a save state and switches to Manual, ready for the trade. Otherwise it resets. The stats are
+saves the game, makes a save state and switches to Manual, ready for the
+[trade to Gen 2](Time%20Capsule.md). Otherwise it resets. The stats are
 read from the party data, which is what the screen shows; the DVs the game keeps are only used to check the result.
 If the two disagree, the bot stops rather than risk resetting a shiny.
 
@@ -198,6 +201,7 @@ logs each encounter and reloads a checkpoint at the menu after each ordinary Mew
 varies each time. To resume the hunt, load **MewMenu** and select **Mew Glitch** again. An in-game save loses the glitch.
 
 Gen 1 has no shiny animation. Once Mew's DVs qualify as shiny in Gen 2, the bot follows the normal catch settings.
+Custom catch filters don't apply to this hunt.
 If `auto_catch` is off or Mew is on your catch block list, the bot switches to Manual. After a successful catch,
 `save_after_catching` determines whether the bot writes an in-game save.
 
@@ -236,6 +240,11 @@ The default `method: check_at_drop_off` reloads the save between rolls. The bot 
 before collecting it, then verifies the hatch and saves again. With `method: hatch_all`, the bot
 keeps both parents at the Day-Care, hatches every egg and deposits ordinary hatchlings at the PC.
 Leave a clear path to Goldenrod and space in the PC. Stop in Manual to withdraw your parents.
+
+At the start, the console shows the odds for this pair, which depend on the parents' DVs. If the pair
+can't produce a shiny egg, the mode stops and suggests a shiny Ditto. The hunt is for shiny eggs only, so
+custom catch filters don't apply. It ends in Manual once a shiny has hatched. The bot also makes a
+**ShinyEgg** and a **ShinyHatch** save state on the way.
 
 ## Safari Zone (Gen 1)
 

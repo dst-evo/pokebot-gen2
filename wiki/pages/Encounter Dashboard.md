@@ -54,6 +54,8 @@ Updated as encounters happen:
 - the last 25 encounters with their DVs (DVs that match a shiny combination are highlighted). Click one for
   everything about it: DVs, how far from shiny, Hidden Power, moves, where and how it ended.
 - the shiny log
+- while [Money Maker](Bot%20Modes.md#money-maker-crystal) runs: its runs, wins and losses, net earnings and net money
+  per hour
 
 ## History page (`/dashboard/history`)
 
@@ -81,7 +83,7 @@ A shiny Pokédex: all 251 Pokémon, with the ones you have not caught shiny yet 
 
 - **Pokémon**: Pokédex number, name and sprite (the shiny sprite once caught)
 - **First caught**, **Location caught** and **DVs** of the first shiny of that Pokémon you got
-  (caught, received as a gift or hatched)
+  (caught, received as a gift or hatched). A shiny egg from Breeding counts as soon as its DVs are rolled.
 - **Shinies**: how many you have; shinies that ran away or fainted are counted as "missed".
   Click it for the list of all of them (level, gender, when, where, game, bot mode, DVs, DV sum,
   Hidden Power, moves), each with an **Export** button:
@@ -136,8 +138,11 @@ Back goes to the part before.
   encounter on.
 - **Discord**: the webhook URL, a message for each shiny, and whom it pings (`discord.yml`). The other
   messages are in the config file.
-- **Training battles**: what the Training mode does in battle: when to go and heal, a fifth move, a fainted
-  Pokémon, no attacking move left, and evolutions (`battle.yml`).
+- **Training and reset hunts** (`battle.yml`): when to go and heal, a fifth move, a fainted Pokémon, no attacking
+  move left, evolutions and which Pokémon to train. Also whether to fight trainers and use healing items, how Spin
+  finds wild Pokémon, weakening before a catch, and changing a full PC box before Soft Resets or Rock Smash.
+- **Breeding**, **Safari Zone**, **Bug-Catching Contest** and **Money Maker**: the settings of these
+  [bot modes](Bot%20Modes.md) (`breeding.yml`, `safari.yml`, `bug_contest.yml` and `money_maker.yml`).
 - **Time of day**: Pokémon Crystal's clock: real time, or always morning, day or night (`clock.yml`).
 - **Statistics**: whether every encounter is logged, or only shinies (`log_encounters` in `logging.yml`, on by
   default). The Live and History pages' charts, DV records and recent encounters need it.

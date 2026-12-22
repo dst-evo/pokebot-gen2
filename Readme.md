@@ -28,6 +28,12 @@ Python and runs the games in `libmgba`, the mGBA emulator library. It's built on
 - 🔎 **Bot modes** include Bug-Catching Contest, Safari Zone, Breeding, Spin, Training, Soft Resets, Catch and Check Stats, Mew Glitch, Fishing, Headbutt, Rock Smash, Money Maker, Start the Game and Manual.
 - 🎲 **Varied soft resets.** Each reset gets a fresh RNG state, so DVs don't repeat.
 - 🕐 **Time-of-day lock.** Hunt morning-only or night-only Pokémon at any hour.
+- 🥅 **Automatic catching.** The bot can weaken a shiny with False Swipe and sleep moves before it throws, handles
+  roaming Pokémon, and changes PC boxes when they fill up.
+- ⚔️ **Trainer battles.** Let hunting modes fight the trainers they meet with the whole party, or stop for you.
+- 🔁 **Time Capsule trades.** `trade.py` moves a shiny from a Gen 1 save to a Gen 2 save and checks both saves
+  before it installs them. [More](wiki/pages/Time%20Capsule.md)
+- 📺 **Stream overlay** for OBS with the party, live DVs, logs and route encounters.
 - 📊 **Live dashboard.** A dark-themed web page with live stats, history charts and a shiny Pokédex with `.pk1`/`.pk2` export.
 - 🎮 **Play in the browser.** Watch the game live and take over with on-screen buttons or your keyboard, then hand
   control back to the bot.
@@ -59,7 +65,7 @@ Python and runs the games in `libmgba`, the mGBA emulator library. It's built on
 
 | Mode            | Gen 2   | Gen 1 | How to set it up | What the bot does |
 |-----------------|:-------:|:-----:|------------------|-------------------|
-| **Spin**        | ✅ | ✅ | Stand in grass or a cave. | Walks back and forth between two encounter tiles and runs from non-shinies. |
+| **Spin**        | ✅ | ✅ | Stand in grass or a cave. | Walks back and forth between two encounter tiles and runs from non-shinies. In Gen 2 it can use Sweet Scent instead (`encounter_method` in `battle.yml`). |
 | **Training**    | ✅ | ✅ | Stand in grass near a Pokémon Center, with the Pokémon to train first in the party. | Trains the lead by default. Set `training_strategy: lowest_level` to spread experience across eligible teammates. When it's low on HP (`hp_threshold`), fainted or out of PP, walks to the closest Pokémon Center, heals and walks back. Shinies still stop the bot. |
 | **Soft Resets** | ✅ | ✅ | Save facing a gift Pokémon, the person giving it, or a stationary Pokémon. | Loads the save, presses A until a battle starts or a Pokémon joins the party, checks it, then resets. |
 | **Catch and Check Stats** | ❌ | ✅ | Save facing a Gen 1 legendary, with a free party slot and a ball (best: a Master Ball). | Catches it, opens its stats screen, works out the DVs from the stats and resets unless it would be shiny in Gen 2. [More](wiki/pages/Bot%20Modes.md#-catch-and-check-stats-gen-1) |
@@ -67,9 +73,9 @@ Python and runs the games in `libmgba`, the mGBA emulator library. It's built on
 | **Fishing**     | ✅ | ✅ | Stand facing water. | Casts the best rod you own over and over. |
 | **Headbutt**    | ✅ | ❌ | Stand facing a tree. | Headbutts the tree over and over. |
 | **Rock Smash**  | ✅ | ❌ | Save facing a breakable rock on a map with Rock Smash encounters. | Smashes the rock, then soft resets to get it back. |
-| **Breeding** | ✅ | ❌ | Save facing the free Day-Care attendant on Route 34 with one parent already deposited. | Checks egg DVs when dropping off the second parent, then collects and hatches the shiny egg. |
-| **Safari Zone** | ❌ | ✅ | Start in Fuchsia City or at the Safari gate. Each visit costs ¥500. Rare shinies often flee. | Hunts in the chosen area, throws only Safari Balls and pays for another visit when needed. |
-| **Bug-Catching Contest** | ✅ | ❌ | Stand beside the National Park officer with a healthy lead and room for a catch. | Hunts a shiny or competes for a prize, verifies the team after judging and saves the catch. |
+| **Breeding** | ✅ | ❌ | Save facing the free Day-Care attendant on Route 34 with one parent already deposited. | Checks egg DVs when dropping off the second parent, then collects and hatches the shiny egg. [More](wiki/pages/Bot%20Modes.md#breeding-gen-2) |
+| **Safari Zone** | ❌ | ✅ | Start in Fuchsia City or at the Safari gate. Each visit costs ¥500. Rare shinies often flee. | Hunts in the chosen area, throws only Safari Balls and pays for another visit when needed. [More](wiki/pages/Bot%20Modes.md#safari-zone-gen-1) |
+| **Bug-Catching Contest** | ✅ | ❌ | Stand beside the National Park officer with a healthy lead and room for a catch. | Hunts a shiny or competes for a prize, verifies the team after judging and saves the catch. [More](wiki/pages/Bot%20Modes.md#bug-catching-contest-gen-2) |
 | **Money Maker** | Crystal | ❌ | Start at Indigo Plateau with Surf, Fly and a strong party. | Repeats the Elite Four, buys medicine, and returns after wins or losses. The Hall of Fame saves automatically. [More](wiki/pages/Bot%20Modes.md#money-maker-crystal) |
 | **Start the Game** | Crystal | ❌ | **Use a fresh profile.** Replacing a save overwrites the old game. Set names and starter in `new_game.yml`. | Starts a new game, names the player and rival, picks the starter (soft resetting for a shiny), gets the Mystery Egg, trains to level 7, fights the rival, brings the egg to Prof. Elm, skips the catching tutorial, then saves and starts Spin next to Cherrygrove City. [More](wiki/pages/Bot%20Modes.md#-start-the-game-crystal) |
 | **Manual**      | ✅ | ✅ | Play yourself. | Watches and logs encounters. |
@@ -98,15 +104,19 @@ Python and runs the games in `libmgba`, the mGBA emulator library. It's built on
   register items, so the bot moves the best rod to the top of the bag.
 - **Gen 1 Soft Resets:** Gen 1 turns the player to face down when loading, so the bot turns back to the saved
   direction.
-- **Space check:** every mode checks that the party or the current PC box has room. If both are full, Spin and
-  Training walk to the closest Pokémon Center PC, switch to the first box with space (the game saves, as it does
-  on any box change) and walk back. The other modes stop with a message.
+- **Space check:** if the party and the current PC box are both full, Spin, Training, Fishing, Headbutt, Safari Zone
+  and the Bug-Catching Contest walk to a Pokémon Center PC, switch to the first box with space (the game saves, as
+  it does on any box change) and go back. Soft Resets and Rock Smash only do this with
+  `switch_box_before_resets: true`. Other modes that need the space stop with a message.
+- **Before catching**, the bot tries False Swipe and sleep moves when that is safe. Set
+  `weaken_before_catching: false` in `battle.yml` to throw right away.
 - **Training settings** live in `battle.yml`: `hp_threshold`, `faint_action`, `lead_cannot_battle_action`,
   `new_move` (`stop`, `cancel` or `learn_best`; the default `stop` pauses at every fifth move), `stop_evolution`
   and `banned_moves`. Training defaults to the lead. The optional `lowest_level` training strategy switches once
   at the start of ordinary wild battles. `switch_strategy` controls replacements after a faint or exhausted moves.
-- **Trainer battles** are automated during Start the Game and active Crystal rematch rounds. Hunting modes
-  pause in Manual by default. Set `trainer_battles: fight` in `battle.yml` to let them battle with the whole party.
+- **Trainer battles** are automated during Start the Game, Money Maker, the Mew Glitch setup and active Crystal
+  rematch rounds. Spin, Training, Fishing and Headbutt pause in Manual by default. Set `trainer_battles: fight` in
+  `battle.yml` to let them battle with the whole party.
 - **Roaming Raikou and Entei** use the catch settings in English Crystal revisions 0 and 1 and English Gold
   and Silver revision 0. Gold and Silver also include roaming Suicune. Scripted encounters are excluded.
   The catch block list applies to roamers and shinies.
@@ -160,9 +170,11 @@ palette.
 | Menu         | Page         | URL                   | What it shows |
 |--------------|--------------|-----------------------|---------------|
 | **Profiles** | **Profiles** | `/dashboard/profiles` | All profiles (game, last played, save backups, states, size): make one active (restarts the bot), download saves and states, load an earlier save backup, state or uploaded file, duplicate, rename, delete (moved to `profiles/_trash/`, can be restored), and create a new profile from a ROM, a `.sav` or a save state |
-| **Data**     | **Live**     | `/dashboard`          | Encounters per hour (with a 24 h chart), the current phase and the odds a shiny would have shown up by now, totals per species, DV records and near misses **for the current phase**, the last 25 encounters, and the shiny log |
+| **Data**     | **Live**     | `/dashboard`          | Encounters per hour (with a 24 h chart), the current phase and the odds a shiny would have shown up by now, totals per species, DV records and near misses **for the current phase**, the last 25 encounters, and the shiny log. During Money Maker, also its runs, wins, losses and earnings |
 | **Data**     | **History**  | `/dashboard/history`  | Shinies found vs. expected (luck), phase lengths, activity heatmap (weekday × hour), DV distributions vs. random, Hidden Power types, **all-time DV records**, and a table of all shiny phases |
 | **Data**     | **Shinies**  | `/dashboard/shinies`  | A shiny Pokédex of all 251 Pokémon (greyed out until caught shiny): first caught, where, DVs, and every shiny with a `.pk1`/`.pk2` export |
+| **Data**     | **Trainer**  | `/dashboard/trainer`  | The running game: trainer card, badges, party, bag, and the Pokégear phone contacts with their rematch and gift flags |
+| **Data**     | **Guide**    | `/dashboard/guide`    | A Professor Oak Challenge walkthrough for Crystal that follows your badges and Pokédex |
 | **Bot**      | **Play**     | `/dashboard/play`     | Live video of the game, on-screen Game Boy buttons and keyboard controls (your `keys.yml` mapping), take control / hand back, and the bot mode and speed, changed live |
 | **Bot**      | **Settings** | `/dashboard/settings` | The services (state, restart / stop / start, last log lines), the run options (profile, bot mode, speed; saved for the next start or applied live) and an editor for the YAML config files |
 | **Bot**      | **About**    | `/dashboard/about`    | Version, profile, Python and system, and credits |
@@ -267,7 +279,16 @@ Profile settings live in `profiles/*.yml`. These are the ones added or changed f
 | `http.yml`    | `http_server.enable`                | `true` / `false`                  | The bot's HTTP server and `/dashboard` (port 8888) |
 | `http.yml`    | `live_view.enable`, `live_view.fps` | `false`, `2`                      | Live video on the dashboard |
 | `battle.yml`  | `auto_catch`, `save_after_catching` | `true`, `false`                   | Catch a shiny with Poké Balls and keep hunting (and save the game after), or stop in Manual mode. Also on the dashboard's Settings page |
-| `battle.yml`  | `hp_threshold`, `new_move`, `faint_action`, ... | `20`, `stop`, `flee`, ...         | Training mode: when to heal, what to do with new moves, fainting and evolution |
+| `battle.yml`  | `weaken_before_catching`, `switch_to_weaken` | `true`, `false`         | Use False Swipe and sleep moves before throwing balls, and whether one switch is allowed for it |
+| `battle.yml`  | `encounter_method`                  | `spin`, `sweet_scent`, `fastest`  | How Spin finds wild Pokémon (Sweet Scent in Gen 2 only) |
+| `battle.yml`  | `trainer_battles`, `trainer_healing_items` | `stop` / `fight`; `except_rematches`, `always`, `never` | Whether hunting modes fight trainers, and when trainer battles use healing items |
+| `battle.yml`  | `switch_box_before_resets`          | `false`                           | Let Soft Resets and Rock Smash change a full PC box first |
+| `battle.yml`  | `hp_threshold`, `new_move`, `faint_action`, ... | `20`, `stop`, `flee`, ...         | Training and trainer battles: when to heal, what to do with new moves, fainting and evolution |
+| `breeding.yml` | `method`, `second_parent`          | `check_at_drop_off` / `hatch_all`, `1` to `6` | [Breeding](wiki/pages/Bot%20Modes.md#breeding-gen-2) |
+| `safari.yml`  | `area`, `keep_money`, `minimum_balls` | `center`, `5000`, `10`          | [Safari Zone](wiki/pages/Bot%20Modes.md#safari-zone-gen-1) |
+| `bug_contest.yml` | `strategy`, `freeze_clock`      | `shiny` / `prize`, `false`        | [Bug-Catching Contest](wiki/pages/Bot%20Modes.md#bug-catching-contest-gen-2) |
+| `money_maker.yml` | `target_money`, `max_runs`, `max_losses_in_a_row`, ... | `0`, `0`, `3`, ... | [Money Maker](wiki/pages/Bot%20Modes.md#money-maker-crystal) stop limits, healing and shopping |
+| `rematch.yml` | `enable`, `poke_balls_target`, ...  | `false`, `50`, ...                | [Rematch round](wiki/pages/Configuration%20-%20Rematch%20Round.md) (Crystal): earn Poké Ball money while hunting |
 | `discord.yml` | (webhooks)                          |                                   | Shiny notifications show a DV table instead of nature and IVs |
 | `_service.env` | `POKEBOT_PROFILE`, `POKEBOT_MODE`, `POKEBOT_SPEED` | profile, mode, speed  | Written by the dashboard's Settings page. A service that runs the bot (for example on a Raspberry Pi) can start it with these. |
 
@@ -288,6 +309,10 @@ the [wiki](wiki/Readme.md).
 | `test_stats_database.py`, `test_stats_shared.py` | Stats database with Gen 2 encounters, and shared databases |
 | `test_dashboard.py`, `test_http_dashboard.py`    | Dashboard data, history and both web servers |
 | `test_stream_overlay.py`                         | OBS Browser Source and Yellow, Gold and Crystal data fixtures (adapter tests use Node.js 22 or newer) |
+| `test_auto_catch.py`, `test_weaken.py`, `test_trainer_battle.py` | Catching, weakening before a catch, and trainer battles |
+| `test_breeding.py`, `test_safari.py`, `test_bug_contest.py`, `test_mew_glitch.py`, `test_money_maker.py`, `test_sweet_scent.py` | The rules and decisions of these modes |
+| `test_pc_return.py`                              | Changing PC boxes and returning to the hunting spot |
+| `test_time_capsule.py`                           | Trades: link cable, save checks, backups and rollback |
 | `test_control.py`                                | Control helper: config validation and backups, run options, service allowlist, and the dashboard-to-helper path |
 | `test_gb_pathfinding.py`                         | Path finding across maps (walls, connections, doors, ledges, grass avoidance) for Training and box switching |
 | `test_smoke.py`                                  | Every module imports, and `--help` runs for both entry points |
@@ -302,6 +327,8 @@ the [wiki](wiki/Readme.md).
 | Discord webhooks | ✅ Shiny notifications with a DV table |
 | HTTP API         | ✅ Party, opponent, player, player avatar, Pokédex, items, PC boxes, event flags, map, map encounters and the event stream work. See [HTTP Server](wiki/pages/Configuration%20-%20HTTP%20Server.md). |
 | Stream overlay   | ✅ Gen 1 and 2 [OBS Browser Source](wiki/pages/Configuration%20-%20OBS.md#stream-overlay) with live DVs, encounter tables and a Pokédex checklist |
+| Plugins          | ✅ Battle start, encounter and outcome events. Evolution, egg, pickup and whiteout events aren't called yet. See [Plugins](wiki/pages/Customisation%20-%20Plugins.md). |
+| Time Capsule trades | ✅ Yellow, Red and Blue to Crystal. Gold and Silver use the same code but haven't been tested end to end. |
 
 ## ❤ Attributions
 

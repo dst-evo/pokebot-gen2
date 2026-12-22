@@ -8,10 +8,10 @@
       Repeat with `utility/check_late_game.py`. See plan 017 for fixture details.
 - [ ] Repeat rematches in Fishing, Training and Headbutt and exercise a full overnight session.
 - [x] Offer `training_strategy: lowest_level` to share Training battles across eligible party members.
-- [ ] Mew Glitch in Gen 1: a bot mode that performs the Gen 1 Mew glitch
-- [ ] Trade over an emulated link cable: run a Gen 1 and a Gen 2 core in one process, linked through libmgba-py's
-      `GB.attach_sio()` (a Python `GBSIODriver` that swaps the serial bytes and raises the serial interrupt), and trade
-      the shiny that Catch and Check Stats found to Gen 2 through the Time Capsule, then confirm it's shiny there
+- [x] Mew Glitch in Gen 1: a bot mode that performs the Gen 1 Mew glitch
+- [x] Trade over an emulated link cable (`trade.py`): a Gen 1 and a Gen 2 core in one process swap a party member
+      through the Time Capsule and both saves are checked. Yellow, Red and Blue to Crystal completed.
+- [ ] Verify Time Capsule trades into Gold and Silver
 
 ### Sweet Scent benchmark
 

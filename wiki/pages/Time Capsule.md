@@ -1,4 +1,6 @@
-# Time Capsule
+🏠 [Wiki Home](../Readme.md)
+
+# 🔁 Time Capsule
 
 `trade.py` swaps one party member from an English Gen 1 profile with one from an English Gen 2 profile. It runs two linked games in a separate process. The bot's existing `.pk1` export is still available independently.
 

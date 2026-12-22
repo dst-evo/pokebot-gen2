@@ -19,6 +19,9 @@ Gen 1 cartridges have no clock, so this setting only affects the Gen 2 games.
 | `day`     | The clock is moved forward to 14:00 and stopped there. Day is 10:00 to 17:59. |
 | `night`   | The clock is moved forward to 22:00 and stopped there. Night is 18:00 to 3:59. |
 
+The [Bug-Catching Contest](Bot%20Modes.md#bug-catching-contest-gen-2) mode can hold the clock on a contest day with its
+own `freeze_clock` option. This setting applies again when that mode ends.
+
 The bot applies the setting once the player is in the overworld, and again after each soft reset and whenever you
 change it (reload with `Ctrl+C`).
 

@@ -15,6 +15,7 @@ a fork of. Many pages are still their work, rewritten here for the Game Boy game
 
 - 🔎 [Bot Modes](pages/Bot%20Modes.md)
 - 🌟 [Shinies in Gen 1 and Gen 2](pages/Shinies%20in%20Gen%201%20and%20Gen%202.md)
+- 🔁 [Time Capsule (trade Gen 1 to Gen 2)](pages/Time%20Capsule.md)
 - 📊 [Encounter Dashboard](pages/Encounter%20Dashboard.md)
 
 ### Bot Configuration
@@ -29,7 +30,7 @@ a fork of. Many pages are still their work, rewritten here for the Game Boy game
 - 🥅 [Custom Catch Filters](pages/Configuration%20-%20Custom%20Catch%20Filters.md)
 - 💎 [Cheats](pages/Configuration%20-%20Cheats.md)
 - 📡 [HTTP Server](pages/Configuration%20-%20HTTP%20Server.md)
-- 📺 [OBS](pages/Configuration%20-%20OBS.md)
+- 📺 [OBS and stream overlay](pages/Configuration%20-%20OBS.md)
 
 ### Customisation
 
