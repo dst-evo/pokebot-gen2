@@ -25,7 +25,7 @@ Python and runs the games in `libmgba`, the mGBA emulator library. It's built on
 ## ✨ Highlights
 
 - 🎮 **Crystal, Gold, Silver, Yellow, Red and Blue.** Use the Gen 1 games for the Kanto starters and legendaries that Crystal doesn't have.
-- 🔎 **Ten bot modes** include Spin, Training, Soft Resets, Catch and Check Stats, Fishing, Headbutt, Rock Smash, Money Maker, Start the Game and Manual.
+- 🔎 **Bot modes** include Breeding, Spin, Training, Soft Resets, Catch and Check Stats, Fishing, Headbutt, Rock Smash, Money Maker, Start the Game and Manual.
 - 🎲 **Varied soft resets.** Each reset gets a fresh RNG state, so DVs don't repeat.
 - 🕐 **Time-of-day lock.** Hunt morning-only or night-only Pokémon at any hour.
 - 📊 **Live dashboard.** A dark-themed web page with live stats, history charts and a shiny Pokédex with `.pk1`/`.pk2` export.
@@ -66,6 +66,7 @@ Python and runs the games in `libmgba`, the mGBA emulator library. It's built on
 | **Fishing**     | ✅ | ✅ | Stand facing water. | Casts the best rod you own over and over. |
 | **Headbutt**    | ✅ | ❌ | Stand facing a tree. | Headbutts the tree over and over. |
 | **Rock Smash**  | ✅ | ❌ | Save facing a breakable rock on a map with Rock Smash encounters. | Smashes the rock, then soft resets to get it back. |
+| **Breeding** | ✅ | ❌ | Save facing the free Day-Care attendant on Route 34 with one parent already deposited. | Checks egg DVs when dropping off the second parent, then collects and hatches the shiny egg. |
 | **Money Maker** | Crystal | ❌ | Start at Indigo Plateau with Surf, Fly and a strong party. | Repeats the Elite Four, buys medicine, and returns after wins or losses. The Hall of Fame saves automatically. [More](wiki/pages/Bot%20Modes.md#money-maker-crystal) |
 | **Start the Game** | Crystal | ❌ | **Use a fresh profile.** Replacing a save overwrites the old game. Set names and starter in `new_game.yml`. | Starts a new game, names the player and rival, picks the starter (soft resetting for a shiny), gets the Mystery Egg, trains to level 7, fights the rival, brings the egg to Prof. Elm, skips the catching tutorial, then saves and starts Spin next to Cherrygrove City. [More](wiki/pages/Bot%20Modes.md#-start-the-game-crystal) |
 | **Manual**      | ✅ | ✅ | Play yourself. | Watches and logs encounters. |

@@ -244,6 +244,22 @@
             </section>
 
             <section class="card">
+                <h2>Breeding</h2>
+                <p class="muted">Save facing the free Day-Care attendant on Route 34 with one parent already deposited.</p>
+                <div class="fields">
+                    <div class="field"><label for="breeding-method">Egg hunt method</label>
+                        <select class="input" id="breeding-method"><option value="check_at_drop_off">Check at drop off</option><option value="hatch_all">Hatch all</option></select></div>
+                    <div class="field"><label for="breeding-second_parent">Second parent party slot</label>
+                        <input class="input" id="breeding-second_parent" type="number" min="1" max="6" step="1"></div>
+                </div>
+                <div class="actions">
+                    <button class="action primary" id="breeding-save" type="button" disabled>Save</button>
+                    <span class="path" id="breeding-path"></span>
+                </div>
+                <div class="message" id="breeding-message"></div>
+            </section>
+
+            <section class="card">
                 <h2>Money Maker</h2>
                 <p class="muted" style="margin-top: 0">Crystal only. Start at Indigo Plateau with Surf and Fly.
                     The Hall of Fame saves automatically. A loss costs half your money. Set a stop limit to 0
@@ -822,6 +838,7 @@
         makeForm("discord", {restart: "bot"});
         makeForm("battle", {restart: "bot"});
         makeForm("clock", {restart: "bot"});
+        makeForm("breeding", {restart: "bot"});
         makeForm("money_maker", {restart: "bot"});
         makeForm("rematch", {restart: "bot"});
         makeForm("logging", {restart: "bot"});

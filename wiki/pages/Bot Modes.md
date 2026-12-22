@@ -15,6 +15,7 @@ picked once a save is loaded.
 | Fishing         | ✅ | ✅ |
 | Headbutt        | ✅ | ❌ (no Headbutt trees in Gen 1) |
 | Rock Smash      | ✅ | ❌ (no Rock Smash in Gen 1) |
+| Breeding | ✅ | ❌ |
 | Money Maker     | Crystal only | ❌ |
 | Start the Game  | Crystal only | ❌ |
 
@@ -192,6 +193,17 @@ Violet City entrance of Dark Cave, or Slowpoke Well B1F.
 
 Each round, the bot smashes the rock (a battle follows 40% of the time) and then soft resets to get the rock back,
 with the same RNG handling as Soft Resets. It stops if no Pokémon appears after 30 rocks in a row.
+
+## Breeding (Gen 2)
+
+Leave one parent at the Day-Care. In Crystal, collect the Odd Egg first. Save facing the other
+attendant with no eggs in your party and another healthy teammate. In `breeding.yml`, choose
+`second_parent` by its party slot (1 to 6). The deposit frees a slot for the egg.
+
+The default `method: check_at_drop_off` reloads the save between rolls. The bot saves a shiny roll
+before collecting it, then verifies the hatch and saves again. With `method: hatch_all`, the bot
+keeps both parents at the Day-Care, hatches every egg and deposits ordinary hatchlings at the PC.
+Leave a clear path to Goldenrod and space in the PC. Stop in Manual to withdraw your parents.
 
 ## Money Maker (Crystal)
 

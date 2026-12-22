@@ -333,7 +333,8 @@ class TestControlApp(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status, 200)
         data = await response.json()
         self.assertEqual(data["profile"], "testing")
-        self.assertEqual(len(data["files"]), 12)
+        self.assertEqual(len(data["files"]), 13)
+        self.assertIn("breeding.yml", {entry["name"] for entry in data["files"]})
         self.assertIn("money_maker.yml", {entry["name"] for entry in data["files"]})
         self.assertEqual(data["services"][0]["name"], "pokebot")
 

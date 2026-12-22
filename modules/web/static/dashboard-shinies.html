@@ -100,7 +100,7 @@
     }
 
     function shinyLabel(shiny) {
-        if (shiny.obtained) return shiny.type === "gift" ? "received" : (shiny.type === "hatched" ? "hatched" : "caught");
+        if (shiny.obtained) return shiny.type === "gift" ? "received" : (["hatched", "egg"].includes(shiny.type) ? "hatched" : "caught");
         if (!shiny.outcome || shiny.outcome === "InProgress") return "outcome unknown";
         return {RanAway: "ran away", Won: "fainted", OpponentFled: "fled", Lost: "lost the battle"}[shiny.outcome] || shiny.outcome;
     }

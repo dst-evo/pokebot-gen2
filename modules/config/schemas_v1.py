@@ -97,6 +97,12 @@ class Clock(BaseConfig):
     gen2_time_of_day: Literal["real", "morning", "day", "night"] = "real"
 
 
+class Breeding(BaseConfig):
+    filename: ClassVar = "breeding.yml"
+    method: Literal["check_at_drop_off", "hatch_all"] = "check_at_drop_off"
+    second_parent: Annotated[int, Field(ge=1, le=6)] = 1
+
+
 class MoneyMaker(BaseConfig):
     """Limits for one Crystal Money Maker session."""
 

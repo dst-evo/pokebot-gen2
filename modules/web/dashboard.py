@@ -477,8 +477,9 @@ class ShiniesMixin:
                 outcome_name = BattleOutcome(outcome).name if outcome is not None else None
             except ValueError:
                 outcome_name = str(outcome)
-            # A shiny the player has: caught, or a gift/egg (they have no battle outcome.)
-            obtained = outcome_name == "Caught" or encounter_type in ("gift", "hatched")
+            # A shiny the player has: caught, or a gift/egg (they have no battle outcome.) Breeding
+            # logs a shiny egg when its DVs are rolled, then saves the game and hatches it.
+            obtained = outcome_name == "Caught" or encounter_type in ("gift", "hatched", "egg")
             hp, attack, defense, speed, special = _dvs_tuple(pokemon)
             try:
                 moves = pokemon.move_names

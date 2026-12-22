@@ -110,6 +110,14 @@ class TestShinies(unittest.TestCase):
         self.assertEqual("RanAway", pikachu["shinies"][0]["outcome"])
         self.assertEqual("pk1", pikachu["shinies"][0]["export"]["format"])
 
+    def test_a_shiny_egg_from_breeding_counts_as_caught(self):
+        with sqlite3.connect(self.database_path) as connection:
+            connection.execute("UPDATE encounters SET type = 'egg' WHERE encounter_id = 1")
+        connection.close()
+        cyndaquil = self.data.shinies()["species"][CYNDAQUIL - 1]
+        self.assertEqual(2, cyndaquil["caught"])
+        self.assertTrue(cyndaquil["shinies"][0]["obtained"])
+
     def test_gen1_games_only_have_151_pokemon(self):
         result = self.data.shinies("Yellow")
         self.assertEqual(151, result["species_limit"])

@@ -51,6 +51,7 @@ export enum EncounterType {
     FishingWithGoodRod = "fishing_good_rod",
     FishingWithSuperRod = "fishing_super_rod",
     RockSmash = "rock_smash",
+    Egg = "egg",
     Hatched = "hatched",
     Gift = "gift",
 }

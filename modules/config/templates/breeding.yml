@@ -1,0 +1,5 @@
+# Save facing the free Day-Care attendant on Route 34 with one parent already deposited.
+# Egg hunt method
+method: check_at_drop_off
+# Second parent party slot
+second_parent: 1

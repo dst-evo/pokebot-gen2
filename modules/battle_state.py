@@ -878,6 +878,7 @@ class EncounterType(Enum):
     FishingWithSuperRod = "fishing_super_rod"
     RockSmash = "rock_smash"
     Headbutt = "headbutt"
+    Egg = "egg"
     Hatched = "hatched"
     Gift = "gift"
 
@@ -895,7 +896,9 @@ class EncounterType(Enum):
 
     @property
     def verb(self) -> str:
-        if self is EncounterType.Hatched:
+        if self is EncounterType.Egg:
+            return "rolled"
+        elif self is EncounterType.Hatched:
             return "hatched"
         elif self is EncounterType.Gift:
             return "received"
