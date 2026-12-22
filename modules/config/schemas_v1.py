@@ -103,6 +103,13 @@ class Breeding(BaseConfig):
     second_parent: Annotated[int, Field(ge=1, le=6)] = 1
 
 
+class Safari(BaseConfig):
+    filename: ClassVar = "safari.yml"
+    area: Literal["center", "east", "north", "west"] = "center"
+    keep_money: Annotated[int, Field(ge=0, le=999999)] = 5000
+    minimum_balls: Annotated[int, Field(ge=1, le=30)] = 10
+
+
 class MoneyMaker(BaseConfig):
     """Limits for one Crystal Money Maker session."""
 

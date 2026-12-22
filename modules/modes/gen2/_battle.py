@@ -37,7 +37,15 @@ from ._party import PartyMon, get_move_data, get_move_score, get_party, is_usabl
 from ._util import get_battle_menu_cursor, get_battle_mode, press_and_wait, wait_frames
 
 # Layout of the battle menu: FIGHT and PKMN in the top row, PACK and RUN below.
-BATTLE_MENU_LAYOUT = {"FIGHT": (0, 0), "PKMN": (1, 0), "PACK": (0, 1), "RUN": (1, 1)}
+BATTLE_MENU_LAYOUT = {
+    "FIGHT": (0, 0),
+    "PKMN": (1, 0),
+    "PACK": (0, 1),
+    "RUN": (1, 1),
+    "BALL": (0, 0),
+    "BAIT": (1, 0),
+    "ROCK": (0, 1),
+}
 
 TurnDecision = Literal["fight", "run", "switch", "stop"]
 

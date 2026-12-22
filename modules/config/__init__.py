@@ -19,6 +19,7 @@ from modules.config.schemas_v1 import (
     NewGame,
     ProfileMetadata,
     Breeding,
+    Safari,
     MoneyMaker,
     Rematch,
 )
@@ -37,6 +38,7 @@ CONFIG_ATTRS = {
     "http",
     "new_game",
     "breeding",
+    "safari",
     "money_maker",
     "rematch",
 }
@@ -68,6 +70,7 @@ class Config:
         self.http: HTTP = HTTP()
         self.new_game: NewGame = NewGame()
         self.breeding: Breeding = Breeding()
+        self.safari: Safari = Safari()
         self.money_maker: MoneyMaker = MoneyMaker()
         self.rematch: Rematch = Rematch()
         self.load(strict=strict)

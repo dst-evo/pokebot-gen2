@@ -83,6 +83,14 @@ SETTING_GROUPS: dict[str, tuple[str, dict[str, str]]] = {
             "second_parent": "number",
         },
     ),
+    "safari": (
+        "safari.yml",
+        {
+            "area": "text",
+            "keep_money": "number",
+            "minimum_balls": "number",
+        },
+    ),
     "money_maker": (
         "money_maker.yml",
         {
@@ -558,7 +566,7 @@ SAFE_VALUE = re.compile(r"^[A-Za-z0-9 _.\-é]{1,64}$")
 # `get_gen1_bot_modes()` in modules/modes/gen2/__init__.py). Gen 2 games have every other mode.
 GEN1_GAME_CODES = ("APS", "APA", "APE")
 GOLD_SILVER_GAME_CODES = ("AAU", "AAX")
-GEN1_ONLY_MODE_FILES = ("catch_and_check.py", "fishing_gen1.py")
+GEN1_ONLY_MODE_FILES = ("safari.py", "catch_and_check.py", "fishing_gen1.py")
 GEN2_ONLY_MODE_FILES = ("breeding.py", "fishing.py", "headbutt.py", "rock_smash.py")
 # Modes that follow Crystal's story (see `CRYSTAL_ONLY_BOT_MODES` in `modules/modes/gen2/__init__.py`.)
 CRYSTAL_ONLY_MODE_FILES = ("start_the_game.py", "money_maker.py")

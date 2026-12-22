@@ -182,6 +182,16 @@ class TestEvents(unittest.TestCase):
         self.assertEqual(self.plugin.events[-1], BattleOutcome.OpponentFled)
         self.assertEqual(self.ctx.bot_mode, "Spin")
 
+    def test_a_safari_escape_is_logged_as_fled_but_a_catch_is_not(self):
+        for caught, expected in ((0, BattleOutcome.OpponentFled), (1, BattleOutcome.Caught)):
+            with self.subTest(expected), mock.patch.object(_listeners, "is_safari_battle", return_value=True):
+                self.battle = 1
+                self.frames()
+                self.party_size += caught
+                self.battle = 0
+                self.frames()
+                self.ctx.stats.log_end_of_battle.assert_called_with(expected, self.info)
+
     def test_only_an_ordinary_roamer_may_flee(self):
         from modules.encounter import EncounterValue
 

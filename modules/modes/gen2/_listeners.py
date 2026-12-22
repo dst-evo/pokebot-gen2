@@ -24,6 +24,9 @@ from ._util import get_battle_menu_cursor, get_battle_mode, press_and_wait, scre
 BATTLE_MODE_WILD = 1
 BATTLE_MODE_TRAINER = 2
 
+# `wBattleType` in the Safari Zone of the Gen 1 games.
+GEN1_BATTLE_TYPE_SAFARI = 2
+
 # wBattleResult values (`constants/battle_constants.asm`); the upper two bits are flags.
 BATTLE_RESULT_WIN = 0
 BATTLE_RESULT_LOSE = 1
@@ -50,6 +53,10 @@ BATTLE_INTRO_TEXTS = ("appeared!", "The hooked", "of the tree!")
 
 def is_battle_intro_text_visible() -> bool:
     return any(screen_contains_text(text, from_row=12) for text in BATTLE_INTRO_TEXTS)
+
+
+def is_safari_battle() -> bool:
+    return context.rom is not None and context.rom.is_gen1 and get_battle_type() == GEN1_BATTLE_TYPE_SAFARI
 
 
 def bot_mode_fights_trainers(bot_mode: BotMode | None) -> bool:
@@ -82,6 +89,7 @@ class Gen2BattleListener(BotListener):
         self._trainer_announced = False
         self._action: BattleAction | None = None
         self._caught_before = 0
+        self._is_safari_battle = False
         self._battle_owner: str | None = None
         self._fighting_trainer = False
 
@@ -115,6 +123,9 @@ class Gen2BattleListener(BotListener):
                 outcome = get_last_battle_outcome(ran_away=self._action == BattleAction.RunAway)
                 if get_party_count() + get_current_box_count() > self._caught_before:
                     outcome = BattleOutcome.Caught
+                elif self._is_safari_battle and self._action is BattleAction.Catch:
+                    # Nothing can faint in the Safari Zone, so a Pokémon that was not caught got away.
+                    outcome = BattleOutcome.OpponentFled
                 elif (
                     outcome is BattleOutcome.Draw
                     and self._action is BattleAction.Catch
@@ -213,6 +224,8 @@ class Gen2BattleListener(BotListener):
         encounter = EncounterInfo.create(opponent)
         self._encounter = encounter
         self._caught_before = get_party_count() + get_current_box_count()
+        # Read now, because the game clears the battle type when the battle ends.
+        self._is_safari_battle = is_safari_battle()
 
         if opponent.is_shiny and get_battle_type() == BATTLE_TYPE_FORCE_SHINY:
             console.print("[yellow]This is a guaranteed shiny (e.g. the Red Gyarados).[/]")
@@ -322,7 +335,7 @@ def run_away_from_wild_battle() -> Generator:
             yield from press_and_wait("B", 1)
         elif cursor == "RUN":
             yield from press_and_wait("A", 4)
-        elif cursor in ("FIGHT", "PKMN"):
+        elif cursor in ("FIGHT", "PKMN", "BALL", "BAIT"):
             yield from press_and_wait("Down", 2)
         else:
             yield from press_and_wait("Right", 2)

@@ -65,7 +65,7 @@ class TestModesNeedALoadedSave(unittest.TestCase):
             for mode in [*get_gen2_bot_modes(), *get_gen1_bot_modes()]
             if mode.name() not in ("Soft Resets", "Catch and Check Stats", "Start the Game")
         }
-        self.assertEqual(len(modes), 8)
+        self.assertEqual(len(modes), 9)
         # The check comes first, before the mode reads the party (which is still empty.)
         with mock.patch.object(_util, "game_has_started", return_value=False):
             for mode in modes:

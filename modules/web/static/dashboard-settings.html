@@ -260,6 +260,24 @@
             </section>
 
             <section class="card">
+                <h2>Safari Zone</h2>
+                <p class="muted">Start in Fuchsia City or at the Safari gate. Each visit costs ¥500. Rare shinies often flee.</p>
+                <div class="fields">
+                    <div class="field"><label for="safari-area">Safari area</label>
+                        <select class="input" id="safari-area"><option value="center">Center</option><option value="east">East</option><option value="north">North</option><option value="west">West</option></select></div>
+                    <div class="field"><label for="safari-keep_money">Minimum cash reserve</label>
+                        <input class="input" id="safari-keep_money" type="number" min="0" max="999999" step="1"></div>
+                    <div class="field"><label for="safari-minimum_balls">Leave below this many balls</label>
+                        <input class="input" id="safari-minimum_balls" type="number" min="1" max="30" step="1"></div>
+                </div>
+                <div class="actions">
+                    <button class="action primary" id="safari-save" type="button" disabled>Save</button>
+                    <span class="path" id="safari-path"></span>
+                </div>
+                <div class="message" id="safari-message"></div>
+            </section>
+
+            <section class="card">
                 <h2>Money Maker</h2>
                 <p class="muted" style="margin-top: 0">Crystal only. Start at Indigo Plateau with Surf and Fly.
                     The Hall of Fame saves automatically. A loss costs half your money. Set a stop limit to 0
@@ -839,6 +857,7 @@
         makeForm("battle", {restart: "bot"});
         makeForm("clock", {restart: "bot"});
         makeForm("breeding", {restart: "bot"});
+        makeForm("safari", {restart: "bot"});
         makeForm("money_maker", {restart: "bot"});
         makeForm("rematch", {restart: "bot"});
         makeForm("logging", {restart: "bot"});

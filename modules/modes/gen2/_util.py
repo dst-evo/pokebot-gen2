@@ -19,6 +19,9 @@ SCREEN_HEIGHT_TILES = 18
 # Tile codes from pret/pokecrystal's `charmap.asm`
 TILE_CURSOR = 0xED  # "▶"
 TILE_TEXT_PROMPT = 0xEE  # "▼"
+TEXT_BALL = b"\x81\x80\x8b\x8b"
+TEXT_BAIT = b"\x81\x80\x88\x93"
+TEXT_THROW = b"\x93\x87\x91\x8e\x96"  # THROW ROCK
 TEXT_FIGHT = bytes([0x85, 0x88, 0x86, 0x87, 0x93])  # "FIGHT"
 TEXT_PKMN = bytes([0xE1, 0xE2])  # "<PK><MN>"
 TEXT_PACK = bytes([0x8F, 0x80, 0x82, 0x8A])  # "PACK"
@@ -36,7 +39,7 @@ WATER_COLLISIONS = {0x29}
 ENVIRONMENT_CAVE = 4
 ENVIRONMENT_DUNGEON = 7
 
-BattleMenuOption = Literal["FIGHT", "PKMN", "PACK", "RUN"]
+BattleMenuOption = Literal["FIGHT", "PKMN", "PACK", "RUN", "BALL", "BAIT", "ROCK"]
 
 
 def assert_game_has_started(mode_name: str) -> None:
@@ -92,6 +95,13 @@ def get_battle_menu_cursor() -> BattleMenuOption | None:
         "PACK": TEXT_ITEM if context.rom.is_gen1 else TEXT_PACK,
         "RUN": TEXT_RUN,
     }
+    if context.rom.is_gen1 and TEXT_BAIT in tilemap[14]:
+        labels = {
+            "BALL": TEXT_BALL,
+            "BAIT": TEXT_BAIT,
+            "ROCK": TEXT_THROW,
+            "RUN": TEXT_RUN,
+        }
     positions: dict[BattleMenuOption, tuple[int, int]] = {}
     for row_index in range(SCREEN_HEIGHT_TILES // 2, SCREEN_HEIGHT_TILES):
         row = tilemap[row_index]
@@ -100,7 +110,7 @@ def get_battle_menu_cursor() -> BattleMenuOption | None:
             if column != -1 and option not in positions:
                 positions[option] = (column, row_index)
 
-    if "FIGHT" not in positions or "RUN" not in positions:
+    if "RUN" not in positions or ("FIGHT" not in positions and not labels.keys() <= positions.keys()):
         return None
 
     for option, (column, row_index) in positions.items():

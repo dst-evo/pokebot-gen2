@@ -453,6 +453,19 @@ def _gen1_tileset(tileset: int) -> tuple[bytes, frozenset[int], int, frozenset[i
     return block_definitions, walkable, grass_tile, warp_tiles
 
 
+def _gen1_blocked_pairs(tileset: int) -> set[tuple[int, int]]:
+    """Gen 1 forbids crossing certain pairs of otherwise walkable land tiles in either direction."""
+    address, _ = get_symbol("TilePairCollisionsLand")
+    pairs = set()
+    for index in range(64):
+        current, first, second = context.emulator.read_bytes(address + 3 * index, 3)
+        if current == 0xFF:
+            break
+        if current == tileset:
+            pairs.update(((first, second), (second, first)))
+    return pairs
+
+
 def _load_gen1_map(key: MapKey) -> GbMap:
     from modules.map_gen1 import get_map_name
 
@@ -495,14 +508,15 @@ def _load_gen1_map(key: MapKey) -> GbMap:
         sprite, y, x, _movement, _range, text_id = _read_rom(bank, address, 6)
         objects.append((x - 4, y - 4, sprite))
         address += 6
-        if text_id & 0x80:  # TRAINER: trainer class + number (or Pokémon + level)
+        if text_id & 0x40:  # TRAINER: trainer class + number (or Pokémon + level)
             address += 2
-        elif text_id & 0x40:  # ITEM: item ID
+        elif text_id & 0x80:  # ITEM: item ID
             address += 1
 
     block_definitions, walkable_tiles, grass_tile, warp_tiles = _gen1_tileset(tileset)
     blocks = _read_rom(bank, blocks_pointer, block_width * block_height)
     ledge_tiles = _gen1_ledge_tiles()
+    pairs = _gen1_blocked_pairs(tileset)
     is_indoor_encounter_map = map_number >= GEN1_FIRST_INDOOR_MAP and tileset != GEN1_TILESET_FOREST
 
     # Whether the map has wild Pokémon at all (`WildDataPointers`) is not checked here; this only
@@ -539,7 +553,23 @@ def _load_gen1_map(key: MapKey) -> GbMap:
             has_encounters = (tile_type is TileType.Land and tile_id == grass_tile) or (
                 is_indoor_encounter_map and tile_type is TileType.Land
             )
-            row.append(GbTile(tile_type, tile_id, has_encounters=has_encounters, ledge_directions=frozenset(ledges)))
+            walls = frozenset(
+                d
+                for d in Direction
+                if pairs
+                and 0 <= x + d.dx < width
+                and 0 <= y + d.dy < height
+                and (tile_id, tile_ids[y + d.dy][x + d.dx]) in pairs
+            )
+            row.append(
+                GbTile(
+                    tile_type,
+                    tile_id,
+                    has_encounters=has_encounters,
+                    ledge_directions=frozenset(ledges),
+                    wall_sides=walls,
+                )
+            )
         tiles.append(row)
 
     gb_map = GbMap(

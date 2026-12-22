@@ -1,0 +1,7 @@
+# Start in Fuchsia City or at the Safari gate. Each visit costs ¥500. Rare shinies often flee.
+# Safari area
+area: center
+# Minimum cash reserve
+keep_money: 5000
+# Leave below this many balls
+minimum_balls: 10

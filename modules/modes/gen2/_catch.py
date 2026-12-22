@@ -8,7 +8,7 @@ it can use False Swipe and non-damaging status moves under the limits in _weaken
 Questions on the way are answered: 'Give a nickname?' with NO, and if the Pokémon in battle
 faints, the next one that can still battle is sent out. The bot switches to manual mode if it
 runs out of balls, if no Pokémon is left to send out, or if the opponent gets away. Only an
-ordinary roamer may get away without stopping the bot, since fleeing is what roamers do.
+ordinary roamer or Safari encounter may get away without stopping the bot, since fleeing is what roamers do.
 """
 
 from typing import Generator
@@ -204,13 +204,16 @@ def catch_wild_battle(*, may_flee: bool = False) -> Generator:
         pass
     name = species or "the Pokémon"
 
+    safari = False
     attempts = Attempts()
     throws = 0
     balls_before_throw = None
     throws_that_did_nothing = 0
     while get_battle_mode() != 0:
-        if get_battle_menu_cursor() is not None:
-            balls_left = sum(ball[2] for ball in get_balls())
+        cursor = get_battle_menu_cursor()
+        if cursor is not None:
+            safari = safari or cursor in ("BALL", "BAIT", "ROCK")
+            balls_left = read_symbol("wNumSafariBalls", size=1)[0] if safari else sum(ball[2] for ball in get_balls())
             if balls_before_throw is not None and balls_left >= balls_before_throw:
                 # Back in the battle menu, but no ball was used.
                 throws -= 1
@@ -222,6 +225,17 @@ def catch_wild_battle(*, may_flee: bool = False) -> Generator:
             if not has_space_for_pokemon():
                 yield from _stop(f"The party and the PC box are full, so {name} can't be caught. Catch it yourself.")
                 return
+            if safari:
+                # BALL is the top-left Safari command. Never enter the pack or weaken.
+                if not balls_left or throws >= 30:
+                    yield from _stop("Could not confirm another Safari Ball. Check the battle in Manual.")
+                    return
+                if not (yield from _select_battle_menu_option("BALL")):
+                    yield from _stop("Could not select BALL in the Safari Zone.")
+                    return
+                throws += 1
+                balls_before_throw = balls_left
+                continue
             balls = get_balls()
             if not balls:
                 yield from _stop(f"Out of Poké Balls, catch {name} yourself.")
@@ -277,7 +291,7 @@ def catch_wild_battle(*, may_flee: bool = False) -> Generator:
         context.message = f"Caught {name} after {throws} ball{'s' if throws != 1 else ''}!"
         console.print(f"[bold green]{context.message}[/]")
         yield from _after_catch()
-    elif may_flee and _opponent_fled():
+    elif safari or (may_flee and _opponent_fled()):
         context.message = f"{name} fled. Going on with {context.bot_mode}."
         console.print(context.message, style="yellow", markup=False)
         yield from wait_frames(1)

@@ -16,6 +16,7 @@ picked once a save is loaded.
 | Headbutt        | ✅ | ❌ (no Headbutt trees in Gen 1) |
 | Rock Smash      | ✅ | ❌ (no Rock Smash in Gen 1) |
 | Breeding | ✅ | ❌ |
+| Safari Zone | ❌ | ✅ |
 | Money Maker     | Crystal only | ❌ |
 | Start the Game  | Crystal only | ❌ |
 
@@ -204,6 +205,17 @@ The default `method: check_at_drop_off` reloads the save between rolls. The bot 
 before collecting it, then verifies the hatch and saves again. With `method: hatch_all`, the bot
 keeps both parents at the Day-Care, hatches every egg and deposits ordinary hatchlings at the PC.
 Leave a clear path to Goldenrod and space in the PC. Stop in Manual to withdraw your parents.
+
+## Safari Zone (Gen 1)
+
+Start in Fuchsia City or just inside the Safari gate. Set `area` in `safari.yml` to
+`center`, `east`, `north` or `west`. The bot reads the encounter table from your game,
+walks between adjacent grass tiles and pays ¥500 for each visit. It leaves early below
+`minimum_balls` (10 by default) and stops before spending below `keep_money` (¥5,000 by default).
+
+**About four out of five rare shinies can escape.** You cannot weaken them here. The bot throws
+only Safari Balls at matches, runs from other encounters, and keeps hunting after an escape.
+The game limits steps, so keep an eye on the cost of repeated visits.
 
 ## Money Maker (Crystal)
 
