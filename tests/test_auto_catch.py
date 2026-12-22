@@ -73,7 +73,7 @@ class TestHandleEncounter(unittest.TestCase):
         from modules.roms import ROMLanguage
 
         self.config.catch_block = SimpleNamespace(block_list=[])
-        rom = SimpleNamespace(is_crystal=True, language=ROMLanguage.English, revision=1)
+        rom = SimpleNamespace(game_title="PM_CRYSTAL", is_crystal=True, language=ROMLanguage.English, revision=1)
         with mock.patch.object(context, "profile", SimpleNamespace(rom=rom)):
             for species, name in ((243, "Raikou"), (244, "Entei")):
                 mon = SimpleNamespace(
@@ -89,8 +89,42 @@ class TestHandleEncounter(unittest.TestCase):
                 self.config.catch_block.block_list = []
                 self.assertEqual(judge_encounter(mon, False, EncounterType.Roamer), EncounterValue.Shiny)
             mon.is_shiny = False
-            for rom.is_crystal, rom.revision, mon.species_id in ((False, 1, 243), (True, 0, 243), (True, 1, 245)):
-                self.assertEqual(judge_encounter(mon, False, EncounterType.Roamer), EncounterValue.Trash)
+            mon.species_id = 245
+            self.assertEqual(judge_encounter(mon, False, EncounterType.Roamer), EncounterValue.Trash)
+
+    def test_roamer_game_revision_and_species_matrix(self):
+        from modules.battle_state import EncounterType
+        from modules.encounter import is_verified_roamer
+        from modules.roms import ROM, ROMLanguage
+
+        for title, revision, allowed in (
+            ("PM_CRYSTAL", 0, (243, 244)),
+            ("PM_CRYSTAL", 1, (243, 244)),
+            ("PM_CRYSTAL", 2, ()),
+            ("POKEMON_GLD", 0, (243, 244, 245)),
+            ("POKEMON_SLV", 0, (243, 244, 245)),
+            ("POKEMON_GLD", 1, ()),
+            ("POKEMON_SLV", 1, ()),
+            ("POKEMON RED", 0, ()),
+        ):
+            for language in (ROMLanguage.English, ROMLanguage.Japanese):
+                rom = ROM(Path("."), title, title, "", language, "", revision)
+                with mock.patch.object(context, "profile", SimpleNamespace(rom=rom)):
+                    for species in (242, 243, 244, 245, 246):
+                        with self.subTest(title=title, revision=revision, language=language, species=species):
+                            mon = SimpleNamespace(species_id=species)
+                            self.assertEqual(
+                                is_verified_roamer(mon, EncounterType.Roamer),
+                                language is ROMLanguage.English and species in allowed,
+                            )
+                            self.assertFalse(is_verified_roamer(mon, EncounterType.Static))
+
+    def test_scripted_suicune_does_not_trigger_roaming_rule(self):
+        from modules.battle_state import EncounterType
+        from modules.pokemon_gen2 import get_gen2_encounter_type
+
+        with mock.patch("modules.memory.read_symbol", side_effect=[b"\x01", b"\x0c"]):
+            self.assertIs(get_gen2_encounter_type(), EncounterType.Static)
 
     def test_roamer_catch_first_export_block_and_restoration(self):
         from modules.battle_state import EncounterType

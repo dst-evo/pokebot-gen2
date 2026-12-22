@@ -102,8 +102,9 @@ Python and runs the games in `libmgba`, the mGBA emulator library. It's built on
   at the start of ordinary wild battles. `switch_strategy` controls replacements after a faint or exhausted moves.
 - **Trainer battles** are automated during Start the Game and active Crystal rematch rounds. Other trainer
   battles stop in Manual.
-- **Roaming Raikou and Entei** use the catch settings on English Crystal Rev 1. A scripted encounter with
-  the same species does not trigger this rule. The catch block list applies to roamers and shinies.
+- **Roaming Raikou and Entei** use the catch settings in English Crystal revisions 0 and 1 and English Gold
+  and Silver revision 0. Gold and Silver also include roaming Suicune. Scripted encounters are excluded.
+  The catch block list applies to roamers and shinies.
 - **If saving after a catch fails**, the bot stops in Manual and tries to keep a `CatchRecovery` state.
   Save in-game before restarting. Keep the emulator open if the recovery write also failed.
 

@@ -16,7 +16,9 @@
 ### Game Boy support
 
 - [x] Recognise roaming Raikou and Entei on English Crystal Rev 1. Export the first encounter per species.
-- [ ] Confirm roaming markers on other revisions and Gold/Silver before enabling their automatic catch rule.
+- [x] Verified English Crystal, Gold and Silver revision 0 in mGBA on Route 29 with prepared roamer entries.
+      Wild battles reported type 0 and all eight roaming species/game combinations reported type 5.
+      After a first-turn Poké Ball, fleeing opponents returned result 2 and hunting continued.
 - [ ] Read the player avatar in Gen 1/2: `get_player_avatar` returns `None`, so `/player_avatar` is empty.
       (`get_pokedex` and `get_player` return `None` too, but the HTTP API reads the Pokédex, the player and
       the map through `gb_info` instead.)

@@ -4,7 +4,7 @@ import unittest
 from unittest import mock
 
 from modules import plugins
-from modules.battle_state import BattleOutcome
+from modules.battle_state import BattleOutcome, EncounterType
 from modules.context import BotContext
 from modules.modes import BattleAction
 from modules.modes import BotModeError
@@ -171,6 +171,16 @@ class TestEvents(unittest.TestCase):
         self.frames()
         self.assertEqual(self.ctx.bot_mode, "Manual")
         self.assertIn("full", self.ctx.message)
+
+    def test_roamer_escape_is_logged_as_fled_after_a_throw(self):
+        self.info.type = EncounterType.Roamer
+        with mock.patch.object(_listeners, "get_last_battle_outcome", return_value=BattleOutcome.Draw):
+            self.frames()
+            self.battle = 0
+            self.frames()
+        self.ctx.stats.log_end_of_battle.assert_called_once_with(BattleOutcome.OpponentFled, self.info)
+        self.assertEqual(self.plugin.events[-1], BattleOutcome.OpponentFled)
+        self.assertEqual(self.ctx.bot_mode, "Spin")
 
     def test_only_an_ordinary_roamer_may_flee(self):
         from modules.encounter import EncounterValue

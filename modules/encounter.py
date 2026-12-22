@@ -12,6 +12,7 @@ from modules.files import save_pk1, save_pk2, save_pk3, make_string_safe_for_fil
 from modules.memory import get_game_state, GameState
 from modules.modes import BattleAction
 from modules.plugins import plugin_judge_encounter, plugin_logging_encounter
+from modules.roms import ROMLanguage
 from modules.runtime import get_sprites_path
 
 if TYPE_CHECKING:
@@ -133,18 +134,20 @@ class EncounterValue(Enum):
         return self in (EncounterValue.Shiny, EncounterValue.CustomFilterMatch, EncounterValue.Roamer)
 
 
-def is_verified_roamer(pokemon: "Pokemon", encounter_type: EncounterType | None) -> bool:
-    # Battle type 5 was observed for both species on English Crystal Rev 1. A scripted
-    # appearance (including Suicune at Tin Tower) or a gift must never trigger this rule.
-    from modules.roms import ROMLanguage
+# Only enable revisions with observed roaming battles (wBattleType 5).
+_ENGLISH_ROAMERS = {
+    ("PM_CRYSTAL", 0): (243, 244),
+    ("PM_CRYSTAL", 1): (243, 244),
+    ("POKEMON_GLD", 0): (243, 244, 245),
+    ("POKEMON_SLV", 0): (243, 244, 245),
+}
 
-    return (
-        encounter_type is EncounterType.Roamer
-        and context.rom.is_crystal
-        and context.rom.language == ROMLanguage.English
-        and context.rom.revision == 1
-        and pokemon.species_id in (243, 244)
-    )
+
+def is_verified_roamer(pokemon: "Pokemon", encounter_type: EncounterType | None) -> bool:
+    rom = context.rom
+    if encounter_type is not EncounterType.Roamer or rom is None or rom.language != ROMLanguage.English:
+        return False
+    return pokemon.species_id in _ENGLISH_ROAMERS.get((rom.game_title, rom.revision), ())
 
 
 def judge_encounter(

@@ -29,9 +29,11 @@ picked once a save is loaded.
   the Pokémon gets away. With `auto_catch: false` in [`battle.yml`](Configuration%20-%20Overview.md) (or **Stop**
   on the dashboard's Settings page) it switches to Manual mode right away, and you catch it yourself. Soft
   Resets and Rock Smash always switch to Manual mode, since the next reset would lose the Pokémon.
-- **Roamers** on English Crystal Rev 1 use the same catch and block settings. The bot checks the roaming
-  battle marker and species (Raikou or Entei). If one flees, the bot goes on hunting.
-  Shinies take priority. Every other revision keeps its existing shiny and custom-filter rules.
+- **Roamers** use the same catch and block settings. English Crystal revisions 0 and 1 support roaming
+  Raikou and Entei. English Gold and Silver revision 0 also support roaming Suicune. The rule only applies
+  to a roaming battle, so the scripted Suicune at Tin Tower is excluded. With auto-catch on, the bot throws
+  a ball on the first turn. If an ordinary roamer flees, the bot logs the escape and continues hunting.
+  Shiny encounters keep their usual priority and stop in Manual on escape.
 - **Trainer battles** stop in Manual outside Start the Game and active rematch rounds.
 - **After a catch**, if `save_after_catching` is on and the save cannot be confirmed, the bot pauses in Manual
   and tries to create a `CatchRecovery` state. Save manually before continuing. If the state also failed,

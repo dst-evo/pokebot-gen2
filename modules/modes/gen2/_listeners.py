@@ -8,7 +8,7 @@ should not be kept.
 
 from typing import Generator
 
-from modules.battle_state import BattleOutcome
+from modules.battle_state import BattleOutcome, EncounterType
 from modules.console import console
 from modules.clock_gen2 import get_game_time, get_time_of_day, set_time_of_day
 from modules.context import context
@@ -104,6 +104,13 @@ class Gen2BattleListener(BotListener):
                 outcome = get_last_battle_outcome(ran_away=self._action == BattleAction.RunAway)
                 if get_party_count() + get_current_box_count() > self._caught_before:
                     outcome = BattleOutcome.Caught
+                elif (
+                    outcome is BattleOutcome.Draw
+                    and self._action is BattleAction.Catch
+                    and self._encounter.type is EncounterType.Roamer
+                ):
+                    # The games report a fleeing roamer as a draw. The dashboard distinguishes the two.
+                    outcome = BattleOutcome.OpponentFled
                 context.stats.log_end_of_battle(outcome, self._encounter)
                 self._dispatch(plugin_battle_ended(outcome))
                 bot_mode.on_battle_ended(outcome)

@@ -52,7 +52,8 @@ In Gen 1, the ★ means the Pokémon will be shiny once it moves to Gen 2.
 - `shiny` - write shinies (in Gen 1: shiny once moved to Gen 2), including ones on the catch block list.
 - `custom` - write Pokémon that match your custom catch filters.
 - `roamer` - write the first verified encounter of each roaming species per game, including blocked ones.
-  English Crystal Rev 1 supports roaming Raikou and Entei. Defaults to `true`.
+  English Crystal revisions 0 and 1 support roaming Raikou and Entei. English Gold and Silver revision 0
+  also support roaming Suicune. Defaults to `true`.
 
 ## Shiny GIFs
 
