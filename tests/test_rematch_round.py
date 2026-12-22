@@ -285,6 +285,7 @@ class TestCalls(unittest.TestCase):
             mock.patch.object(_rematch, "read_phone_list", lambda: phone_list(JOEY.phone_id)),
             mock.patch.object(_rematch, "has_phone", lambda: True),
             mock.patch.object(_rematch, "get_game_time", lambda: (14, 0)),
+            mock.patch.object(_rematch, "current_node", return_value=SimpleNamespace(map=(19, 2))) as location,
             mock.patch.object(_rematch, "call_contact", call_contact),
             mock.patch.object(round_, "_money_state", lambda: (True, False)),
             mock.patch.object(
@@ -293,6 +294,15 @@ class TestCalls(unittest.TestCase):
                 SimpleNamespace(config=SimpleNamespace(clock=SimpleNamespace(gen2_time_of_day="real"))),
             ),
         ):
+            round_._phone_service = False
+            self.assertEqual(round_.due_calls(), [])
+            round_._phone_service = True
+            location.return_value.map = JOEY.map_key
+            self.assertEqual(round_.due_calls(), [])
+            location.return_value.map = (19, 2)
+            round_._costs_from_spot["Joey"] = None
+            self.assertEqual(round_.due_calls(), [])
+            round_._costs_from_spot["Joey"] = 10
             list(round_._make_calls())
             list(round_._make_calls())
             self.assertEqual(calls, [JOEY.name])

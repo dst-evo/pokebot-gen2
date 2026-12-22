@@ -59,6 +59,29 @@ class TestDiscordRetries(unittest.IsolatedAsyncioTestCase):
             await asyncio.wait_for(_process_message(message), timeout=5)
         return webhook_class.calls, sleep, console
 
+    async def test_unexpected_failure_does_not_stop_next_delivery(self):
+        from modules import discord
+
+        queue = asyncio.Queue()
+        messages = [object(), object()]
+        for message in messages:
+            queue.put_nowait(message)
+        with (
+            mock.patch.object(discord, "_message_queue", queue),
+            mock.patch.object(discord, "_process_message", side_effect=[ValueError("bad payload"), None]) as send,
+            mock.patch.object(discord, "console") as console,
+        ):
+            task = asyncio.create_task(discord._handle_message_queue())
+            try:
+                await asyncio.wait_for(queue.join(), timeout=2)
+                self.assertEqual(send.await_args_list, [mock.call(m) for m in messages])
+                self.assertFalse(task.done())
+                console.print.assert_called_once()
+            finally:
+                task.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await task
+
     async def test_success_sends_once(self):
         calls, _, console = await self.send([200])
         self.assertEqual(calls, 1)

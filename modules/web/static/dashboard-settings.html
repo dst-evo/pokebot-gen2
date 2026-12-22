@@ -140,6 +140,20 @@
                         <input class="input" id="battle-hp_threshold" type="number" min="0" max="100" step="1">
                     </div>
                     <div class="field">
+                        <label for="battle-training_strategy">Train in wild battles</label>
+                        <select class="input" id="battle-training_strategy">
+                            <option value="lead">Lead Pokémon</option>
+                            <option value="lowest_level">Lowest eligible level</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="battle-switch_strategy">Replacement when rotating</label>
+                        <select class="input" id="battle-switch_strategy">
+                            <option value="first_available">First available</option>
+                            <option value="lowest_level">Lowest eligible level</option>
+                        </select>
+                    </div>
+                    <div class="field">
                         <label for="battle-new_move">Wants to learn a fifth move</label>
                         <select class="input" id="battle-new_move">
                             <option value="stop">Stop (Manual mode)</option>

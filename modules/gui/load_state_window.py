@@ -69,7 +69,7 @@ class LoadStateWindow:
 
             autosaves_already_included = 0
             number_of_entries_so_far = 0
-            autosave_pattern = re.compile("^\\d{4}-\\d{2}-\\d{2}_\\d{2}-\\d{2}-\\d{2}\\.ss1$")
+            autosave_pattern = re.compile(r"^\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d(?:-\d{4,})?\.ss1$")
             files.sort(reverse=True, key=lambda file: file.stat().st_mtime)
             for file in files:
                 if file.name == "current_state.ss1" or autosave_pattern.match(file.name):

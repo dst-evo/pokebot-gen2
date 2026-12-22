@@ -39,6 +39,7 @@ import aiohttp
 from aiohttp import web
 
 from modules.runtime import get_base_path
+from modules.stats_paths import stats_database_path
 from modules.web.dashboard import DashboardData, about_info, add_dashboard_pages, shiny_export_response
 from modules.web.live_view import LiveViewReader, live_view_response, live_view_stream
 from modules.web.dashboard_login import PASSWORD_FILE_NAME, DashboardLogin
@@ -240,7 +241,9 @@ def main() -> None:
         "(for example behind a reverse proxy). Requests for other names are refused, against DNS rebinding. "
         "Repeat for more.",
     )
-    parser.add_argument("--database", help="Path to a stats.db file, in place of the profile's own one.")
+    parser.add_argument(
+        "--database", help="Path to a stats.db file. Overrides the profile's shared_stats_database setting."
+    )
     parser.add_argument("--no-browser", action="store_true", help="Do not open the dashboard in a browser.")
     parser.add_argument(
         "--bot-api",
@@ -257,7 +260,13 @@ def main() -> None:
     if args.database:
         database_path = Path(args.database)
     else:
-        database_path = get_base_path() / "profiles" / args.profile / "stats.db"
+        profile_path = get_base_path() / "profiles" / args.profile
+        if not profile_path.is_dir():
+            sys.exit(f"There is no profile '{args.profile}' (no folder {profile_path}).")
+        try:
+            database_path = stats_database_path(profile_path)
+        except RuntimeError as error:
+            sys.exit(str(error))
     if args.database and not database_path.is_file():
         print(f"There is no stats database at {database_path}.", file=sys.stderr)
         sys.exit(1)

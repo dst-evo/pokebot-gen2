@@ -17,6 +17,9 @@ lead_cannot_battle_action: flee # `stop`, `flee`, `rotate`
 faint_action: flee # `stop`, `flee`, `rotate`
 new_move: stop # `stop`, `cancel`, `learn_best`
 stop_evolution: true
+# Training only. Switch once at the start of ordinary wild fights to train a healthy teammate.
+training_strategy: lead # `lead`, `lowest_level`
+# Replacement after fainting or running out of attacks, separate from Training.
 switch_strategy: first_available # `first_available`, `lowest_level`
 banned_moves:
   - None

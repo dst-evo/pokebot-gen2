@@ -52,8 +52,14 @@ def prepare_bot_mode() -> None:
     if len(context.controller_stack) > 0 and (
         context.bot_mode_instance is None or context.bot_mode_instance.name() != context.bot_mode
     ):
+        reason = getattr(context.bot_mode_instance, "manual_handoff_reason", None)
         context.controller_stack = []
         context.emulator.reset_held_buttons()
+        if reason:
+            context.message = reason
+            context.set_manual_mode(notify=False)
+            context.bot_mode_instance = ManualBotMode()
+            return
 
     if len(context.controller_stack) == 0:
         bot_mode_class = get_bot_mode_by_name(context.bot_mode)
@@ -65,6 +71,7 @@ def prepare_bot_mode() -> None:
             context.bot_mode_instance = ManualBotMode()
         else:
             context.bot_mode_instance = bot_mode_class()
+            context.bot_mode_instance.on_start()
             context.controller_stack.append(context.bot_mode_instance.run())
 
 
@@ -148,9 +155,8 @@ def main_loop() -> None:
                 context.state_cache.reset()
                 context.bot_listeners = get_bot_listeners(context.rom)
 
-            prepare_bot_mode()
-
             try:
+                prepare_bot_mode()
                 for listener in context.bot_listeners.copy():
                     listener.handle_frame(context.bot_mode_instance, frame_info)
                 if context.bot_mode == "Manual":
@@ -160,6 +166,7 @@ def main_loop() -> None:
             except (StopIteration, GeneratorExit):
                 context.controller_stack.pop()
             except BotModeError as e:
+                console.print(str(e), markup=False)
                 context.emulator.reset_held_buttons()
                 context.message = str(e)
                 context.set_manual_mode()

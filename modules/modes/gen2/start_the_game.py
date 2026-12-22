@@ -36,6 +36,7 @@ from ._save import close_menus, save_game
 from ._soft_reset import mash_button, soft_reset_to_overworld
 from ._stats_screen import check_gift_on_stats_screen
 from ._storage import get_party_count
+from ._story_save import SRAM_SIZE, STARTER_MARKER, STORY_MARKER, check_progress, checkpoint, PROTECTED
 from ._util import get_battle_mode, is_script_running, tap_and_wait, wait_frames
 from .soft_resets import read_gift_pokemon_when_complete
 from .spin import Gen2SpinMode
@@ -75,7 +76,7 @@ CATCHING_ROUTES: dict[str, tuple[MapKey, PathNode]] = {
 
 # Written to the profile while soft resetting for the starter, so that a restart of the bot on the
 # title screen continues that game instead of starting a new one.
-SOFT_RESET_MARKER = "start_the_game_soft_resets.txt"
+SOFT_RESET_MARKER = STARTER_MARKER
 
 # How long to press A after loading the save before the starter has to be in the party.
 MAX_FRAMES_UNTIL_STARTER = 60 * 60
@@ -147,6 +148,8 @@ class Gen2StartTheGameMode(BotMode):
 
     def __init__(self):
         super().__init__()
+        self._prepared = False
+        self._resume_starter = False
         self._training = False
         self._needs_healing = False
 
@@ -174,14 +177,50 @@ class Gen2StartTheGameMode(BotMode):
     # Main loop
     # -----------------------------------------------------------------------------------------
 
-    def run(self) -> Generator:
+    def on_start(self) -> None:
         if not context.rom.is_crystal:
             raise BotModeError("'Start the Game' only knows the story of Pokémon Crystal.")
+        replace = context.replace_save_once
+        context.replace_save_once = False
+        was_running = context.resume_story_once
+        context.resume_story_once = False
+        if replace:
+            self._soft_reset_marker().unlink(missing_ok=True)
+            (context.profile.path / STORY_MARKER).unlink(missing_ok=True)
+        else:
+            if context.emulator.initial_save_size not in (0, SRAM_SIZE, SRAM_SIZE + 48):
+                raise BotModeError(PROTECTED)
+            started = game_has_started()
+            if started:
+                self._check_game_is_at_the_start()
+            player = read_symbol("wPlayerID", size=2) if started else None
+            try:
+                self._resume_starter = check_progress(
+                    context.profile.path, context.emulator.read_save_data(), player, was_running
+                )
+            except (OSError, UnicodeError) as error:
+                raise BotModeError(PROTECTED) from error
+        self._prepared = True
 
+    @staticmethod
+    def _remember_progress() -> str:
+        signature = checkpoint(context.emulator.read_save_data(), read_symbol("wPlayerID", size=2))
+        (context.profile.path / STORY_MARKER).write_text(signature, encoding="utf-8")
+        return signature
+
+    def on_game_saved(self) -> None:
+        self._remember_progress()
+
+    def run(self) -> Generator:
+        if not self._prepared:
+            self.on_start()
         if not game_has_started():
             yield from self._start_or_continue_game()
+        elif self._resume_starter:
+            yield from self._resume_interrupted_attempt()
         yield from play_through_script()
         self._check_game_is_at_the_start()
+        self._remember_progress()
 
         while True:
             step = self._next_step()
@@ -191,6 +230,16 @@ class Gen2StartTheGameMode(BotMode):
             yield from play_through_script()
 
         yield from self._go_catching()
+
+    def _resume_interrupted_attempt(self) -> Generator:
+        # A state may have been captured between receiving the gift and inspecting its stats.
+        if get_current_position()[0] != ELMS_LAB or get_party_count() > 1 or not context.config.new_game.shiny_starter:
+            raise BotModeError(PROTECTED)
+        if get_party_count():
+            starter = yield from read_gift_pokemon_when_complete(in_box=False)
+            if starter is None or EncounterInfo.create(starter, EncounterType.Gift).is_of_interest:
+                raise BotModeError("Check the interrupted starter in Manual before resetting. It may be a match.")
+        yield from soft_reset_to_overworld()
 
     def _next_step(self) -> Generator | None:
         """:return: What to do next, from how far the story has got. `None` once there are Poké Balls."""
@@ -217,10 +266,7 @@ class Gen2StartTheGameMode(BotMode):
     def _check_game_is_at_the_start(self) -> None:
         map_key, _ = get_current_position()
         if read_symbol("wJohtoBadges", size=1)[0] != 0 or map_key[0] not in STORY_MAP_GROUPS:
-            raise BotModeError(
-                "This game is past the start of the story. To start a new game, reset the game "
-                "(so it shows the title screen) and start 'Start the Game' again."
-            )
+            raise BotModeError("This game is past the start of the story. Use a fresh profile for Start the Game.")
 
     # -----------------------------------------------------------------------------------------
     # Walking
@@ -313,7 +359,9 @@ class Gen2StartTheGameMode(BotMode):
         context.emulator.reset_held_buttons()
         yield from wait_frames(10)
 
-        if self._soft_reset_marker().exists() and find_text_on_screen("CONTINUE") is not None:
+        if self._resume_starter:
+            if find_text_on_screen("CONTINUE") is None:
+                raise BotModeError("Expected the saved starter hunt. CONTINUE is missing. Check the game in Manual.")
             console.print("[cyan]Continuing the saved game to soft reset for the starter.[/]")
             if not (yield from select_menu_entry("CONTINUE")):
                 raise BotModeError("Could not select CONTINUE in the main menu.")
@@ -345,8 +393,8 @@ class Gen2StartTheGameMode(BotMode):
         yield from face_direction(Direction.Up)
 
         if context.config.new_game.shiny_starter:
-            yield from self._save()
-            self._soft_reset_marker().write_text(f"Soft resetting for a shiny {starter}.\n")
+            signature = yield from self._save()
+            self._soft_reset_marker().write_text(signature, encoding="utf-8")
             first_attempt = True
             while context.bot_mode != "Manual":
                 if not first_attempt:
@@ -459,6 +507,8 @@ class Gen2StartTheGameMode(BotMode):
         yield from self._walk_to(spot_map, {spot}, f"the grass on {route_name}")
         yield from self._save()
 
+        (context.profile.path / STORY_MARKER).unlink(missing_ok=True)
+        self._soft_reset_marker().unlink(missing_ok=True)
         then = context.config.new_game.then
         console.print(f"[bold cyan]The game is ready for catching Pokémon. Switching to {then} mode.[/]")
         context.message = f"Start the Game: done, ready to catch Pokémon on {route_name}."
@@ -467,13 +517,12 @@ class Gen2StartTheGameMode(BotMode):
         else:
             context.bot_mode = then
 
-    @staticmethod
-    def _save() -> Generator:
+    def _save(self) -> Generator[None, None, str]:
         """Saves the game. A wild battle can get in the way (in the grass), so it tries again after that."""
         for _ in range(SAVE_ATTEMPTS):
             yield from play_through_script()
             if (yield from save_game()):
-                return
+                return self._remember_progress()
         raise BotModeError("Could not save the game.")
 
     @staticmethod

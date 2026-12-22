@@ -55,6 +55,9 @@ class BotContext:
         self.debug_action_stack: list[str] = []
         self.debug_values = {}
         self.testing: bool = False
+        self.replace_save_once = False
+        # Set at startup if the profile was in Start the Game when the bot last stopped.
+        self.resume_story_once = False
 
         self._current_message: str = ""
 
@@ -124,6 +127,9 @@ class BotContext:
     @bot_mode.setter
     def bot_mode(self, new_bot_mode: str) -> None:
         if self._current_bot_mode != new_bot_mode:
+            if new_bot_mode != "Start the Game":
+                self.replace_save_once = False
+                self.resume_story_once = False
             self._previous_bot_mode = self._current_bot_mode
             self._current_bot_mode = new_bot_mode
             self._update_gui()
@@ -139,7 +145,7 @@ class BotContext:
         self._update_gui()
         self.save_last_run()
 
-    def set_manual_mode(self, enable_video_and_slow_down: bool = True) -> None:
+    def set_manual_mode(self, enable_video_and_slow_down: bool = True, *, notify: bool = True) -> None:
         if self.bot_mode == "Manual":
             return
 
@@ -150,7 +156,8 @@ class BotContext:
 
             self.emulation_speed = 1
             self.video = True
-            desktop_notification(title="Manual Mode", message="The bot has switched to manual mode.")
+            if notify:
+                desktop_notification(title="Manual Mode", message="The bot has switched to manual mode.")
 
     def debug_stepping_mode(self) -> None:
         if self.debug and self.gui and self.gui._emulator_screen:

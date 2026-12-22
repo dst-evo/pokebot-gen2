@@ -14,10 +14,14 @@ from datetime import datetime
 from pathlib import Path
 
 STATE_NAME = re.compile(r"^[A-Za-z0-9_.-]+\.ss1$")
-TIMESTAMP = re.compile(r"^(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})-(\d{2})(?:_(.*))?\.ss1$")
+TIMESTAMP = re.compile(r"^(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})-(\d{2})(?:-\d{4,})?(?:_(.*))?\.ss1$")
 SHINY_SUFFIX = re.compile(r"^Shiny_(.+)$")
 # Save states without a suffix are made when the bot stops; `BeforeLoad` by the Play page before loading one.
-LABELS = {None: "Made when the bot stopped", "BeforeLoad": "Before loading a save state"}
+LABELS = {
+    "CatchRecovery": "Caught Pokémon, in-game save unconfirmed",
+    None: "Made when the bot stopped",
+    "BeforeLoad": "Before loading a save state",
+}
 
 
 def states_directory(profile_path: Path) -> Path:

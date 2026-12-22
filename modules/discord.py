@@ -1,5 +1,4 @@
 import asyncio
-import json
 import time
 from asyncio import Queue, set_event_loop, new_event_loop, AbstractEventLoop
 from dataclasses import dataclass
@@ -206,10 +205,11 @@ async def _handle_message_queue() -> None:
         message = await _message_queue.get()
         try:
             await _process_message(message)
-        except:
-            serialised_message = json.dumps(message, indent=4)
-            console.print_exception()
-            console.print(f"\n[cyan]Failed Discord Message payload:[/]\n{serialised_message}")
+        except Exception as error:
+            # The message includes a webhook URL and can contain non-serialisable attachments.
+            console.print(f"[red]Discord message failed ({type(error).__name__}). Continuing with the queue.[/]")
+        finally:
+            _message_queue.task_done()
 
 
 def discord_message_thread() -> None:

@@ -12,11 +12,13 @@ from modules.battle_state import BattleOutcome
 from modules.console import console
 from modules.clock_gen2 import get_game_time, get_time_of_day, set_time_of_day
 from modules.context import context
-from modules.encounter import EncounterInfo, handle_encounter, log_encounter
+from modules.encounter import EncounterInfo, EncounterValue, handle_encounter, log_encounter
 from modules.memory import GameState, read_symbol
-from modules.modes._interface import BattleAction, BotListener, BotMode, FrameInfo
+from modules.modes._interface import BattleAction, BotListener, BotMode, BotModeError, FrameInfo
+from modules.plugins import plugin_battle_started, plugin_wild_encounter_visible, plugin_battle_ended
 from modules.pokemon_gen2 import BATTLE_TYPE_FORCE_SHINY, get_battle_type, get_wild_opponent
-from ._storage import get_current_box_count, get_party_count, has_space_for_pokemon
+from ._catch import catch_wild_battle, stop_if_storage_is_full
+from ._storage import get_current_box_count, get_party_count
 from ._util import get_battle_menu_cursor, get_battle_mode, press_and_wait, screen_contains_text, wait_frames
 
 BATTLE_MODE_WILD = 1
@@ -66,8 +68,10 @@ class Gen2BattleListener(BotListener):
         self._frames_without_start = 0
         self._resume_handler: Generator | None = None
         self._encounter: EncounterInfo | None = None
+        self._trainer_announced = False
         self._action: BattleAction | None = None
         self._caught_before = 0
+        self._battle_owner: str | None = None
         self._fighting_trainer = False
 
     def handle_frame(self, bot_mode: BotMode, frame: FrameInfo):
@@ -80,38 +84,42 @@ class Gen2BattleListener(BotListener):
             self._resume_handler = None
             self._encounter = None
             self._action = None
+            self._battle_owner = None
             self._fighting_trainer = False
 
         elif self._in_battle and battle_mode == 0:
             self._in_battle = False
             self._handled_start_of_battle = False
+            if self._trainer_announced or self._fighting_trainer:
+                self._trainer_announced = False
+                trainer_outcome = get_last_battle_outcome(ran_away=False)
+                self._dispatch(plugin_battle_ended(trainer_outcome))
             if self._fighting_trainer:
                 self._fighting_trainer = False
-                won = get_last_battle_outcome(ran_away=False) == BattleOutcome.Won
+                won = trainer_outcome == BattleOutcome.Won
                 console.print(f"[cyan]{'Won' if won else 'Lost'} the trainer battle.[/]")
                 if bot_mode is not None:
                     bot_mode.on_trainer_battle_ended(BattleOutcome.Won if won else BattleOutcome.Lost)
             if self._encounter is not None:
                 outcome = get_last_battle_outcome(ran_away=self._action == BattleAction.RunAway)
-                if (
-                    self._action == BattleAction.Catch
-                    and get_party_count() + get_current_box_count() > self._caught_before
-                ):
+                if get_party_count() + get_current_box_count() > self._caught_before:
                     outcome = BattleOutcome.Caught
                 context.stats.log_end_of_battle(outcome, self._encounter)
+                self._dispatch(plugin_battle_ended(outcome))
                 bot_mode.on_battle_ended(outcome)
-                if (
-                    context.bot_mode != "Manual"
-                    and not has_space_for_pokemon()
-                    and not getattr(bot_mode, "handles_full_box", False)
-                ):
-                    context.message = (
-                        "The party and the current PC box are full, so the next shiny could not be caught. "
-                        "Switch to a box with space and start the bot again."
-                    )
-                    console.print(f"[yellow]{context.message}[/]")
-                    context.set_manual_mode()
+                # Switching to manual mode here would cancel the save after a catch. The catch
+                # controller checks the space itself once it is done.
+                if not (self._action is BattleAction.Catch and outcome is BattleOutcome.Caught):
+                    stop_if_storage_is_full()
             self._encounter = None
+
+        elif self._handled_start_of_battle and context.bot_mode != self._battle_owner:
+            # Changing modes discards the active generator. Starting a new one inside a bag,
+            # catch animation or move menu could press the wrong button or wait forever.
+            if context.bot_mode != "Manual":
+                context.message = "Battle interrupted. Finish this battle in Manual before restarting a bot mode."
+                context.set_manual_mode()
+            self._battle_owner = "Manual"
 
         # The opponent's data (`wEnemyMon`) is generated before the battle intro. Once the
         # intro text (or, failing that, the battle menu) is on screen, it is definitely
@@ -122,15 +130,32 @@ class Gen2BattleListener(BotListener):
             and (is_battle_intro_text_visible() or get_battle_menu_cursor() is not None)
         ):
             self._handled_start_of_battle = True
+            self._battle_owner = context.bot_mode
             if battle_mode == BATTLE_MODE_WILD:
                 self._handle_wild_encounter(bot_mode)
-            elif context.bot_mode != "Manual":
-                self._handle_trainer_battle(bot_mode)
+            else:
+                self._trainer_announced = True
+                if context.bot_mode != "Manual":
+                    self._handle_trainer_battle(bot_mode)
+                self._dispatch(plugin_battle_started(None))
 
         elif self._in_battle and not self._handled_start_of_battle:
             self._frames_without_start += 1
             if self._frames_without_start >= self.FRAMES_UNTIL_RESUME and context.bot_mode != "Manual":
                 self._resume_battle(battle_mode)
+
+    @staticmethod
+    def _dispatch(event: Generator) -> None:
+        # Synchronous callbacks run even in Manual. Any requested delay goes above the
+        # battle controller, so mode changes also cancel pending plugin inputs.
+        try:
+            next(event)
+        except StopIteration:
+            return
+        if context.bot_mode != "Manual":
+            context.controller_stack.append(event)
+        else:
+            event.close()
 
     def _stop_for_trainer_battle(self) -> None:
         context.message = "A trainer battle started, which this bot mode does not fight."
@@ -166,6 +191,7 @@ class Gen2BattleListener(BotListener):
         opponent = get_wild_opponent()
         encounter = EncounterInfo.create(opponent)
         self._encounter = encounter
+        self._caught_before = get_party_count() + get_current_box_count()
 
         if opponent.is_shiny and get_battle_type() == BATTLE_TYPE_FORCE_SHINY:
             console.print("[yellow]This is a guaranteed shiny (e.g. the Red Gyarados).[/]")
@@ -176,25 +202,41 @@ class Gen2BattleListener(BotListener):
         encounter.battle_action = action if isinstance(action, BattleAction) else None
         self._action = action
 
+        controller_index = len(context.controller_stack)
+        stop_request = None
+        if not encounter.is_repeat:
+            try:
+                self._dispatch(self._announce_wild_battle(encounter))
+            except BotModeError as error:
+                stop_request = error
+
         # `handle_encounter()` leaves logging to the battle listener while a battle is active.
         log_encounter(encounter)
+        if stop_request is not None:
+            raise stop_request
 
         if context.bot_mode == "Manual" or action == BattleAction.CustomAction:
             return
         elif action == BattleAction.RunAway:
-            context.controller_stack.append(run_away_from_wild_battle())
+            context.controller_stack.insert(controller_index, run_away_from_wild_battle())
         elif action == BattleAction.Fight:
             from ._battle import fight_wild_battle
 
-            context.controller_stack.append(fight_wild_battle())
+            context.controller_stack.insert(
+                controller_index, fight_wild_battle(getattr(bot_mode, "training_target", None))
+            )
         elif action == BattleAction.Catch:
-            from ._catch import catch_wild_battle
-
-            self._caught_before = get_party_count() + get_current_box_count()
-            context.controller_stack.append(catch_wild_battle())
+            # Shinies and custom filter matches that get away are worth stopping for.
+            may_flee = encounter.value is EncounterValue.Roamer
+            context.controller_stack.insert(controller_index, catch_wild_battle(may_flee=may_flee))
         else:
             context.message = f"{opponent.species_name_for_stats} should be fought, please do it manually."
             context.set_manual_mode()
+
+    @staticmethod
+    def _announce_wild_battle(encounter: EncounterInfo) -> Generator:
+        yield from plugin_battle_started(encounter)
+        yield from plugin_wild_encounter_visible(encounter)
 
 
 class Gen2ClockListener(BotListener):

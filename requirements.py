@@ -1,6 +1,7 @@
 import platform
 import sys
 
+from installation import LIBRARY, install, mgba_works, recover_library
 from modules.runtime import get_base_path, is_interactive, is_virtualenv
 from modules.version import pokebot_name, pokebot_version
 
@@ -92,6 +93,7 @@ def update_requirements(ask_for_confirmation: bool = True) -> bool:
                                  build process.
     :return: Whether updating the requirements succeeded.
     """
+    recover_library(get_base_path())
     python_version_tuple = platform.python_version_tuple()
     python_version = f"{str(python_version_tuple[0])}.{str(python_version_tuple[1])}"
     if python_version not in supported_python_versions:
@@ -204,8 +206,7 @@ def update_requirements(ask_for_confirmation: bool = True) -> bool:
 
     # Make sure that `libmgba-py` is installed.
     print("")
-    libmgba_directory = get_base_path() / "mgba"
-    if not libmgba_directory.is_dir():
+    if not mgba_works(get_base_path()):
         match platform.system():
             case "Windows":
                 libmgba_url = (
@@ -269,14 +270,17 @@ def update_requirements(ask_for_confirmation: bool = True) -> bool:
         import requests
         import zipfile
 
-        response = requests.get(libmgba_url)
+        response = requests.get(libmgba_url, timeout=60)
         if response.status_code == 200:
             if not libmgba_download_is_genuine(libmgba_url, response.content):
                 print(f"ERROR: The download of libmgba-py ({libmgba_url}) does not have the expected checksum.")
                 sys.exit(1)
             print("Unzipping libmgba into `./mgba`...")
-            with zipfile.ZipFile(io.BytesIO(response.content)) as zip_handle:
-                zip_handle.extractall(get_base_path())
+            try:
+                with zipfile.ZipFile(io.BytesIO(response.content)) as zip_handle:
+                    install(get_base_path(), zip_handle, LIBRARY)
+            except (OSError, zipfile.BadZipFile, ValueError, RuntimeError) as error:
+                sys.exit(f"Could not install libmgba-py. Close any running bots, check free space and retry. {error}")
         else:
             print(f"ERROR: Could not download libmgba-py ({libmgba_url})")
             sys.exit(1)
@@ -376,6 +380,10 @@ def check_requirements() -> bool:
                 )
                 print("")
                 return update_requirements()
+        if mgba_works(get_base_path()):
+            return True
+        print("The local libmgba-py installation is missing, incomplete or incompatible.")
+        return update_requirements()
     else:
         print(
             f"Seems like this is the first time you are running {pokebot_name}!\n"

@@ -1,13 +1,15 @@
 import os
 import sqlite3
-from pathlib import Path
 import sys
+import tempfile
 import threading
 import time
 from collections import deque
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import cached_property
+from pathlib import Path
 from textwrap import dedent
 from typing import TYPE_CHECKING, Iterable, Optional
 
@@ -23,7 +25,7 @@ if TYPE_CHECKING:
     from modules.profiles import Profile
 
 
-current_schema_version = 5
+current_schema_version = 6
 
 
 def pokemon_from_stored_data(data: bytes) -> "Pokemon":
@@ -140,7 +142,7 @@ class SpeciesRecord:
 
 @dataclass
 class Encounter:
-    encounter_id: int
+    encounter_id: int | None
     shiny_phase_id: int
     matching_custom_catch_filters: str | None
     encounter_time: datetime
@@ -156,7 +158,7 @@ class Encounter:
         return Encounter(
             encounter_id=row[0],
             shiny_phase_id=row[3],
-            matching_custom_catch_filters=row[6],
+            matching_custom_catch_filters=None if row[6] in ("0", "", 0) else row[6],
             encounter_time=datetime.fromisoformat(row[7]),
             map=row[8],
             coordinates=row[9],
@@ -633,17 +635,9 @@ def get_stats_database_path(profile: "Profile") -> Path:
     :return: The `stats.db` this profile writes to: its own, or the one of the profile named in
              `logging.yml`'s `shared_stats_database` (e.g. a Yellow profile sharing Crystal's.)
     """
-    shared_profile_name = (getattr(context.config.logging, "shared_stats_database", "") or "").strip()
-    if shared_profile_name == "" or shared_profile_name == profile.path.name:
-        return profile.path / "stats.db"
+    from modules.stats_paths import stats_database_path
 
-    shared_profile_path = profile.path.parent / shared_profile_name
-    if not shared_profile_path.is_dir():
-        raise RuntimeError(
-            f"`shared_stats_database` in logging.yml names the profile `{shared_profile_name}`, "
-            f"but there is no profile directory at {shared_profile_path}."
-        )
-    return shared_profile_path / "stats.db"
+    return stats_database_path(profile.path, getattr(context.config.logging, "shared_stats_database", "") or "")
 
 
 def _get_database_owner_game(database_path: Path, profile: "Profile") -> str:
@@ -689,11 +683,17 @@ class StatsDatabase:
 
         db_schema_version = self._get_schema_version()
         if db_schema_version < current_schema_version:
-            migrated_from_version = self._update_schema(
-                db_schema_version, _get_database_owner_game(self.database_path, profile)
-            )
+            try:
+                migrated_from_version = self._update_schema(
+                    db_schema_version, _get_database_owner_game(self.database_path, profile)
+                )
+            except BaseException:
+                self._connection.close()
+                raise
             if migrated_from_version == 0 and (profile.path / "stats").is_dir():
                 self._migrate_old_stats(profile)
+                self._migrate_phase_species()
+                self._commit()
         elif db_schema_version > current_schema_version:
             # Close it, so the file isn't kept open (on Windows, it couldn't be moved or deleted.)
             self._connection.close()
@@ -701,6 +701,7 @@ class StatsDatabase:
                 f"The profile's stats database schema has version {db_schema_version}, but this version of the bot only supports version {current_schema_version}. Cannot load stats."
             )
 
+        self._data_version = self._get_data_version()
         self.last_encounter: Encounter | None = self._get_last_encounter()
         self.last_fishing_attempt: Optional[FishingAttempt] = None
         self.last_shiny_species_phase_encounters: int | None = None
@@ -712,7 +713,6 @@ class StatsDatabase:
         self._encounter_summaries: dict[int, EncounterSummary] = self._get_encounter_summaries()
         self._pickup_items: dict[int, PickupItem] = self._get_pickup_items()
         self._base_data: dict[str, str | None] = self._get_base_data()
-        self._data_version: int = self._get_data_version()
 
         # Normally, the encounter rate is calculated based on the previous 100 encounters. Which
         # is accurate enough to get a rough idea of how fast things are going, and it means that
@@ -736,17 +736,25 @@ class StatsDatabase:
     def get_data(self, key: str) -> str | None:
         return self._base_data[key] if key in self._base_data else None
 
-    def log_encounter(self, encounter_info: "EncounterInfo") -> Encounter:
+    def log_encounter(self, encounter_info: "EncounterInfo", *, finish_phase: bool = False) -> Encounter:
         encounter_time_in_utc = encounter_info.encounter_time.replace(tzinfo=timezone.utc)
 
         self._update_encounter_rates()
         self._begin_write()
         try:
             encounter = self._log_encounter_in_transaction(encounter_info, encounter_time_in_utc)
+            if finish_phase and encounter.is_shiny:
+                # Another writer must never see this shiny's phase as open. Keep its snapshot
+                # in memory until the console and notification plugins have read it.
+                self._close_phase(encounter)
+            self._commit()
         except Exception:
             self._connection.rollback()
+            self._data_version = -1
+            self.last_encounter = self._get_last_encounter()
             raise
 
+        encounter_info.logged_encounter = encounter
         if encounter_info.battle_outcome is not None:
             self.log_end_of_battle(encounter_info.battle_outcome, encounter_info)
 
@@ -763,7 +771,7 @@ class StatsDatabase:
         encounter = Encounter(
             encounter_id=self._next_encounter_id,
             shiny_phase_id=self.current_shiny_phase.shiny_phase_id,
-            matching_custom_catch_filters=encounter_info.catch_filters_result,
+            matching_custom_catch_filters=encounter_info.catch_filters_result or None,
             encounter_time=encounter_time_in_utc,
             map=encounter_info.map.name,
             coordinates=f"{encounter_info.coordinates[0]}:{encounter_info.coordinates[1]}",
@@ -774,9 +782,22 @@ class StatsDatabase:
         )
 
         self.last_encounter = encounter
-        if context.config.logging.log_encounters or encounter_info.is_of_interest:
+        if (
+            context.config.logging.log_encounters
+            or encounter_info.is_of_interest
+            or encounter.is_shiny
+            or encounter.type is EncounterType.Roamer
+        ):
             self._ensure_unused_encounter_id(encounter)
             self._insert_encounter(encounter)
+            if encounter_info.export_filename:
+                self._execute_write(
+                    "INSERT INTO encounter_exports (encounter_id, filename) VALUES (?, ?)",
+                    (encounter.encounter_id, encounter_info.export_filename),
+                )
+        else:
+            # There is no row to update. Another writer may take this number.
+            encounter.encounter_id = None
         self.current_shiny_phase.update(encounter)
         self._update_shiny_phase(self.current_shiny_phase)
 
@@ -786,8 +807,9 @@ class StatsDatabase:
         else:
             self._encounter_summaries[species_index].update(encounter)
 
-        self._insert_or_update_encounter_summary(self._encounter_summaries[species_index])
-        self._commit()
+        summary = self._encounter_summaries[species_index]
+        self._insert_or_update_encounter_summary(summary)
+        self._save_phase_species(encounter.shiny_phase_id, summary)
         self._next_encounter_id += 1
         return encounter
 
@@ -801,11 +823,13 @@ class StatsDatabase:
         It will not affect total numbers.
         """
 
+        self._begin_write()
         if self.current_shiny_phase is None:
+            self._commit()
             return
 
         self.current_shiny_phase.start_time = datetime.now(timezone.utc)
-        self.current_shiny_phase.shiny_encounter = 0
+        self.current_shiny_phase.shiny_encounter = None
         self.current_shiny_phase.encounters = 0
         self.current_shiny_phase.highest_iv_sum = None
         self.current_shiny_phase.lowest_iv_sum = None
@@ -829,6 +853,9 @@ class StatsDatabase:
             (self.current_shiny_phase.start_time, self.current_shiny_phase.shiny_phase_id),
         )
 
+        self._execute_write(
+            "DELETE FROM phase_species WHERE shiny_phase_id = ?", (self.current_shiny_phase.shiny_phase_id,)
+        )
         self._execute_write("""
             UPDATE encounter_summaries
             SET phase_encounters = 0,
@@ -848,18 +875,24 @@ class StatsDatabase:
 
         self._commit()
 
-    def reset_shiny_phase(self, encounter: Encounter):
-        """
-        Marks the current shiny phase as completed and starts a new one.
-
-        :param encounter: Shiny encounter that ended the phase
-        """
-        self._begin_write()
+    def _close_phase(self, encounter: Encounter) -> None:
         self.current_shiny_phase.shiny_encounter = encounter
         self.current_shiny_phase.end_time = encounter.encounter_time
         self.current_shiny_phase.update_snapshot(self._encounter_summaries)
         self._update_shiny_phase(self.current_shiny_phase)
         self._reset_phase_in_database(encounter)
+
+    def reset_shiny_phase(self, encounter: Encounter) -> None:
+        """Retire a completed snapshot after logging, or explicitly close a phase."""
+        if self.current_shiny_phase is None or self.current_shiny_phase.shiny_phase_id != encounter.shiny_phase_id:
+            return
+        if self.current_shiny_phase.end_time is None:
+            self._begin_write()
+            if self.current_shiny_phase is None or self.current_shiny_phase.shiny_phase_id != encounter.shiny_phase_id:
+                self._commit()
+                return
+            self._close_phase(encounter)
+            self._commit()
         if (
             self._shortest_shiny_phase is None
             or self.current_shiny_phase.encounters < self._shortest_shiny_phase.encounters
@@ -882,18 +915,30 @@ class StatsDatabase:
             encounter_summary.phase_highest_sv = None
             encounter_summary.phase_lowest_sv = None
 
-        self._commit()
-
     def log_end_of_battle(self, battle_outcome: "BattleOutcome", encounter_info: "EncounterInfo"):
-        if self.last_encounter is not None:
-            self._begin_write()
-            self.last_encounter.outcome = battle_outcome
-            self._update_encounter_outcome(self.last_encounter)
-            key = _summary_key(self.last_encounter.pokemon)
-            if key in self._encounter_summaries and encounter_info.is_of_interest:
-                self._encounter_summaries[key].update_outcome(battle_outcome)
-                self._insert_or_update_encounter_summary(self._encounter_summaries[key])
+        encounter = encounter_info.logged_encounter
+        if encounter is None or encounter.outcome is not None:
+            return
+        self._begin_write()
+        try:
+            if encounter.encounter_id is not None:
+                result = self._connection.execute(
+                    "UPDATE encounters SET outcome = ? WHERE encounter_id = ? AND shiny_phase_id = ? AND outcome IS NULL",
+                    (battle_outcome.value, encounter.encounter_id, encounter.shiny_phase_id),
+                )
+                if not result.rowcount:
+                    self._commit()
+                    return
+            if battle_outcome is BattleOutcome.Caught:
+                summary = self._encounter_summaries[_summary_key(encounter.pokemon)]
+                summary.update_outcome(battle_outcome)
+                self._insert_or_update_encounter_summary(summary)
             self._commit()
+            encounter.outcome = battle_outcome
+        except Exception:
+            self._connection.rollback()
+            self._data_version = -1
+            raise
 
     def log_pickup_items(self, picked_up_items: list["Item"]) -> None:
         need_updating: set[int] = set()
@@ -907,19 +952,20 @@ class StatsDatabase:
             self._commit()
 
     def log_fishing_attempt(self, attempt: FishingAttempt):
+        self._begin_write()
         self.last_fishing_attempt = attempt
         if self.current_shiny_phase is not None:
             self.current_shiny_phase.update_fishing_attempt(attempt)
-            if attempt.result is not FishingResult.Encounter:
-                self._update_shiny_phase(self.current_shiny_phase)
-                self._commit()
+            self._update_shiny_phase(self.current_shiny_phase)
+        self._commit()
         context.message = f"Fishing attempt with {attempt.rod.name} and result {attempt.result.name}"
 
     def log_pokenav_call(self):
+        self._begin_write()
         if self.current_shiny_phase is not None:
             self.current_shiny_phase.pokenav_calls += 1
             self._update_shiny_phase(self.current_shiny_phase)
-            self._commit()
+        self._commit()
 
     def get_global_stats(self) -> GlobalStats:
         return GlobalStats(
@@ -975,6 +1021,16 @@ class StatsDatabase:
         )
         for row in result:
             yield Encounter.from_row_data(row)
+
+    def has_seen_roamer(self, species_id: int) -> bool:
+        # Older versions recorded the type without populating is_roamer.
+        return (
+            self._connection.execute(
+                "SELECT 1 FROM encounters WHERE game = ? AND species_id = ? AND (is_roamer = 1 OR type = ?) LIMIT 1",
+                (self.game, species_id, EncounterType.Roamer.value),
+            ).fetchone()
+            is not None
+        )
 
     def count_encounters(self, where_clause: str | None = None, parameters: tuple | list | None = None) -> int:
         result = self._connection.execute(
@@ -1039,6 +1095,7 @@ class StatsDatabase:
         if data_version == self._data_version:
             return
         self._data_version = data_version
+        self.current_shiny_phase = self._get_current_shiny_phase()
         self._encounter_summaries = self._get_encounter_summaries()
         self._next_encounter_id = max(self._next_encounter_id, self._get_next_encounter_id())
         self._shortest_shiny_phase = self._get_shortest_shiny_phase()
@@ -1125,6 +1182,7 @@ class StatsDatabase:
                 encounters.data
             FROM shiny_phases
             LEFT JOIN encounters ON encounters.encounter_id = shiny_phases.shiny_encounter_id
+                AND encounters.shiny_phase_id = shiny_phases.shiny_phase_id
             {f'WHERE {where_clause}' if where_clause is not None else ''}
             {f'LIMIT {limit} OFFSET {offset}' if limit is not None else ''}
             """,
@@ -1153,9 +1211,11 @@ class StatsDatabase:
             return int(result[0]) + 1
 
     def _get_encounter_summaries(self) -> dict[int, EncounterSummary]:
-        result = self._connection.execute("""
+        phase = getattr(self, "current_shiny_phase", None)
+        result = self._connection.execute(
+            """
             SELECT
-                species_id,
+                s.species_id,
                 species_name,
                 total_encounters,
                 shiny_encounters,
@@ -1164,15 +1224,18 @@ class StatsDatabase:
                 total_lowest_iv_sum,
                 total_highest_sv,
                 total_lowest_sv,
-                phase_encounters,
-                phase_highest_iv_sum,
-                phase_lowest_iv_sum,
-                phase_highest_sv,
-                phase_lowest_sv,
+                COALESCE(p.phase_encounters, 0),
+                p.phase_highest_iv_sum,
+                p.phase_lowest_iv_sum,
+                p.phase_highest_sv,
+                p.phase_lowest_sv,
                 last_encounter_time
-            FROM encounter_summaries
-            ORDER BY species_id
-            """)
+            FROM encounter_summaries s
+            LEFT JOIN phase_species p ON p.species_id = s.species_id AND p.shiny_phase_id = ?
+            ORDER BY s.species_id
+            """,
+            (phase.shiny_phase_id if phase else None,),
+        )
 
         encounter_summaries = {}
         for row in result:
@@ -1228,9 +1291,9 @@ class StatsDatabase:
         self._execute_write(
             """
             INSERT INTO encounters
-                (encounter_id, species_id, personality_value, shiny_phase_id, is_shiny, matching_custom_catch_filters, encounter_time, map, coordinates, bot_mode, type, outcome, data, game)
+                (encounter_id, species_id, personality_value, shiny_phase_id, is_shiny, is_roamer, matching_custom_catch_filters, encounter_time, map, coordinates, bot_mode, type, outcome, data, game)
             VALUES
-                (?, ?, ?, ?, ? ,?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 encounter.encounter_id,
@@ -1238,6 +1301,7 @@ class StatsDatabase:
                 encounter.pokemon.personality_value,
                 encounter.shiny_phase_id,
                 encounter.is_shiny,
+                encounter.type is EncounterType.Roamer,
                 encounter.matching_custom_catch_filters,
                 encounter.encounter_time,
                 encounter.map,
@@ -1248,12 +1312,6 @@ class StatsDatabase:
                 encounter.data,
                 self.game,
             ),
-        )
-
-    def _update_encounter_outcome(self, encounter: Encounter):
-        self._execute_write(
-            "UPDATE encounters SET outcome = ? WHERE encounter_id = ?",
-            (encounter.outcome.value, encounter.encounter_id),
         )
 
     def _insert_shiny_phase(self, shiny_phase: ShinyPhase) -> None:
@@ -1297,7 +1355,7 @@ class StatsDatabase:
                 shiny_phase.highest_iv_sum.value if shiny_phase.highest_iv_sum is not None else None,
                 shiny_phase.highest_iv_sum.species_id_for_database if shiny_phase.highest_iv_sum is not None else None,
                 shiny_phase.lowest_iv_sum.value if shiny_phase.lowest_iv_sum is not None else None,
-                shiny_phase.highest_iv_sum.species_id_for_database if shiny_phase.lowest_iv_sum is not None else None,
+                shiny_phase.lowest_iv_sum.species_id_for_database if shiny_phase.lowest_iv_sum is not None else None,
                 shiny_phase.highest_sv.value if shiny_phase.highest_sv is not None else None,
                 shiny_phase.highest_sv.species_id_for_database if shiny_phase.highest_sv is not None else None,
                 shiny_phase.lowest_sv.value if shiny_phase.lowest_sv is not None else None,
@@ -1338,6 +1396,22 @@ class StatsDatabase:
                    phase_highest_sv = NULL,
                    phase_lowest_sv = NULL
             """)
+
+    def _save_phase_species(self, phase_id: int, summary: EncounterSummary) -> None:
+        self._execute_write(
+            """REPLACE INTO phase_species
+               (shiny_phase_id, species_id, phase_encounters, phase_highest_iv_sum, phase_lowest_iv_sum,
+                phase_highest_sv, phase_lowest_sv) VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (
+                phase_id,
+                summary.species_id_for_database,
+                summary.phase_encounters,
+                summary.phase_highest_iv_sum,
+                summary.phase_lowest_iv_sum,
+                summary.phase_highest_sv,
+                summary.phase_lowest_sv,
+            ),
+        )
 
     def _insert_or_update_encounter_summary(self, encounter_summary: EncounterSummary) -> None:
         if encounter_summary.species is None:
@@ -1452,6 +1526,77 @@ class StatsDatabase:
 
         return int(result[0])
 
+    def _backup_before_migration(self, version: int) -> Path:
+        """Save a verified, standalone copy of the last committed schema before changing it."""
+        directory = self.database_path.parent / "backups"
+        stem = f"stats_v{version}_{datetime.now():%Y-%m-%d_%H-%M-%S}"
+        try:
+            directory.mkdir(exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=directory, prefix=".stats-backup-") as staging:
+                temporary = Path(staging) / "stats.db"
+                # The migration connection holds BEGIN IMMEDIATE. Using that connection as the
+                # backup source would wait on its own write transaction. A separate reader sees
+                # all committed pages, including those still in the write-ahead log.
+                source_uri = self.database_path.resolve().as_uri() + "?mode=ro"
+                with (
+                    closing(sqlite3.connect(source_uri, uri=True, timeout=30)) as source,
+                    closing(sqlite3.connect(temporary)) as backup,
+                ):
+                    source.backup(backup)
+                    backup.execute("PRAGMA journal_mode=DELETE").fetchone()
+                    if backup.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+                        raise sqlite3.DatabaseError("The backup failed SQLite's consistency check.")
+                    if backup.execute("SELECT version FROM schema_version").fetchone() != (version,):
+                        raise sqlite3.DatabaseError("The backup has an unexpected schema version.")
+
+                # A failed migration can be retried within the same second. Preserve both copies.
+                destination = directory / f"{stem}.db"
+                sequence = 0
+                while destination.exists():
+                    sequence += 1
+                    destination = directory / f"{stem}_{sequence}.db"
+                temporary.rename(destination)
+                return destination
+        except (OSError, sqlite3.Error) as error:
+            raise RuntimeError(
+                f"Could not back up {self.database_path} to {directory}. "
+                f"The statistics upgrade was cancelled. {error}"
+            ) from error
+
+    def _migrate_phase_species(self) -> None:
+        # Old summaries were global. Only a single game's totals can be copied safely.
+        phases = self._connection.execute(
+            "SELECT shiny_phase_id, start_time FROM shiny_phases WHERE end_time IS NULL"
+        ).fetchall()
+        if not phases:
+            return
+        if (
+            len(phases) == 1
+            and self._connection.execute("SELECT COUNT(DISTINCT game) FROM shiny_phases").fetchone()[0] <= 1
+        ):
+            self._execute_write(
+                """
+                INSERT OR REPLACE INTO phase_species
+                SELECT ?, species_id, phase_encounters, phase_highest_iv_sum, phase_lowest_iv_sum,
+                       phase_highest_sv, phase_lowest_sv FROM encounter_summaries WHERE phase_encounters > 0
+                """,
+                (phases[0][0],),
+            )
+            return
+        # Mixed games can only recover the encounters actually logged. Leave lifetime totals untouched.
+        for phase_id, start in phases:
+            summaries = {}
+            for entry in self.query_encounters(
+                "shiny_phase_id = ? AND encounter_time >= ?", (phase_id, start), limit=None
+            ):
+                key = _summary_key(entry.pokemon)
+                if key not in summaries:
+                    summaries[key] = EncounterSummary.create(entry)
+                else:
+                    summaries[key].update(entry)
+            for summary in summaries.values():
+                self._save_phase_species(phase_id, summary)
+
     def _update_schema(self, from_schema_version: int, owner_game: str = "") -> int:
         """
         Updates the database schema to the current version.
@@ -1502,7 +1647,10 @@ class StatsDatabase:
                 self._connection.commit()
                 return from_schema_version
 
-            if from_schema_version <= 0:
+            if from_schema_version > 0:
+                backup = self._backup_before_migration(from_schema_version)
+                console.print(f"Statistics database backed up to {backup}", markup=False)
+            else:
                 self._execute_write("CREATE TABLE schema_version (version INT UNSIGNED)")
 
                 self._execute_write(dedent("""
@@ -1626,6 +1774,30 @@ class StatsDatabase:
                 )
                 self._execute_write(
                     "CREATE INDEX IF NOT EXISTS encounters_personality_value ON encounters (personality_value)"
+                )
+
+            if from_schema_version <= 5:
+                self._execute_write("""
+                    CREATE TABLE IF NOT EXISTS encounter_exports (
+                        encounter_id INTEGER PRIMARY KEY, filename TEXT NOT NULL)
+                    """)
+                self._execute_write("""
+                    CREATE TABLE IF NOT EXISTS phase_species (
+                        shiny_phase_id INTEGER NOT NULL, species_id INTEGER NOT NULL, phase_encounters INTEGER NOT NULL,
+                        phase_highest_iv_sum INTEGER, phase_lowest_iv_sum INTEGER, phase_highest_sv INTEGER,
+                        phase_lowest_sv INTEGER, PRIMARY KEY (shiny_phase_id, species_id))
+                    """)
+                self._migrate_phase_species()
+                # Earlier partial logs could refer to a missing row or a reused ID.
+                self._execute_write("""
+                    UPDATE shiny_phases SET shiny_encounter_id = NULL
+                    WHERE shiny_encounter_id IS NOT NULL AND NOT EXISTS (
+                        SELECT 1 FROM encounters e WHERE e.encounter_id = shiny_phases.shiny_encounter_id
+                        AND e.shiny_phase_id = shiny_phases.shiny_phase_id AND e.is_shiny = 1
+                        AND e.game IS shiny_phases.game)
+                    """)
+                self._execute_write(
+                    "UPDATE encounters SET matching_custom_catch_filters = NULL WHERE matching_custom_catch_filters IN ('0', '')"
                 )
 
             self._execute_write("DELETE FROM schema_version")

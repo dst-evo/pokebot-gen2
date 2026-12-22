@@ -225,6 +225,17 @@ def _take_off(flypoint: Flypoint, party_index: int) -> Generator[None, None, boo
         context.emulator.reset_held_buttons()
 
 
+def leave_building_for_flight(**navigation_options) -> Generator:
+    """After a visit or purchase, walk out before planning the next flight."""
+    if not can_fly_from_here() and fly_user_index() is not None:
+        yield from navigate_to(
+            lambda node: gen2_map_environment(node.map) in OUTDOOR_ENVIRONMENTS,
+            "an outdoor tile to use Fly",
+            avoid_encounters=True,
+            **navigation_options,
+        )
+
+
 def travel_to(
     is_destination: Callable[[PathNode], bool],
     description: str,

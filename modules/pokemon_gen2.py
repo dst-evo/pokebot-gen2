@@ -219,6 +219,8 @@ def get_item_name(item_id: int) -> str:
     Item names are read from the ROM (`ItemNames`) the first time this is called, which has
     to happen on the main thread (the first encounter does that.)
     """
+    if context.emulator is None:
+        return f"Item #{item_id}"
     if len(_item_names) == 0:
         address, _ = get_symbol("ItemNames")
         data = context.emulator.read_bytes(address, 0x2000)
@@ -404,13 +406,14 @@ class PokemonGen2:
             encoded = encode_string(name, ignore_errors=True)[:10].rstrip(b"\x50")
             return (encoded + b"\x50" * NAME_LENGTH)[:NAME_LENGTH]
 
+        return self.to_pk2_with_names(encode_name(original_trainer_name), encode_name(self.nickname))
+
+    def to_pk2_with_names(self, trainer: bytes, nickname: bytes) -> bytes:
+        """Use already encoded Game Boy names, including names read offline from a battery save."""
+        if len(trainer) != NAME_LENGTH or len(nickname) != NAME_LENGTH:
+            raise ValueError("Expected two fixed-length Game Boy names.")
         species_marker = SPECIES_EGG if getattr(self, "is_egg", False) else self.species_id
-        return (
-            bytes([1, species_marker, 0xFF])
-            + self.data
-            + encode_name(original_trainer_name)
-            + encode_name(self.nickname)
-        )
+        return bytes([1, species_marker, 0xFF]) + self.data + trainer + nickname
 
     @property
     def nickname(self) -> str:

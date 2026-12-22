@@ -74,6 +74,22 @@ class TestBotModeSwitching(unittest.TestCase):
             if len(self.context.controller_stack) > 0:
                 next(self.context.controller_stack[-1])
 
+    def test_switch_while_calling_or_travelling_requires_manual_handoff(self):
+        from modules.modes.gen2.spin import Gen2SpinMode
+
+        for returning in (False, True):
+            mode = Gen2SpinMode()
+            mode.rematch_round.running = not returning
+            mode._returning_to_spot = returning
+            self.context.bot_mode_instance = mode
+            self.context.controller_stack = [mode.run()]
+            self.context.bot_mode = "Fishing"
+            self.run_frames()
+            self.assertEqual(self.context.bot_mode, "Manual")
+            self.assertEqual(self.context.controller_stack, [])
+            self.assertIn("hunting spot", self.context.message)
+            self.assertEqual(self.runs, [])
+
     def test_switching_straight_to_another_mode_starts_it(self):
         self.context.bot_mode = "Soft Resets"
         self.run_frames(2)

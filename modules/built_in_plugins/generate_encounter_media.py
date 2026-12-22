@@ -8,7 +8,6 @@ import PIL.Image
 
 from modules.context import context
 from modules.encounter import EncounterValue
-from modules.main import work_queue
 from modules.modes import BotListener, BotMode, FrameInfo
 from modules.plugin_interface import BotPlugin
 
@@ -60,30 +59,51 @@ class GifGeneratorListener(BotListener):
 
             os.replace(directory / (file_name + ".tmp"), directory / file_name)
 
-        if not self._video_was_enabled_before:
-
-            def disable_video_again():
-                context.video = False
-
-            work_queue.put_nowait(disable_video_again)
+    def restore_video(self):
+        if not self._video_was_enabled_before and context.bot_mode != "Manual":
+            context.video = False
 
 
-class GenerateEncounterMediaPlugin(BotPlugin):
+class GenerateEncounterMediaPlugin(BotPlugin, BotListener):
     def __init__(self):
         self._listener: GifGeneratorListener | None = None
+        self._finished = False
 
-    def on_battle_started(self, encounter: "EncounterInfo | None") -> Generator | None:
+    def _clear(self):
         if self._listener is not None:
-            if self._listener in context.bot_listeners:
-                context.bot_listeners.remove(self._listener)
+            self._listener.restore_video()
             self._listener = None
 
-        if context.config.logging.shiny_gifs:
-            if encounter is not None and encounter.value is EncounterValue.Shiny:
-                self._listener = GifGeneratorListener()
-                context.bot_listeners.append(self._listener)
+    def get_additional_bot_listeners(self):
+        self._clear()
+        self._finished = False
+        return [self]
 
-        return None
+    def handle_frame(self, bot_mode: BotMode, frame: FrameInfo):
+        # Game Boy listeners confirm encounters only once the intro has finished. Buffer
+        # candidate shiny intros without running filters or notifying anyone prematurely.
+        from modules.memory import read_symbol
+        from modules.modes.gen2._util import get_battle_mode
+        from modules.pokemon_gen2 import DVs
+
+        if get_battle_mode() != 1 or not context.config.logging.shiny_gifs:
+            self._clear()
+            self._finished = False
+        elif not self._finished:
+            if self._listener is None:
+                offset = 0x0C if context.rom.is_gen1 else 0x06
+                if not DVs.from_bytes(read_symbol("wEnemyMon", offset=offset, size=2)).is_shiny:
+                    return
+                self._listener = GifGeneratorListener()
+            self._listener.handle_frame(bot_mode, frame)
+
+    def on_battle_started(self, encounter: "EncounterInfo | None") -> Generator | None:
+        self._finished = True
+        if encounter is None or encounter.value is not EncounterValue.Shiny:
+            self._clear()
+        elif context.config.logging.shiny_gifs and self._listener is None:
+            self._listener = GifGeneratorListener()
+            self._listener.handle_frame(context.bot_mode_instance, None)
 
     def on_wild_encounter_visible(self, encounter: "EncounterInfo") -> Generator | None:
         # Finalise and save encounter GIF
@@ -102,15 +122,12 @@ class GenerateEncounterMediaPlugin(BotPlugin):
                     file_name,
                 ),
             ).start()
-            context.bot_listeners.remove(self._listener)
-            self._listener = None
+            self._clear()
 
         return None
 
     def on_battle_ended(self, outcome: "BattleOutcome") -> Generator | None:
-        if self._listener is not None:
-            context.bot_listeners.remove(self._listener)
-            self._listener = None
+        self._clear()
 
         return None
 

@@ -2,6 +2,7 @@ import contextlib
 import json
 import os
 import string
+import uuid
 from pathlib import Path
 from typing import Callable, TYPE_CHECKING
 
@@ -91,8 +92,7 @@ def save_pk3(pokemon: Pokemon) -> None:
     export standards.
     """
     pokemon_dir_path = context.profile.path / "pokemon"
-    if not pokemon_dir_path.exists():
-        pokemon_dir_path.mkdir()
+    pokemon_dir_path.mkdir(exist_ok=True)
 
     pk3_file = f"{pokemon.species.national_dex_number}"
     if pokemon.is_shiny:
@@ -111,13 +111,12 @@ def save_pk3(pokemon: Pokemon) -> None:
         binary_file.write(pokemon.to_pk3())
 
 
-def _save_gb_pokemon_file(pokemon: "PokemonGen2", extension: str, to_bytes: Callable[[str], bytes]) -> None:
+def _save_gb_pokemon_file(pokemon: "PokemonGen2", extension: str, to_bytes: Callable[[str], bytes]) -> str:
     from modules.memory import read_symbol
     from modules.game import decode_string
 
     pokemon_dir_path = context.profile.path / "pokemon"
-    if not pokemon_dir_path.exists():
-        pokemon_dir_path.mkdir()
+    pokemon_dir_path.mkdir(exist_ok=True)
 
     file_name = f"{pokemon.species_id}"
     if pokemon.is_shiny:
@@ -125,35 +124,35 @@ def _save_gb_pokemon_file(pokemon: "PokemonGen2", extension: str, to_bytes: Call
     dv_bytes = pokemon.data[0x15:0x17].hex().upper()
     file_path = pokemon_dir_path / (
         f"{file_name} - {make_string_safe_for_file_name(pokemon.species_name_for_stats)} "
-        f"[{pokemon.dvs.sum}] - {dv_bytes}.{extension}"
+        f"[{pokemon.dvs.sum}] - {dv_bytes} - {uuid.uuid4().hex}.{extension}"
     )
 
     # The bot only ever exports Pokémon the player has caught or received (or is about to), so
     # the player is the Original Trainer.
     original_trainer_name = decode_string(read_symbol("wPlayerName", size=11))
 
-    with open(file_path, "wb") as binary_file:
+    with open(file_path, "xb") as binary_file:
         binary_file.write(to_bytes(original_trainer_name))
+    return file_path.name
 
 
-def save_pk2(pokemon: "PokemonGen2") -> None:
+def save_pk2(pokemon: "PokemonGen2") -> str:
     """
     Saves a Gen 2 Pokémon as a PKHeX-compatible .pk2 file in the /profiles/[PROFILE]/pokemon dir.
 
-    The file name follows the .pk3 one, with the DV sum in place of the IV sum and the two DV
-    bytes in place of the personality value (Gen 2 has neither natures nor personality values):
-    `155 ★ - Cyndaquil [54] - EAAA.pk2`
+    A unique suffix distinguishes Pokémon with the same DVs. For example,
+    `155 ★ - Cyndaquil [54] - EAAA - <unique id>.pk2`
     """
-    _save_gb_pokemon_file(pokemon, "pk2", pokemon.to_pk2)
+    return _save_gb_pokemon_file(pokemon, "pk2", pokemon.to_pk2)
 
 
-def save_pk1(pokemon: "PokemonGen1") -> None:
+def save_pk1(pokemon: "PokemonGen1") -> str:
     """
     Saves a Gen 1 Pokémon as a PKHeX-compatible .pk1 file in the /profiles/[PROFILE]/pokemon dir,
     named like the .pk2 files (dex number, ★ if it will be shiny in Gen 2, name, DV sum, DVs):
-    `25 ★ - Pikachu [40] - AAAA.pk1`
+    `25 ★ - Pikachu [40] - AAAA - <unique id>.pk1`
     """
-    _save_gb_pokemon_file(pokemon, "pk1", pokemon.to_pk1)
+    return _save_gb_pokemon_file(pokemon, "pk1", pokemon.to_pk1)
 
 
 def get_rng_state_history() -> set:

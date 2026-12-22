@@ -12,12 +12,12 @@ from modules.files import save_pk1, save_pk2, save_pk3, make_string_safe_for_fil
 from modules.memory import get_game_state, GameState
 from modules.modes import BattleAction
 from modules.plugins import plugin_judge_encounter, plugin_logging_encounter
-from modules.pokedex import get_pokedex
 from modules.runtime import get_sprites_path
 
 if TYPE_CHECKING:
     from modules.map_gen2 import Gen2MapLocation
     from modules.pokemon import Pokemon
+    from modules.stats import Encounter
 
 
 @dataclass
@@ -35,12 +35,19 @@ class EncounterInfo:
     gif_path: Path | None = None
     # Always `None`: the Gen 3 trading cards are gone. Kept so that older plugins still work.
     tcg_card_path: Path | None = None
+    export_filename: str | None = None
+    is_repeat: bool = False
+    logged_encounter: "Encounter | None" = None
 
     @classmethod
     def create(cls, pokemon: "Pokemon", type: "EncounterType | None" = None) -> "EncounterInfo":
-        catch_filters_result = run_custom_catch_filters(pokemon)
-        if catch_filters_result is True:
-            catch_filters_result = "Match"
+        repeat = is_repeat_encounter(pokemon)
+        previous = context.stats.last_encounter if repeat else None
+        # A stateful filter can change its answer. Preserve a pending match across restarts.
+        prior_match = previous.matching_custom_catch_filters if previous else None
+        if prior_match in ("0", False):
+            prior_match = None
+        catch_filters_result = prior_match or run_custom_catch_filters(pokemon) or None
 
         if context.rom.is_gen1:
             from modules.map_gen1 import get_current_map, get_player_coordinates
@@ -49,11 +56,14 @@ class EncounterInfo:
             from modules.map_gen2 import get_current_map, get_player_coordinates
             from modules.pokemon_gen2 import get_gen2_encounter_type as get_gb_encounter_type
 
+        encounter_type = type if type is not None else get_gb_encounter_type()
         return cls(
             pokemon=pokemon,
             encounter_time=datetime.now(timezone.utc),
-            type=type if type is not None else get_gb_encounter_type(),
-            value=judge_encounter(pokemon),
+            type=encounter_type,
+            value=judge_encounter(pokemon, catch_filters_result or False, encounter_type),
+            is_repeat=repeat,
+            logged_encounter=previous,
             map=get_current_map(),
             coordinates=get_player_coordinates(),
             bot_mode=context.bot_mode,
@@ -93,17 +103,18 @@ def is_repeat_encounter(pokemon: "Pokemon") -> bool:
     # so an earlier shiny with the same DVs would make a new shiny look like a repeat.)
     return (
         context.stats.last_encounter is not None
+        and context.stats.last_encounter.outcome is None
         and context.stats.last_encounter.pokemon.personality_value == pokemon.personality_value
     )
 
 
-def _save_pokemon_file(pokemon: "Pokemon") -> None:
+def _save_pokemon_file(pokemon: "Pokemon") -> str | None:
     if context.rom.is_gen1:
         # Gen 1 Pokémon are exported as they are in the Gen 1 game. PKHeX can import a .pk1
         # into a Gen 1 save, or convert it for a Crystal save.
-        save_pk1(pokemon)
+        return save_pk1(pokemon)
     elif context.rom.is_gb:
-        save_pk2(pokemon)
+        return save_pk2(pokemon)
     else:
         save_pk3(pokemon)
 
@@ -119,39 +130,50 @@ class EncounterValue(Enum):
 
     @property
     def is_of_interest(self):
-        return self in (EncounterValue.Shiny, EncounterValue.CustomFilterMatch)
+        return self in (EncounterValue.Shiny, EncounterValue.CustomFilterMatch, EncounterValue.Roamer)
 
 
-def judge_encounter(pokemon: "Pokemon") -> EncounterValue:
+def is_verified_roamer(pokemon: "Pokemon", encounter_type: EncounterType | None) -> bool:
+    # Battle type 5 was observed for both species on English Crystal Rev 1. A scripted
+    # appearance (including Suicune at Tin Tower) or a gift must never trigger this rule.
+    from modules.roms import ROMLanguage
+
+    return (
+        encounter_type is EncounterType.Roamer
+        and context.rom.is_crystal
+        and context.rom.language == ROMLanguage.English
+        and context.rom.revision == 1
+        and pokemon.species_id in (243, 244)
+    )
+
+
+def judge_encounter(
+    pokemon: "Pokemon", filter_result: str | bool | None = None, encounter_type: EncounterType | None = None
+) -> EncounterValue:
     """
     Checks whether an encountered Pokémon matches any of the criteria that makes it
     eligible for catching (is shiny, matches custom catch filter, ...)
 
     :param pokemon: The Pokémon that has been encountered.
+    :param filter_result: A match or False if already evaluated. None evaluates it on demand.
     :return: The perceived 'value' of the encounter.
     """
 
-    if is_repeat_encounter(pokemon):
-        return EncounterValue.RepeatEncounter
-
-    if pokemon.is_shiny:
+    if pokemon.is_shiny or is_verified_roamer(pokemon, encounter_type):
         try:
             context.config.reload_file("catch_block")
         except Exception:
-            console.print(
-                "[yellow]catch_block.yml could not be read again, using the block list the bot started with.[/]"
-            )
+            console.print("[yellow]catch_block.yml could not be read again, keeping the last valid block list.[/]")
         block_list = context.config.catch_block.block_list
         if pokemon.species_name_for_stats in block_list or pokemon.species.name in block_list:
-            return EncounterValue.ShinyOnBlockList
-        else:
-            return EncounterValue.Shiny
+            return EncounterValue.ShinyOnBlockList if pokemon.is_shiny else EncounterValue.RoamerOnBlockList
+        return EncounterValue.Shiny if pokemon.is_shiny else EncounterValue.Roamer
 
-    if run_custom_catch_filters(pokemon) is not False:
+    if filter_result is None:
+        filter_result = run_custom_catch_filters(pokemon)
+    if filter_result:
         return EncounterValue.CustomFilterMatch
 
-    # Gen 2 roamers (Raikou, Entei) are not recognised yet, so `Roamer` and `RoamerOnBlockList`
-    # are never chosen (the Gen 3 roamer code has been removed.)
     return EncounterValue.Trash
 
 
@@ -159,20 +181,22 @@ def log_encounter(encounter_info: EncounterInfo) -> None:
     pokemon = encounter_info.pokemon
 
     # Avoid double-logging an encounter.
-    if encounter_info.value is EncounterValue.RepeatEncounter:
+    if encounter_info.is_repeat:
         return
 
     context.stats.is_first_encounter = False
 
-    log_entry = context.stats.log_encounter(encounter_info)
-    if context.config.logging.log_encounters_to_console:
-        if context.rom.is_gb:
-            print_stats_gen2(context.stats.get_global_stats(), encounter_info)
-        else:
-            print_stats(context.stats.get_global_stats(), encounter_info)
-    plugin_logging_encounter(encounter_info)
-    if encounter_info.is_shiny:
-        context.stats.reset_shiny_phase(log_entry)
+    log_entry = context.stats.log_encounter(encounter_info, finish_phase=True)
+    try:
+        if context.config.logging.log_encounters_to_console:
+            if context.rom.is_gb:
+                print_stats_gen2(context.stats.get_global_stats(), encounter_info)
+            else:
+                print_stats(context.stats.get_global_stats(), encounter_info)
+        plugin_logging_encounter(encounter_info)
+    finally:
+        if encounter_info.is_shiny:
+            context.stats.reset_shiny_phase(log_entry)
 
     # Generate the bot message shown below the video
     if context.rom.is_gb:
@@ -228,7 +252,7 @@ def handle_encounter(
     do_not_switch_to_manual: bool = False,
 ) -> BattleAction:
     pokemon = encounter_info.pokemon
-    repeat_encounter = encounter_info.value is EncounterValue.RepeatEncounter
+    repeat_encounter = encounter_info.is_repeat
 
     alert = None
     match encounter_info.value:
@@ -237,7 +261,7 @@ def handle_encounter(
                 console.print(f"[bold yellow]Shiny {pokemon.species.name} found![/]")
                 alert = "Shiny found!", f"Found a ✨shiny {pokemon.species.name}✨! 🥳"
                 if context.config.logging.save_pk2.shiny:
-                    _save_pokemon_file(pokemon)
+                    encounter_info.export_filename = _save_pokemon_file(pokemon)
             is_of_interest = True
 
         case EncounterValue.CustomFilterMatch:
@@ -246,16 +270,13 @@ def handle_encounter(
                 console.print(f"[pink green]Custom filter triggered for {pokemon.species.name}: '{filter_result}'[/]")
                 alert = "Custom filter triggered!", f"Found a {pokemon.species.name} that matched one of your filters."
                 if context.config.logging.save_pk2.custom:
-                    _save_pokemon_file(pokemon)
+                    encounter_info.export_filename = _save_pokemon_file(pokemon)
             is_of_interest = True
 
         case EncounterValue.Roamer:
             if not repeat_encounter:
                 console.print(f"[pink yellow]Roaming {pokemon.species.name} found![/]")
                 alert = "Roaming Pokémon found!", f"Encountered a roaming {pokemon.species.name}."
-                # If this is the first time the Roamer is encountered
-                if pokemon.species not in get_pokedex().seen_species:
-                    _save_pokemon_file(pokemon)
             is_of_interest = True
 
         case EncounterValue.ShinyOnBlockList:
@@ -264,7 +285,7 @@ def handle_encounter(
                     f"[bold yellow]{pokemon.species.name} is on the catch block list, skipping encounter...[/]"
                 )
                 if context.config.logging.save_pk2.shiny:
-                    _save_pokemon_file(pokemon)
+                    encounter_info.export_filename = _save_pokemon_file(pokemon)
             is_of_interest = False
 
         case EncounterValue.RoamerOnBlockList:
@@ -272,14 +293,21 @@ def handle_encounter(
                 console.print(
                     f"[bold yellow]{pokemon.species.name} is on the catch block list, skipping encounter...[/]"
                 )
-                # If this is the first time the Roamer is encountered
-                if pokemon.species not in get_pokedex().seen_species:
-                    _save_pokemon_file(pokemon)
             is_of_interest = False
 
         case EncounterValue.Trash | _:
             alert = None
             is_of_interest = False
+
+    if (
+        not repeat_encounter
+        and encounter_info.type is EncounterType.Roamer
+        and is_verified_roamer(pokemon, encounter_info.type)
+        and not encounter_info.export_filename
+        and context.config.logging.save_pk2.roamer
+        and not context.stats.has_seen_roamer(pokemon.species_id)
+    ):
+        encounter_info.export_filename = _save_pokemon_file(pokemon)
 
     if alert is not None:
         alert_icon = (
@@ -302,7 +330,7 @@ def handle_encounter(
         try:
             context.config.reload_file("battle")
         except Exception:
-            console.print("[yellow]battle.yml could not be read again, using the settings the bot started with.[/]")
+            console.print("[yellow]battle.yml could not be read again, keeping the last valid settings.[/]")
 
     if is_of_interest:
         if not repeat_encounter and not context.testing:
@@ -312,11 +340,14 @@ def handle_encounter(
             if context.config.logging.create_save_state_for_shiny:
                 context.emulator.create_save_state(suffix=filename_suffix)
 
-        if context.config.battle.auto_catch and not disable_auto_catch and battle_is_active:
+        # Replaying an interrupted catch without its original controller is unsafe.
+        if not repeat_encounter and context.config.battle.auto_catch and not disable_auto_catch and battle_is_active:
             encounter_info.battle_action = BattleAction.Catch
         else:
+            if repeat_encounter:
+                context.message = f"Restored {pokemon.species.name} encounter. Finish the battle in Manual."
             if not do_not_switch_to_manual:
-                context.set_manual_mode()
+                context.set_manual_mode(notify=not repeat_encounter)
             encounter_info.battle_action = BattleAction.CustomAction
     elif encounter_info.pokemon.species.name in context.config.battle.avoided_pokemon:
         encounter_info.battle_action = BattleAction.RunAway

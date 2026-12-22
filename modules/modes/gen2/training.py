@@ -22,6 +22,7 @@ trainers who called for a rematch and to buy Poké Balls.
 from typing import Generator
 
 from modules.console import console
+from modules.context import context
 from modules.encounter import EncounterInfo, handle_encounter
 from modules.map_gb import get_current_position, get_gb_map
 from modules.memory import game_has_started
@@ -34,6 +35,26 @@ from ._rematch import UsesRematchRound
 from ._storage import has_space_for_pokemon
 from ._util import assert_game_has_started, get_surrounding_collisions, tile_can_have_encounters
 from .spin import walk_back_and_forth
+
+
+def training_target() -> int | None:
+    """Eligible wild-battle trainee, with party order breaking level ties."""
+    eligible = (
+        mon
+        for mon in get_party()
+        if not mon.is_egg
+        and not mon.has_fainted
+        and mon.hp_percentage >= context.config.battle.hp_threshold
+        and mon.has_usable_damaging_move()
+    )
+    target = min(eligible, key=lambda mon: (mon.level, mon.index), default=None)
+    return None if target is None else target.index
+
+
+def needs_training_heal() -> bool:
+    if context.config.battle.training_strategy == "lowest_level":
+        return training_target() is None
+    return lead_needs_healing()
 
 
 class Gen2TrainingMode(UsesRematchRound, BotMode):
@@ -51,18 +72,22 @@ class Gen2TrainingMode(UsesRematchRound, BotMode):
     def __init__(self):
         super().__init__()
         self._needs_healing = False
+        self.training_target = None
 
     def on_battle_started(self, encounter: EncounterInfo | None) -> BattleAction | None:
         if encounter is None:
             return None
         action = handle_encounter(encounter, enable_auto_battle=True)
-        if action is BattleAction.Fight and lead_needs_healing():
-            # On the way to the Pokémon Center, or the lead cannot fight anyway.
-            return BattleAction.RunAway
+        self.training_target = None
+        if action is BattleAction.Fight:
+            if self._needs_healing or needs_training_heal():
+                return BattleAction.RunAway
+            if context.config.battle.training_strategy == "lowest_level":
+                self.training_target = training_target()
         return action
 
     def on_battle_ended(self, outcome) -> None:
-        if lead_needs_healing():
+        if needs_training_heal():
             self._needs_healing = True
 
     def run(self) -> Generator:
@@ -70,7 +95,11 @@ class Gen2TrainingMode(UsesRematchRound, BotMode):
         party = [mon for mon in get_party() if not mon.is_egg]
         if len(party) == 0:
             raise BotModeError("You need at least one Pokémon in your party to train.")
-        if not party[0].has_usable_damaging_move() and party[0].current_hp > 0:
+        if (
+            context.config.battle.training_strategy == "lead"
+            and not party[0].has_usable_damaging_move()
+            and party[0].current_hp > 0
+        ):
             raise BotModeError(
                 "The first Pokémon in your party has no attacking move that the bot may use "
                 "(see `banned_moves` in `battle.yml`.)"
@@ -91,7 +120,7 @@ class Gen2TrainingMode(UsesRematchRound, BotMode):
         assert_pokemon_center_is_reachable()
 
         console.print(f"[cyan]Training at {get_gb_map(spot_map).name} {spot_coordinates}.[/]")
-        self._needs_healing = lead_needs_healing()
+        self._needs_healing = needs_training_heal()
         self.rematch_round.set_up(spot_map)
 
         while True:
@@ -99,8 +128,10 @@ class Gen2TrainingMode(UsesRematchRound, BotMode):
                 # The round heals the party if needed, and the loop walks back to the spot.
                 yield from self.rematch_round.run()
                 self._needs_healing = False
-            if self._needs_healing or lead_needs_healing():
+            if self._needs_healing or needs_training_heal():
                 yield from heal_in_pokemon_center()
+                if needs_training_heal():
+                    raise BotModeError("No eligible trainee after healing. Check the party and banned moves.")
                 self._needs_healing = False
             if not has_space_for_pokemon():
                 yield from change_box_at_pc()

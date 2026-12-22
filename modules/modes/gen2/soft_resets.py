@@ -9,7 +9,14 @@ from modules.pokemon_gen1 import get_party_gen1
 from modules.pokemon_gen2 import get_party_gen2
 from ._soft_reset import mash_button, soft_reset_to_overworld
 from ._stats_screen import check_gift_on_stats_screen
-from ._storage import assert_space_for_pokemon, get_current_box_count, get_last_box_pokemon, get_party_count
+from ._storage import (
+    PARTY_SIZE,
+    active_box_records,
+    assert_space_for_pokemon,
+    get_current_box_count,
+    get_new_box_pokemon,
+    get_party_count,
+)
 from ._util import get_battle_mode, get_gen1_facing_direction, turn_gen1_player
 
 if TYPE_CHECKING:
@@ -75,6 +82,7 @@ class Gen2SoftResetsMode(BotMode):
             assert_space_for_pokemon(in_saved_game=True)
             party_count_after_loading = get_party_count()
             box_count_after_loading = get_current_box_count()
+            previous_box = active_box_records() if party_count_after_loading == PARTY_SIZE else ()
             self._battle_encounter_handled = False
 
             frame = 0
@@ -110,17 +118,19 @@ class Gen2SoftResetsMode(BotMode):
                 if get_current_box_count() > box_count_after_loading:
                     # The party was full, so the gift went to the PC ('X was sent to BILL's PC.')
                     context.emulator.reset_held_buttons()
-                    yield from self._check_gift_pokemon(in_box=True)
+                    yield from self._check_gift_pokemon(in_box=True, previous_box=previous_box)
                     break
 
                 mash_button("A", frame)
                 yield
 
     @staticmethod
-    def _check_gift_pokemon(in_box: bool) -> Generator:
-        gift = yield from read_gift_pokemon_when_complete(in_box)
+    def _check_gift_pokemon(in_box: bool, previous_box: tuple[bytes, ...] = ()) -> Generator:
+        gift = yield from read_gift_pokemon_when_complete(in_box, previous_box)
         if gift is None:
-            return
+            raise BotModeError(
+                "Could not identify the received Pokémon. Check the party or PC in Manual before resetting."
+            )
         if not in_box and not context.rom.is_gen1 and not gift.is_egg:
             yield from check_gift_on_stats_screen(get_party_count() - 1, gift.is_shiny)
         encounter = EncounterInfo.create(gift, EncounterType.Gift)
@@ -129,7 +139,9 @@ class Gen2SoftResetsMode(BotMode):
         handle_encounter(encounter, disable_auto_catch=True, do_not_log_battle_action=True)
 
 
-def read_gift_pokemon_when_complete(in_box: bool) -> Generator[None, None, "Pokemon | None"]:
+def read_gift_pokemon_when_complete(
+    in_box: bool, previous_box: tuple[bytes, ...] = ()
+) -> Generator[None, None, "Pokemon | None"]:
     """
     Waits for a Pokémon that has just been added to the party (or, with `in_box`, to the current PC
     box) to be complete, and returns it.
@@ -143,7 +155,7 @@ def read_gift_pokemon_when_complete(in_box: bool) -> Generator[None, None, "Poke
 
     def read_gift():
         if in_box:
-            return get_last_box_pokemon()
+            return get_new_box_pokemon(previous_box)
         party = get_party_gen1() if context.rom.is_gen1 else get_party_gen2()
         return party[-1] if party else None
 
@@ -157,6 +169,8 @@ def read_gift_pokemon_when_complete(in_box: bool) -> Generator[None, None, "Poke
         yield
         gift = read_gift()
         if gift is None:
+            previous_data = None
+            unchanged_frames = 0
             continue
         data = gift.data
         stats_complete = gift.is_valid and (
@@ -165,10 +179,7 @@ def read_gift_pokemon_when_complete(in_box: bool) -> Generator[None, None, "Poke
         unchanged_frames = unchanged_frames + 1 if data == previous_data else 0
         previous_data = data
         if stats_complete and unchanged_frames >= FRAMES_GIFT_DATA_MUST_BE_UNCHANGED:
-            break
-
+            context.emulator.reset_held_buttons()
+            return gift
     context.emulator.reset_held_buttons()
-    gift = read_gift()
-    if gift is None or not gift.is_valid:
-        return None
-    return gift
+    return None

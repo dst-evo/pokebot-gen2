@@ -37,10 +37,10 @@ in the template; add it to `logging.yml` to turn it off.
 The bot can write single Pokémon as files for the [PKHeX save editor](https://github.com/kwsch/PKHeX): `.pk2` files
 in Crystal, `.pk1` files in Yellow, Red and Blue. The setting is called `save_pk2` for both.
 
-The files go into `profiles/<profile name>/pokemon/` and are named
-`<dex number> <★ if shiny> - <name> [<DV sum>] - <DV bytes>.pk2` (or `.pk1`), for example
-`155 ★ - Cyndaquil [54] - EAAA.pk2` or `25 ★ - Pikachu [40] - AAAA.pk1`. In Gen 1, the ★ means the Pokémon will be
-shiny once it is moved to Gen 2.
+The bot saves each file under `profiles/<profile name>/pokemon/` and records its name in the database.
+The name includes the Pokédex number, species, DV sum, DV bytes and a unique ID. For example,
+`155 ★ - Cyndaquil [54] - EAAA - <id>.pk2`. The ID keeps two encounters with identical DVs separate.
+In Gen 1, the ★ means the Pokémon will be shiny once it moves to Gen 2.
 
 - A `.pk2` file holds the 48-byte party data plus the original trainer's name (the player) and the nickname, in
   the 73-byte single-Pokémon format that PKHeX reads.
@@ -51,11 +51,13 @@ shiny once it is moved to Gen 2.
 `save_pk2` - each option is `true` or `false`. Older config files call this section `save_pk3`, which still works.
 - `shiny` - write shinies (in Gen 1: shiny once moved to Gen 2), including ones on the catch block list.
 - `custom` - write Pokémon that match your custom catch filters.
+- `roamer` - write the first verified encounter of each roaming species per game, including blocked ones.
+  English Crystal Rev 1 supports roaming Raikou and Entei. Defaults to `true`.
 
 ## Shiny GIFs
 
-`shiny_gifs` comes from the Gen 3 bot, which records a GIF of the battle intro for each shiny. It isn't made in the
-Game Boy games yet: the events it hooks into aren't sent there. Leaving it on does no harm.
+`shiny_gifs` records the intro for eligible wild shinies in the profile’s `screenshots/gifs/` folder.
+The recorder temporarily enables video when needed. Restoring a pending encounter skips duplicate notifications and recordings. Leaving it on does no harm.
 
 The Gen 3 bot's trading cards (`tcg_cards`) were drawn from Gen 3 Pokémon data and have been removed; the setting is
 ignored if an older config file still has it.

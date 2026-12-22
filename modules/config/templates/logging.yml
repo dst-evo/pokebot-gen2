@@ -7,7 +7,7 @@
 # It adds about 200 byte for each encounter. So for each 1 million
 # encounters, the database would have a size of about 190 MB.
 # The dashboard's charts, DV records and recent encounters need it. With
-# `false`, only shinies (and custom catch filter matches) are stored.
+# `false`, only shinies, roamers and custom catch filter matches are stored.
 log_encounters: true
 
 # Write this profile's statistics into another profile's database instead of its own, by
@@ -33,6 +33,8 @@ save_pk2:
   shiny: true
   # Create .pk2 files for Pokémon that match your custom catch filters.
   custom: true
+  # Export the first verified roaming encounter of each species in this game.
+  roamer: true
 
 # Save short GIF clips of the start of a battle whenever a Shiny is
 # encountered. These are saved in `screenshots/gifs/` in the profile

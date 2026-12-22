@@ -20,6 +20,7 @@ class Battle(BaseConfig):
     faint_action: Literal["stop", "flee", "rotate"] = "flee"
     new_move: Literal["stop", "cancel", "learn_best"] = "stop"
     stop_evolution: bool = True
+    training_strategy: Literal["lead", "lowest_level"] = "lead"
     switch_strategy: Literal["first_available", "lowest_level"] = "first_available"
     banned_moves: list[str] = [
         "None",
@@ -278,6 +279,7 @@ class LoggingSavePK2(BaseConfig):
 
     shiny: bool = True
     custom: bool = True
+    roamer: bool = True
 
 
 class HTTP(BaseConfig):

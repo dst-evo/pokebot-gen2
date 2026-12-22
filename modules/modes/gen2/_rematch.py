@@ -40,7 +40,7 @@ from modules.context import context
 from modules.map_gb import Coordinates, Direction, MapKey, gen2_map_has_phone_service, map_name_for_key
 from modules.memory import get_event_flag, read_symbol
 from modules.modes._interface import BotModeError
-from ._fly import plan_route, reachable_flypoints, travel_to, travel_to_location
+from ._fly import leave_building_for_flight, plan_route, reachable_flypoints, travel_to, travel_to_location
 from ._mart import (
     MAX_ITEM_STACK,
     POKE_BALL_PRICE,
@@ -270,6 +270,7 @@ class RematchRound:
         self.running = False
         self._shopping_possible = False
         self._phone_service = False
+        self._flies_from_spot = False
         # (trainer name, "rematch"/"gift"/"register") pairs that are skipped until the game clears
         # that flag (or until the next day, for "register"), after a lost battle, a full bag, or a
         # visit that did not work out.
@@ -330,6 +331,7 @@ class RematchRound:
         max_cost = context.config.rematch.max_walk_steps
         start = current_node()
         flypoints = reachable_flypoints()
+        self._flies_from_spot = bool(flypoints)
         phone_list = read_phone_list()
         for trainer in REMATCH_TRAINERS:
             if trainer.phone_id not in phone_list and not get_event_flag(trainer.beaten_flag):
@@ -398,10 +400,12 @@ class RematchRound:
         day = read_day()
         hours, _ = get_game_time()
         rematch_flags, called_flags, item_flags = read_rematch_flags(), read_called_flags(), read_phone_item_flags()
+        calling_from = current_node().map
         return [
             trainer
             for trainer in registered_trainers(read_phone_list())
-            if (day, trainer.name) not in self._called
+            if trainer.map_key != calling_from
+            and (day, trainer.name) not in self._called
             and self._cost_from_spot(trainer) is not None
             and is_call_due(trainer, day % 7, hours, rematch_flags, called_flags, item_flags)
         ]
@@ -452,6 +456,8 @@ class RematchRound:
                 return
             console.print("[cyan]Starting a rematch round.[/]")
             for _ in range(3 * len(REMATCH_TRAINERS)):
+                if self._flies_from_spot:
+                    yield from leave_building_for_flight(**navigation_options)
                 visit = self._best_visit()
                 if visit is None:
                     break
@@ -467,6 +473,8 @@ class RematchRound:
             yield from self._shop(**navigation_options)
             if lead_needs_healing():
                 yield from heal_in_pokemon_center(**navigation_options)
+            if self._flies_from_spot:
+                yield from leave_building_for_flight(**navigation_options)
             console.print("[cyan]The rematch round is over.[/]")
         finally:
             self.running = False
@@ -488,15 +496,18 @@ class RematchRound:
     def _candidate_visits(self) -> list[tuple[Visit, float]]:
         """:return: The visits worth making now, with the prize money (or its equivalent) they bring."""
         short_of_money, _ = self._money_state()
+        evening = get_game_time()[0] >= ROUND_FROM_HOUR
         candidates: list[tuple[Visit, float]] = []
         for visit in self.pending_visits():
             value = 0.0
             if visit.rematch and short_of_money:
                 value += rematch_payout(visit.trainer)
-            if visit.gift:
+            if evening and visit.gift:
                 value += GIFT_VALUE
             if value > 0:
-                candidates.append((visit, value))
+                candidates.append((visit if evening else Visit(visit.trainer, True, False), value))
+        if not evening:
+            return candidates
         for trainer, _ in self.planned_contacts():
             if not (short_of_money or trainer.keep_in_phone):
                 continue
@@ -631,6 +642,14 @@ class UsesRematchRound:
             self._rematch_round = RematchRound()
         return self._rematch_round
 
+    _returning_to_spot = False
+
+    @property
+    def manual_handoff_reason(self) -> str | None:
+        if self.rematch_round.running or self._returning_to_spot:
+            return "Rematch round interrupted. Finish any battle, close the menus and return to your hunting spot in Manual."
+        return None
+
     @property
     def fights_trainer_battles(self) -> bool:
         return self.rematch_round.running
@@ -643,9 +662,13 @@ class UsesRematchRound:
     ) -> Generator:
         """Runs a rematch round and goes back to the hunting spot (and faces `facing` there.)"""
         yield from self.rematch_round.run()
-        if (spot_map, spot_coordinates) != (current_node().map, current_node().coordinates):
-            console.print("[cyan]Going back to the hunting spot.[/]")
-            yield from travel_to_location(spot_map, spot_coordinates)
-        if facing is not None:
-            yield from face_direction(facing)
-        yield from wait_until_player_can_move()
+        self._returning_to_spot = True
+        try:
+            if (spot_map, spot_coordinates) != (current_node().map, current_node().coordinates):
+                console.print("[cyan]Going back to the hunting spot.[/]")
+                yield from travel_to_location(spot_map, spot_coordinates)
+            if facing is not None:
+                yield from face_direction(facing)
+            yield from wait_until_player_can_move()
+        finally:
+            self._returning_to_spot = False

@@ -62,6 +62,8 @@ SETTING_GROUPS: dict[str, tuple[str, dict[str, str]]] = {
         "battle.yml",
         {
             "hp_threshold": "number",
+            "training_strategy": "text",
+            "switch_strategy": "text",
             "lead_cannot_battle_action": "text",
             "faint_action": "text",
             "new_move": "text",

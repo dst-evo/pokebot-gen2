@@ -8,13 +8,16 @@ profile's `stats.db` instead.
 
 The main tables:
 
-- **encounters** - one row per encounter. With `log_encounters` on, every encounter; otherwise only shinies and
-  custom filter matches. The `data` column holds the Pokémon's raw data (the Gen 2 party structure, also for Gen 1
-  Pokémon) and `game` says which game it is from (`Crystal`, `Yellow`, `Red`, ...).
+- **encounters** - one row per logged encounter. With `log_encounters` off, the bot still stores shinies,
+  roamers and custom filter matches. The `data` column holds the Pokémon's Gen 2 party structure, including
+  for Gen 1 Pokémon. The `game` column identifies the originating game (`Crystal`, `Yellow`, `Red`, ...).
 - **shiny_phases** - the stretches between two shinies, with their records. Each game has its own phases, so this
   table also has a `game` column.
 - **encounter_summaries** - totals per species (and per Unown letter), for example how many Dratini the bot has
   seen. These are kept for all games together.
+- **phase_species** - counts and records per species within each phase. For a shared database, use this table
+  for phase statistics and `encounter_summaries` for lifetime statistics.
+- **encounter_exports** - links an encounter ID to the original Pokémon filename, when available.
 - **pickup_items** - Pickup items, from the Gen 3 bot. Stays empty in the Game Boy games.
 
 Some columns keep their Gen 3 names:
@@ -29,15 +32,59 @@ The [encounter dashboard](Encounter%20Dashboard.md) reads this database (read-on
 at it.
 
 
+## Automatic backups before upgrades
+
+When the bot opens an existing database that needs a schema upgrade, it first saves a verified copy
+in the database owner's `backups/` folder. A Crystal profile upgrading from version 5 might have
+`profiles/Crystal/backups/stats_v5_2026-12-21_13-30-00.db`. The name uses the **old** version and local
+time. The console prints the path. For a shared database, even a different profile starting the upgrade
+puts the backup next to the owner's `stats.db`.
+
+The bot skips backups on first-time creation and when the schema is already current. If writing or
+checking the copy fails, the upgrade stops before any schema changes. Fix the reported issue, such as
+insufficient disk space, and restart. A retry keeps earlier backups, adding a number to the filename
+when needed. The bot keeps these files until you remove them.
+
+### Restoring a pre-upgrade database
+
+1. Stop every bot using the database and close any database tools.
+2. Move the current `stats.db` and any matching `stats.db-wal`, `stats.db-shm` and `stats.db-journal`
+   files together to a separate folder. This preserves encounters logged since the upgrade.
+3. Copy the desired backup into the owner's profile as `stats.db`. Keep the original backup.
+4. Start a bot version compatible with that schema. A newer bot will upgrade the restored copy again.
+
+Restoring returns the statistics to the backup time. Game saves and emulator states are separate.
+Continue making your own backups before editing statistics manually.
+
+## Exporting encounters
+
+Run the exporter from the repository root. Replace `Crystal` with the profile name.
+
+```sh
+python utility/extract_stats_encounters.py Crystal --filter all --outcome Caught --format jsonlines
+python utility/extract_stats_encounters.py Crystal --from 2025-03-01T12:34:56 --format pk
+```
+
+The exporter opens the configured database read-only. Its default selection includes shiny Pokémon,
+roamers and custom matches. Use `--filter all` for every logged row. The `--from` and `--to` limits
+are inclusive and accept encounter IDs or ISO dates. A date-only `--to` includes the entire UTC day.
+Supply a timestamp for a precise cutoff. JSON and JSON Lines go to standard output.
+
+The `pk` format creates a ZIP in the profile folder. It uses a matching saved `.pk1` or `.pk2` when
+available. Otherwise it builds a `.pk2` from the stored Gen 2 party data, using the species name and
+the trainer's name from a matching save when available. Original nicknames and Gen 1 party data cannot
+be recovered from the database alone. Choose `pk2` to rebuild every entry. The old `pk3` option has
+been removed because Game Boy records cannot be used as Gen 3 files.
+
 ## Viewing and modifying the database
 
 Since the database file is just a regular sqlite3 database, anything that can open these
 will work fine. But assuming you don't have any experience with that, here are some pointers
 on how to do some simple tasks.
 
-**Whatever you do, make a backup copy of your `stats.db` file first!** Modifying the database
-file in a wrong way can cause your stats to be lost, and/or the bot to crash. If that happens,
-just move that backup file to its original place.
+**Back up the database before making manual changes.** Automatic backups only run before schema
+upgrades. If edits damage the database, follow the [restore steps](#restoring-a-pre-upgrade-database)
+with your manual backup.
 
 
 ### Opening the database
@@ -45,10 +92,9 @@ just move that backup file to its original place.
 One of many tools for dealing with sqlite databases is [DB Browser for SQLite](https://sqlitebrowser.org/)
 which exists for a variety of operating systems.
 
-1. **Close the bot** (a database file can only be opened by _one_ program.)
-2. Press the 'Open Database' button in the top left of that software (or press `Ctrl+O`),
-   search for your profile directory and open the `stats.db` therein. (Remember to make a
-   backup before!)
+1. Stop all bots sharing the database before editing it. Back up `stats.db` and any matching sidecar
+   files listed in the restore steps.
+2. Press 'Open Database' or `Ctrl+O` and select `stats.db` in the database owner's profile.
 3. Do whatever you wish to do (examples below)
 4. If you've made some changes, click 'Write Changes' (or press `Ctrl+S`) to write those
    to the file.

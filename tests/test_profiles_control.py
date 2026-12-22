@@ -114,7 +114,53 @@ class TestProfiles(unittest.TestCase):
         with self.assertRaises(ConfigError):
             self.profiles.create("ok", "other.gbc", None)
 
+    def test_inherited_owner_is_protected_and_both_copy_options_are_independent(self):
+        from modules.stats_paths import stats_database_path
+
+        (self.profiles_path / "logging.yml").write_text("shared_stats_database: spare\nlog_encounters: false\n")
+        source = self.profiles_path / "crystal"
+        self.assertEqual(stats_database_path(source), self.profiles_path / "spare" / "stats.db")
+        with self.assertRaisesRegex(ConfigError, "crystal"):
+            self.profiles.rename("spare", "renamed")
+        with self.assertRaisesRegex(ConfigError, "crystal"):
+            self.profiles.delete("spare", "spare")
+        for name, copy_stats in (("empty", False), ("with-stats", True)):
+            self.profiles.duplicate("crystal", name, copy_stats)
+            target = self.profiles_path / name
+            self.assertEqual(stats_database_path(target), target / "stats.db")
+            self.assertEqual((target / "stats.db").is_file(), copy_stats)
+            self.assertIn("log_encounters: false", (target / "logging.yml").read_text())
+        copied = sqlite3.connect(self.profiles_path / "with-stats" / "stats.db")
+        try:
+            self.assertEqual(copied.execute("SELECT encounter_id FROM encounters").fetchall(), [(1,)])
+        finally:
+            copied.close()
+
+    def test_explicit_sharing_overrides_parent_and_is_cleared_on_copy(self):
+        from modules.stats_paths import stats_database_path
+
+        (self.profiles_path / "logging.yml").write_text("shared_stats_database: spare\n")
+        self.assertEqual(
+            stats_database_path(self.profiles_path / "yellow"), self.profiles_path / "crystal" / "stats.db"
+        )
+        self.profiles.duplicate("yellow", "copy", False)
+        self.assertEqual(stats_database_path(self.profiles_path / "copy"), self.profiles_path / "copy" / "stats.db")
+
+    def test_two_loads_in_one_second_preserve_both_originals(self):
+        from datetime import datetime
+
+        with unittest.mock.patch("modules.web.profiles_control.datetime") as clock:
+            clock.now.return_value = datetime(2026, 12, 21, 12, 30)
+            results = []
+            for _ in range(2):
+                results.append(asyncio.run(self.profiles.load("spare", "saves", "2026-12-01_10-00-00.sav", None)))
+        originals = [self.profiles_path / "spare" / result["kept"][0] for result in results]
+        self.assertEqual([file.read_bytes() for file in originals], [b"save", b"old save"])
+
     def test_duplicate_with_and_without_stats(self):
+        backup = self.profiles_path / "spare" / "backups" / "stats_v5_2026-12-21_13-30-00.db"
+        backup.parent.mkdir()
+        backup.write_bytes(b"old stats")
         self.profiles.duplicate("spare", "copy", with_stats=False)
         copy = self.profiles_path / "copy"
         self.assertEqual(b"save", (copy / "current_save.sav").read_bytes())
@@ -126,6 +172,9 @@ class TestProfiles(unittest.TestCase):
         )
 
         self.profiles.duplicate("spare", "copy2", with_stats=True)
+        for name in ("copy", "copy2"):
+            self.assertFalse((self.profiles_path / name / "backups" / backup.name).exists())
+        self.assertTrue(backup.is_file())
         connection = sqlite3.connect(self.profiles_path / "copy2" / "stats.db")
         self.assertEqual(1, connection.execute("SELECT COUNT(*) FROM encounters").fetchone()[0])
         connection.close()

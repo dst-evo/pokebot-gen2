@@ -50,6 +50,7 @@ class Config:
         """
         self.battle: Battle = Battle()
         self.config_dir = Path(config_dir) if config_dir else get_base_path() / "profiles"
+        self._shared_dir = self.config_dir.parent if is_profile else self.config_dir
         self.catch_block: CatchBlock = CatchBlock()
         self.cheats: Cheats = Cheats()
         self.clock: Clock = Clock()
@@ -72,7 +73,7 @@ class Config:
         :param strict: Whether all files must be present in the directory.
         """
         if config_dir:
-            self.config_dir = config_dir
+            self.config_dir = Path(config_dir)
 
         for attr in CONFIG_ATTRS:
             self.reload_file(attr, strict=strict)
@@ -106,6 +107,8 @@ class Config:
         if not isinstance(config_inst, BaseConfig):
             raise exceptions.PrettyValueError(f"Config.{attr} is not a valid configuration to load.")
         file_path = self.config_dir / config_inst.filename
+        if not strict and not file_path.is_file():
+            file_path = self._shared_dir / config_inst.filename
         if config_inst := load_config_file(file_path, config_inst.__class__, strict=strict):
             setattr(self, attr, config_inst)
 

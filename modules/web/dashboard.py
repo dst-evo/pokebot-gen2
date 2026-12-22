@@ -332,6 +332,58 @@ class ShinyExportError(Exception):
     pass
 
 
+class EncounterFiles:
+    """Find the exact file saved with a row. Legacy filenames alone do not identify a Pokémon."""
+
+    def __init__(self, connection: sqlite3.Connection, profiles: list[Path]):
+        self.names = {}
+        if connection.execute("SELECT 1 FROM sqlite_master WHERE name='encounter_exports'").fetchone():
+            self.names = dict(connection.execute("SELECT encounter_id, filename FROM encounter_exports"))
+        self.by_name = {}
+        self.legacy = {}
+        for profile in profiles:
+            try:
+                files = list((profile / "pokemon").glob("*.pk[12]"))
+            except OSError:
+                continue
+            for file in files:
+                self.by_name.setdefault(file.name, file)
+                match = _EXPORTED_FILE.match(file.name)
+                if match:
+                    key = (int(match["dex"]), match["dvs"].upper(), match["ext"].lower())
+                    self.legacy.setdefault(key, []).append(file)
+
+    def lookup(self, encounter_id: int, pokemon, extension: str) -> Path | None:
+        if encounter_id in self.names:
+            candidate = self.by_name.get(self.names[encounter_id])
+            candidates = [candidate] if candidate and candidate.suffix == "." + extension else []
+        else:
+            candidates = self.legacy.get((pokemon.species_id, _dv_hex(pokemon), extension), [])
+        matches = []
+        for file in candidates:
+            try:
+                content = file.read_bytes()
+                if extension == "pk2":
+                    if len(content) == 73 and content[3:51] == pokemon.data:
+                        matches.append(file)
+                elif len(content) == 69:
+                    from modules.pokemon_gen1 import PokemonGen1
+
+                    original = PokemonGen1.from_party_struct(content[3:47])
+                    # Wild Gen 1 records gain EXP on export and have no Gen 2 friendship field.
+                    if (original.species_id, original.dvs, original.level, original.move_ids, original.ot_id) == (
+                        pokemon.species_id,
+                        pokemon.dvs,
+                        pokemon.level,
+                        pokemon.move_ids,
+                        pokemon.ot_id,
+                    ):
+                        matches.append(file)
+            except (OSError, ValueError, KeyError):
+                continue
+        return matches[0] if len(matches) == 1 else None
+
+
 class ShiniesMixin:
     """The dashboard's Shinies page: every shiny in the stats database, by Pokédex number."""
 
@@ -403,7 +455,7 @@ class ShiniesMixin:
         if game not in games:
             game = None
         owner_game = self._owner_game()
-        files = self._exported_files()
+        files = self.exported_files(connection)
 
         by_species: dict[int, list[dict]] = {}
         for (
@@ -433,7 +485,7 @@ class ShiniesMixin:
             except Exception:
                 moves = []
             extension = "pk1" if generation == 1 else "pk2"
-            saved_file = files.get((pokemon.species_id, _dv_hex(pokemon), extension))
+            saved_file = files.lookup(encounter_id, pokemon, extension)
             by_species.setdefault(pokemon.species_id, []).append(
                 {
                     "encounter_id": encounter_id,
@@ -503,32 +555,8 @@ class ShiniesMixin:
             "species": species,
         }
 
-    def _exported_files(self) -> dict[tuple[int, str, str], Path]:
-        """
-        The .pk1/.pk2 files the bot saved (`profiles/*/pokemon/`), by (Pokédex number, DV bytes,
-        extension). Files are named like `155 ★ - Cyndaquil [54] - EAAA.pk2`. A Yellow profile can
-        write into Crystal's database, so every profile's folder is looked at, the database's own first.
-        """
-        own = self._database_path.parent
-        folders = [own / "pokemon"] + [profile / "pokemon" for profile in self._other_profiles()]
-        found: dict[tuple[int, str, str], Path] = {}
-        for folder in folders:
-            try:
-                files = list(folder.iterdir())
-            except OSError:
-                continue
-            for file in files:
-                match = _EXPORTED_FILE.match(file.name)
-                if not match:
-                    continue
-                key = (int(match["dex"]), match["dvs"].upper(), match["ext"].lower())
-                previous = found.get(key)
-                # The newest file wins, but one in the database's own profile beats the others.
-                if previous is None or (
-                    previous.parent.parent != own and file.stat().st_mtime > previous.stat().st_mtime
-                ):
-                    found[key] = file
-        return found
+    def exported_files(self, connection: sqlite3.Connection) -> EncounterFiles:
+        return EncounterFiles(connection, [self._database_path.parent] + self._other_profiles())
 
     def shiny_export(self, encounter_id: int, built: bool = False) -> tuple[str, bytes]:
         """
@@ -539,6 +567,7 @@ class ShiniesMixin:
             connection = self._connect()
             try:
                 rows = self._shiny_rows(connection, None, encounter_id)
+                files = None if built else self.exported_files(connection)
             finally:
                 connection.close()
         if not rows:
@@ -551,24 +580,24 @@ class ShiniesMixin:
         generation = _generation_of(row_game)
         extension = "pk1" if generation == 1 else "pk2"
 
-        if not built:
-            saved_file = self._exported_files().get((pokemon.species_id, _dv_hex(pokemon), extension))
+        if files is not None:
+            saved_file = files.lookup(encounter_id, pokemon, extension)
             if saved_file is not None:
                 return saved_file.name, saved_file.read_bytes()
 
-        # No file from the bot (or asked to build one): the database has the Gen 2 party struct,
-        # which is all a .pk2 needs besides the two names.
+        return self.build_pk2(pokemon, row_game)
+
+    def build_pk2(self, pokemon, row_game: str | None) -> tuple[str, bytes]:
+        row_game = row_game or self._owner_game()
+        generation = _generation_of(row_game)
         from modules.files import make_string_safe_for_file_name
 
         name = (
-            f"{pokemon.species_id} ★ - {make_string_safe_for_file_name(pokemon.species_name_for_stats)} "
+            f"{pokemon.species_id}{' ★' if pokemon.is_shiny else ''} - {make_string_safe_for_file_name(pokemon.species_name_for_stats)} "
             f"[{pokemon.dvs.sum}] - {_dv_hex(pokemon)}.pk2"
         )
-        content = (
-            bytes([1, pokemon.species_id, 0xFF])
-            + pokemon.data
-            + self._player_name_bytes(row_game, generation)
-            + _encode_gb_name(pokemon.species_name.upper())
+        content = pokemon.to_pk2_with_names(
+            self._player_name_bytes(row_game, generation), _encode_gb_name(pokemon.species_name.upper())
         )
         return name, content
 
@@ -989,6 +1018,17 @@ class DashboardData(ShiniesMixin):
         # the phase's own encounters are counted instead. They are only incomplete when some weren't
         # logged (`log_encounters` off). Without an open phase (right after a shiny), there are none.
         all_logged = phase is None or phase_records.count >= phase["encounters"]
+        phase_counts = None
+        if (
+            not all_logged
+            and connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='phase_species'").fetchone()
+        ):
+            phase_counts = dict(
+                connection.execute(
+                    "SELECT species_id, phase_encounters FROM phase_species WHERE shiny_phase_id = ?",
+                    (phase["shiny_phase_id"],),
+                )
+            )
         best_by_species: dict[str, dict] = {}
         for records, prefix in ((totals.records, "total"), (phase_records, "phase")):
             for species_name, (best_dv_sum, closest_to_shiny, encounters) in records.species.items():
@@ -1012,7 +1052,11 @@ class DashboardData(ShiniesMixin):
                     "total_encounters": row[2] or 0,
                     "shiny_encounters": row[3] or 0,
                     "catches": row[4] or 0,
-                    "phase_encounters": records.get("phase_logged", 0) if all_logged else row[5] or 0,
+                    "phase_encounters": (
+                        records.get("phase_logged", 0)
+                        if all_logged
+                        else (phase_counts.get(row[0], 0) if phase_counts is not None else row[5] or 0)
+                    ),
                     "last_encounter_time": _iso(_parse_time(row[6])),
                     "total_best_dv_sum": records.get("total_best_dv_sum"),
                     "phase_best_dv_sum": records.get("phase_best_dv_sum"),
@@ -1109,7 +1153,7 @@ class DashboardData(ShiniesMixin):
             f"""
             SELECT p.shiny_phase_id, p.start_time, p.end_time, p.encounters, e.data
             FROM shiny_phases p
-            LEFT JOIN encounters e ON e.encounter_id = p.shiny_encounter_id
+            LEFT JOIN encounters e ON e.encounter_id = p.shiny_encounter_id AND e.shiny_phase_id = p.shiny_phase_id
             WHERE p.end_time IS NOT NULL AND {condition}
             ORDER BY p.end_time DESC
             LIMIT 10
@@ -1235,7 +1279,7 @@ class DashboardData(ShiniesMixin):
             f"""
             SELECT p.shiny_phase_id, p.start_time, p.end_time, p.encounters, e.data, {game_column}
             FROM shiny_phases p
-            LEFT JOIN encounters e ON e.encounter_id = p.shiny_encounter_id
+            LEFT JOIN encounters e ON e.encounter_id = p.shiny_encounter_id AND e.shiny_phase_id = p.shiny_phase_id
             WHERE {condition}
             ORDER BY p.shiny_phase_id ASC
             """,

@@ -82,17 +82,34 @@ def assert_space_for_pokemon(in_saved_game: bool = False) -> None:
     )
 
 
-def get_last_box_pokemon() -> PokemonGen2 | None:
-    """:return: The Pokémon in the last occupied slot of the active box (i.e. the newest one.)"""
+def active_box_records() -> tuple[bytes, ...]:
+    """Snapshot occupied slots so a gift can be identified even when the box is reordered."""
     count = get_current_box_count()
-    if count == 0 or count > MONS_PER_BOX:
+    if not 0 < count <= MONS_PER_BOX:
+        return ()
+    symbol, size = "sBoxMons", BOX_STRUCT_LENGTH
+    if context.rom.is_gen1:
+        from modules.pokemon_gen1 import BOX_STRUCT_LENGTH as gen1_size
+
+        symbol, size = "wBoxMon1", gen1_size
+    data = bytes(read_symbol(symbol, size=count * size))
+    return tuple(data[i : i + size] for i in range(0, len(data), size))
+
+
+def get_new_box_pokemon(previous: tuple[bytes, ...]) -> PokemonGen2 | None:
+    # Crystal can insert a new Pokémon at slot zero and shift every previous slot down.
+    # Wait for the old records to line up before trusting the increased count.
+    current = active_box_records()
+    if len(current) != len(previous) + 1:
         return None
-    index = count - 1
+    index = next((i for i in range(len(current)) if current[:i] + current[i + 1 :] == previous), None)
+    if index is None:
+        return None
     if context.rom.is_gen1:
         from modules.pokemon_gen1 import get_box_pokemon_gen1
 
         return get_box_pokemon_gen1(index)
-    data = read_symbol("sBoxMons", offset=index * BOX_STRUCT_LENGTH, size=BOX_STRUCT_LENGTH)
+    data = current[index]
     from modules.game import decode_string
 
     nickname = decode_string(read_symbol("sBoxMonNicknames", offset=index * NAME_LENGTH, size=NAME_LENGTH))

@@ -410,7 +410,7 @@
         const modes = emulator ? liveModes : runOptions?.modes;
         const mode = emulator ? emulator.bot_mode : runOptions?.mode;
         const speed = emulator ? emulator.emulation_speed : runOptions?.speed;
-        if (modes) fillSelect($("bot-mode"), modes.includes(mode) || !mode ? modes : [mode, ...modes], value => value);
+        if (modes) fillSelect($("bot-mode"), modes.includes(mode) || !mode ? modes : [mode, ...modes], value => value === "Start the Game" ? "Start the Game (use a fresh profile)" : value);
         fillSelect($("bot-speed"), speedChoices(), speedText);
         $("bot-speed").title = SPEED_TOOLTIP;
         if (mode !== undefined && document.activeElement !== $("bot-mode")) $("bot-mode").value = mode;

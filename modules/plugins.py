@@ -5,11 +5,11 @@ from typing import TYPE_CHECKING, Iterable, Generator
 from modules.battle_state import BattleOutcome
 from modules.context import context
 from modules.plugin_interface import BotPlugin
-from modules.pokemon import Pokemon
 from modules.runtime import get_base_path
 
 if TYPE_CHECKING:
     from modules.encounter import EncounterInfo
+    from modules.pokemon import Pokemon
     from modules.items import Item
     from modules.modes import BotMode, BotListener
     from modules.profiles import Profile
@@ -89,35 +89,65 @@ def plugin_profile_loaded(profile: "Profile") -> None:
         plugin.on_profile_loaded(profile)
 
 
-def plugin_config_reloaded() -> None:
+def _notify(event: str, *args, may_wait: bool = True) -> Generator:
+    """
+    Calls an event of every plugin. An observer failure must not undo a logged encounter or skip
+    the next observer. A `BotModeError` is a plugin's request to stop the bot, so it is raised
+    again once every plugin has been called.
+
+    :param may_wait: Whether plugins can delay the bot by yielding. If not, or in manual mode, a
+                     plugin's generator only runs up to its first `yield`.
+    """
+    from modules.console import console
+    from modules.modes._interface import BotModeError
+
+    stop_request: BotModeError | None = None
     for plugin in plugins:
-        plugin.on_config_reload()
+        waiting = False
+        try:
+            result = getattr(plugin, event)(*args)
+            if isinstance(result, GeneratorType):
+                if may_wait and context.bot_mode != "Manual":
+                    waiting = True
+                    yield from result
+                else:
+                    next(result, None)
+                    result.close()
+        except BotModeError as error:
+            stop_request = stop_request or error
+        except Exception as error:
+            console.print(f"Plugin {type(plugin).__name__}.{event} failed. {error}", markup=False)
+            console.print_exception()
+            if waiting and context.emulator is not None:
+                # It may have failed between pressing a button and releasing it.
+                context.emulator.reset_held_buttons()
+    if stop_request is not None:
+        raise stop_request
+
+
+def _notify_now(event: str, *args) -> None:
+    for _ in _notify(event, *args, may_wait=False):
+        pass
+
+
+def plugin_config_reloaded() -> None:
+    _notify_now("on_config_reload")
 
 
 def plugin_battle_started(encounter: "EncounterInfo | None") -> Generator:
-    for plugin in plugins:
-        result = plugin.on_battle_started(encounter)
-        if isinstance(result, GeneratorType):
-            yield from result
+    yield from _notify("on_battle_started", encounter)
 
 
 def plugin_wild_encounter_visible(encounter: "EncounterInfo") -> Generator:
-    for plugin in plugins:
-        result = plugin.on_wild_encounter_visible(encounter)
-        if isinstance(result, GeneratorType):
-            yield from result
+    yield from _notify("on_wild_encounter_visible", encounter)
 
 
 def plugin_battle_ended(outcome: "BattleOutcome") -> Generator:
-    for plugin in plugins:
-        result = plugin.on_battle_ended(outcome)
-        if isinstance(result, GeneratorType):
-            yield from result
+    yield from _notify("on_battle_ended", outcome)
 
 
 def plugin_logging_encounter(encounter: "EncounterInfo") -> None:
-    for plugin in plugins:
-        plugin.on_logging_encounter(encounter)
+    _notify_now("on_logging_encounter", encounter)
 
 
 def plugin_pokemon_evolved(evolved_pokemon: "Pokemon") -> Generator:
@@ -161,7 +191,7 @@ def plugin_whiteout() -> Generator:
             yield from result
 
 
-def plugin_judge_encounter(pokemon: Pokemon) -> str | bool:
+def plugin_judge_encounter(pokemon: "Pokemon") -> str | bool:
     for plugin in plugins:
         judgement = plugin.on_judge_encounter(pokemon)
         if judgement is not False:

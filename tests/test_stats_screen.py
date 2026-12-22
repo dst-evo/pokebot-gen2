@@ -73,7 +73,7 @@ class TestSoftResetsLookAtTheGift(unittest.TestCase):
         gift = SimpleNamespace(is_shiny=False, is_egg=is_egg)
         looked_at = []
 
-        def read_gift(_in_box):
+        def read_gift(_in_box, _previous_box):
             return gift
             yield
 

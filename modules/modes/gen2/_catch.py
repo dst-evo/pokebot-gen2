@@ -7,11 +7,13 @@ in battle does not attack, so there is no risk of knocking out the Pokémon that
 
 Questions on the way are answered: 'Give a nickname?' with NO, and if the Pokémon in battle
 faints, the next one that can still battle is sent out. The bot switches to manual mode if it
-runs out of balls, if no Pokémon is left to send out, or if the opponent gets away.
+runs out of balls, if no Pokémon is left to send out, or if the opponent gets away. Only an
+ordinary roamer may get away without stopping the bot, since fleeing is what roamers do.
 """
 
 from typing import Generator
 
+from modules.battle_state import BattleOutcome
 from modules.console import console
 from modules.context import context
 from modules.memory import read_symbol
@@ -24,7 +26,7 @@ from ._battle import (
 from ._menus import answer_yes_no, find_text_on_screen, is_yes_no_menu_visible, select_menu_entry
 from ._party import get_party
 from ._storage import get_current_box_count, get_party_count, has_space_for_pokemon
-from ._util import get_battle_menu_cursor, get_battle_mode, press_and_wait, tap_and_wait, wait_frames
+from ._util import get_battle_menu_cursor, get_battle_mode, get_tilemap, press_and_wait, tap_and_wait, wait_frames
 
 # Item IDs, best ball first. (`constants/item_constants.asm` in pokered / pokecrystal.)
 GEN1_BALLS = {0x02: "Ultra Ball", 0x03: "Great Ball", 0x04: "Poké Ball"}
@@ -91,8 +93,13 @@ def _list_position() -> int:
 
 
 def _is_item_list_open() -> bool:
-    # Both list the items with a 'CANCEL' entry at the end.
-    return get_battle_menu_cursor() is None and find_text_on_screen("CANCEL") is not None
+    if get_battle_menu_cursor() is not None:
+        return False
+    # A full pocket scrolls CANCEL off screen. Crystal draws the pack's header as
+    # twenty consecutive graphics tiles, so searching for its text cannot find it.
+    if context.rom.is_crystal and get_tilemap()[0] == bytes(range(0x28, 0x3C)):
+        return True
+    return find_text_on_screen("CANCEL") is not None
 
 
 def _throw_ball(list_position: int) -> Generator[None, None, bool]:
@@ -150,8 +157,28 @@ def _send_out_next() -> Generator[None, None, bool]:
     return False
 
 
-def catch_wild_battle() -> Generator:
-    """Throws balls until the wild Pokémon in battle is caught, then continues with the bot mode."""
+def stop_if_storage_is_full() -> None:
+    """Switches to manual mode if the next shiny could not be caught, unless the mode changes the box itself."""
+    if (
+        context.bot_mode == "Manual"
+        or has_space_for_pokemon()
+        or getattr(context.bot_mode_instance, "handles_full_box", False)
+    ):
+        return
+    context.message = (
+        "The party and the current PC box are full, so the next shiny could not be caught. "
+        "Switch to a box with space and start the bot again."
+    )
+    console.print(f"[yellow]{context.message}[/]")
+    context.set_manual_mode()
+
+
+def catch_wild_battle(*, may_flee: bool = False) -> Generator:
+    """
+    Throws balls until the wild Pokémon in battle is caught, then continues with the bot mode.
+
+    :param may_flee: Whether to go on with the bot mode, too, if the Pokémon flees.
+    """
     context.emulator.reset_held_buttons()
     caught_before = get_party_count() + get_current_box_count()
     species = None
@@ -223,23 +250,57 @@ def catch_wild_battle() -> Generator:
         context.message = f"Caught {name} after {throws} ball{'s' if throws != 1 else ''}!"
         console.print(f"[bold green]{context.message}[/]")
         yield from _after_catch()
+    elif may_flee and _opponent_fled():
+        context.message = f"{name} fled. Going on with {context.bot_mode}."
+        console.print(context.message, style="yellow", markup=False)
+        yield from wait_frames(1)
     else:
         yield from _stop(f"{name} got away.")
+
+
+def _opponent_fled() -> bool:
+    from ._listeners import get_last_battle_outcome
+
+    # The game records an opponent that flees as a draw. A lost battle must still stop the bot.
+    return get_last_battle_outcome(ran_away=False) is BattleOutcome.Draw
 
 
 def _after_catch() -> Generator:
     from ._battle import handle_after_battle
 
     yield from handle_after_battle()
-    if context.config.battle.save_after_catching:
-        from ._save import save_game
+    if context.config.battle.save_after_catching and not (yield from _save_after_catch()):
+        return
+    # The battle listener leaves this check to the catch, so that the save above comes first.
+    stop_if_storage_is_full()
 
-        yield from save_game()
+
+def _save_after_catch() -> Generator[None, None, bool]:
+    """:return: Whether the game was saved. If not, the bot has stopped in manual mode."""
+    from ._save import save_game
+
+    saved = False
+    try:
+        saved = yield from save_game()
+    except Exception as error:
+        console.print(f"Save attempt failed. {error}", markup=False)
+    if saved:
+        context.bot_mode_instance.on_game_saved()
+        return True
+    context.emulator.reset_held_buttons()
+    message = "Pokémon caught, but the in-game save is unconfirmed. Save manually before continuing."
+    try:
+        context.emulator.create_save_state("CatchRecovery")
+        message += " A CatchRecovery state is in the states folder."
+    except Exception as error:
+        message += f" The recovery state also failed. Keep the game open. {error}"
+    yield from _stop(message)
+    return False
 
 
 def _stop(message: str) -> Generator:
     context.message = message
-    console.print(f"[yellow]{message}[/]")
+    console.print(message, style="yellow", markup=False)
     context.set_manual_mode()
     yield from wait_frames(1)
 

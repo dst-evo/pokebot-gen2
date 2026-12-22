@@ -49,6 +49,17 @@ class BotMode:
         """
         return True
 
+    # A mode may require the player to regain control before another mode takes over.
+    manual_handoff_reason: str | None = None
+
+    def on_start(self) -> None:
+        """Validate a newly selected mode before any listener can schedule game inputs."""
+        pass
+
+    def on_game_saved(self) -> None:
+        """Called after the bot has saved the game on its own, outside this mode's `run()`."""
+        pass
+
     def run(self) -> Generator:
         """
         Contains the actual handling code.

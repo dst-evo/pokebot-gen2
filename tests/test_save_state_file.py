@@ -79,6 +79,53 @@ class TestEmulatorLoadsStateFiles(unittest.TestCase):
         del self.emulator
         gc.collect()
 
+    def test_desktop_and_dashboard_accept_the_same_emulator_outputs(self):
+        from modules.save_import import MigrationError, guess_rom_from_save_state
+        from modules.save_state_file import classify_save
+
+        rom = self.emulator._profile.rom
+        self.emulator.create_save_state()
+        png = (self.work / "current_state.ss1").read_bytes()
+        for content in (png, emulator_state(png)):
+            self.assertEqual(classify_save(content, rom.file, "state.ss1"), "state")
+            self.assertEqual(guess_rom_from_save_state(io.BytesIO(content), rom), (rom, content, None))
+        for size in (32768, 32816):
+            battery = bytes(size)
+            self.assertEqual(guess_rom_from_save_state(io.BytesIO(battery), rom), (rom, None, battery))
+        wrong = types.SimpleNamespace(file=self.work / "wrong.gb")
+        wrong.file.write_bytes(b"different revision")
+        with self.assertRaisesRegex(MigrationError, "another ROM"):
+            guess_rom_from_save_state(io.BytesIO(png), wrong)
+        with self.assertRaises(MigrationError):
+            guess_rom_from_save_state(io.BytesIO(b"too short"), rom)
+
+    def test_same_second_state_and_battery_backups_keep_their_contents(self):
+        from modules.web.save_states import describe_state
+
+        saves = self.work / "saves"
+        saves.mkdir(exist_ok=True)
+        manual = saves / "2026-12-20_10-10-10_before-load.sav"
+        manual.write_bytes(b"original")
+        with (
+            mock.patch("modules.libmgba.time.strftime", return_value="2026-12-21_11-11-11"),
+            mock.patch("modules.libmgba.SAVE_BACKUPS_TO_KEEP", 2),
+        ):
+            for n in range(3):
+                self.emulator.write_bytes(0xC000, bytes([n]))
+                self.emulator.create_save_state("Shiny_Pidgey")
+                self.emulator._current_save_path.write_bytes(bytes([n]))
+                self.emulator.backup_current_save_game()
+        self.assertEqual(manual.read_bytes(), b"original")
+        self.assertCountEqual([p.read_bytes() for p in saves.glob("2026-12-21*.sav")], [bytes([1]), bytes([2])])
+        states = list((self.work / "states").glob("*Shiny_Pidgey.ss1"))
+        self.assertEqual(len(states), 3)
+        values = []
+        for path in states:
+            self.assertEqual(describe_state(path)["shiny_species"], "Pidgey")
+            self.emulator.load_save_state(path.read_bytes())
+            values.append(self.emulator.read_bytes(0xC000, 1)[0])
+        self.assertCountEqual(values, [0, 1, 2])
+
     def test_a_state_file_is_loaded(self):
         self.emulator.write_bytes(0xC000, b"\x42")
         self.emulator.create_save_state("Test")

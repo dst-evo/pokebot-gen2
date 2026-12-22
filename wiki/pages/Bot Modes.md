@@ -29,8 +29,13 @@ picked once a save is loaded.
   the Pokémon gets away. With `auto_catch: false` in [`battle.yml`](Configuration%20-%20Overview.md) (or **Stop**
   on the dashboard's Settings page) it switches to Manual mode right away, and you catch it yourself. Soft
   Resets and Rock Smash always switch to Manual mode, since the next reset would lose the Pokémon.
-- **Trainer battles:** not handled. The bot switches to Manual mode. Only Start the Game fights them (the rival
-  battle), with the lead's strongest move.
+- **Roamers** on English Crystal Rev 1 use the same catch and block settings. The bot checks the roaming
+  battle marker and species (Raikou or Entei). If one flees, the bot goes on hunting.
+  Shinies take priority. Every other revision keeps its existing shiny and custom-filter rules.
+- **Trainer battles** stop in Manual outside Start the Game and active rematch rounds.
+- **After a catch**, if `save_after_catching` is on and the save cannot be confirmed, the bot pauses in Manual
+  and tries to create a `CatchRecovery` state. Save manually before continuing. If the state also failed,
+  keep the emulator open.
 - **Space:** the bot checks that the party or the current PC box has room after every wild battle, after every
   soft reset, and when Spin or Headbutt starts. If both are full, the game would not let you catch or receive
   anything. Spin and Training then walk to the closest Pokémon Center, switch to the first PC box with space
@@ -56,25 +61,29 @@ encounter tiles instead. It keeps the name Spin because it does the same job.
 **Setup:** stand in tall grass or in a cave from which a Pokémon Center can be reached on foot, with the Pokémon
 you want to train first in the party. Then start the mode.
 
-The bot walks back and forth like Spin, but fights the wild Pokémon with the first Pokémon in the party (the
-counterpart of the Gen 3 bot's Level Grind mode). Each turn it picks the attacking move that should do the most
+By default, Training fights with the lead. Choose **Lowest eligible level** in Settings or set
+`training_strategy: lowest_level` in `battle.yml` to switch once at the beginning of each ordinary wild fight.
+Ties follow party order. Eggs, fainted Pokémon, teammates below the HP threshold and those with no allowed
+attacking move with PP are skipped. Switching uses a turn. The party order stays unchanged.
+
+Each turn the bot picks the attacking move that should do the most
 damage, from its power, accuracy, same-type bonus and type effectiveness (Gen 1's own move types and type chart
 are used in Gen 1).
 
-When the first Pokémon is below `hp_threshold` percent of its HP, has fainted or has no PP left for its attacking
-moves, the bot walks to the closest Pokémon Center (around grass where it can), lets the nurse heal the party and
+When the lead needs healing (or, with `lowest_level`, no teammate is eligible), the bot walks to the closest Pokémon Center (around grass where it can), lets the nurse heal the party and
 walks back to the spot where the mode was started. If the party blacks out, it walks back from wherever the game
 puts the player.
 
-Shinies and custom filter matches are not fought: the bot catches them (or switches to Manual mode with
-`auto_catch: false`), as in every other mode. Trainer
-battles are not handled either, so pick a spot where no trainer can see the path to the Pokémon Center.
+Shinies, verified roamers and custom filter matches still use the catch settings. Choose a path to the
+Pokémon Center away from trainers. Outside an active rematch round, trainer battles pause in Manual.
 
 These [`battle.yml`](Configuration%20-%20Overview.md) settings apply:
 
 | Setting                     | Default | What it does in Training                                                                 |
 |-----------------------------|---------|------------------------------------------------------------------------------------------|
-| `hp_threshold`              | `20`    | Go and heal once the first Pokémon has less than this percentage of its HP.              |
+| `hp_threshold` | `20` | With `lead`, walk to the Pokémon Center when the lead's HP drops below this percentage. With `lowest_level`, the least HP a teammate needs to be trained. |
+| `training_strategy` | `lead` | Train the lead or choose `lowest_level` at the start of a wild fight. |
+| `switch_strategy` | `first_available` | When a replacement is needed, use the first available teammate or `lowest_level`. |
 | `new_move`                  | `stop`  | A Pokémon wants to learn a fifth move: `stop` (Manual mode), `cancel` (don't learn it), `learn_best` (replace the weakest move if the new one hits harder). |
 | `stop_evolution`            | `true`  | Cancel evolutions (by pressing B) or let them happen.                                    |
 | `faint_action`              | `flee`  | The Pokémon in battle fainted: `flee`, `rotate` (send out the next Pokémon that can fight) or `stop`. |
@@ -170,8 +179,16 @@ with the same RNG handling as Soft Resets. It stops if no Pokémon appears after
 ## 🎬 Start the Game (Crystal)
 
 **Setup:** a Crystal profile, and the names and starter in [`new_game.yml`](../../modules/config/templates/new_game.yml)
-(copied to `profiles/` on the first start). No save is needed: the bot starts a new game. A save file that is
-already in the profile is overwritten when the bot saves for the first time.
+(copied to `profiles/` on the first start). **Use a fresh profile.** The bot stops in Manual if a battery save, a state or
+uncertain progress could be lost. This applies to the dashboard, desktop and headless launches. A run that was still
+in this mode when the bot stopped carries on, also after updating from a version that kept no progress marker.
+
+To intentionally replace an existing Crystal game, start the bot once with
+`python pokebot.py MyCrystal --bot-mode "Start the Game" --replace-save`, substituting your profile name.
+This writes a verified copy of the original game files under `profiles/MyCrystal/backups/before_new_game_*/`
+before opening the emulator. The permission applies to that launch only and cannot be combined with
+`--resume`. To restore, stop the bot, set the current save and state aside and copy the backed-up files back
+into that profile. A leftover current state would take priority over a restored battery.
 
 The bot plays the start of the game until you can catch Pokémon:
 
@@ -195,10 +212,13 @@ Wild Pokémon on the way are run from, unless they are shiny or match a custom c
 with the Poké Balls once there are any (before that, or with `auto_catch: false`, the bot switches to Manual
 mode). Phone calls and other texts are confirmed.
 
-**Stopping and going on:** every step is worked out from the game's progress, so you can stop the bot, load a save
-or a save state from anywhere in between, and start the mode again: it goes on with the next step. While it is
-soft resetting for the starter, it keeps a `start_the_game_soft_resets.txt` file in the profile, so that a restart
-loads the save in front of the Poké Ball instead of starting another new game.
+**Stopping and going on:** The mode records the trainer and save it started. It can continue its own early story
+from a matching state. During a starter hunt it can select CONTINUE on a matching save. If the saved game
+cannot be verified, use Manual. Missing CONTINUE never falls back to starting over.
+
+A resumed starter attempt checks the gift before resetting. A match or an unreadable gift pauses in Manual.
+When restoring from a replacement backup, set aside any newer `start_the_game_*.txt` markers as well.
+An unusual Crystal battery size also triggers a backup before mGBA can resize it.
 
 **How long it takes:** without the shiny starter, the whole run takes about 150,000 frames (about 40 minutes at
 1×). A shiny starter is 1 in 8,192 per reset, and a reset takes about 2,100 frames (35 seconds at 1×), so it takes

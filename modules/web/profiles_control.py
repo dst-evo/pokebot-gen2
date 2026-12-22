@@ -34,7 +34,8 @@ from typing import Callable
 
 from aiohttp import web
 
-from modules.save_state_file import PNG_SIGNATURE, SaveStateError, state_from_png
+from modules.save_state_file import SaveStateError, classify_save, open_backup
+from modules.stats_paths import detach_stats, shared_stats_owner, stats_database_path
 from modules.web.control import ConfigError, RunOptions, Services, _write_atomically, run_after_reply
 
 TRASH_DIRECTORY_NAME = "_trash"
@@ -43,7 +44,8 @@ PROFILE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\-]{0,39}$")
 TRASH_NAME = re.compile(r"^(?P<name>[^/\\]+?)__(?P<stamp>\d{8}-\d{6})$")
 DOWNLOAD_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.\-]{0,80}\.(sav|ss[0-9])$")
 MAX_UPLOAD_SIZE = 384 * 1024
-STATS_FILES = ("stats.db", "stats.db-wal", "stats.db-shm", "stats.db-journal")
+# An independent profile copy should never inherit another database's rollback files.
+STATS_FILES = ("stats.db", "stats.db-wal", "stats.db-shm", "stats.db-journal", "stats_v*.db", ".stats-backup-*")
 # The services that read the profile when they start, in the order they are restarted: this helper
 # comes last, because stopping it also ends systemctl (it runs in the helper's process group).
 PROFILE_SERVICES = ("pokebot", "pokebot-dashboard", "pokebot-control")
@@ -91,11 +93,6 @@ def list_bot_roms() -> list[RomInfo]:
         RomInfo(rom.file, rom.game_name, rom.game_code, rom.revision, str(rom.language))
         for rom in sorted(roms, key=lambda r: r.file.name.lower())
     ]
-
-
-def _crc32_of(path: Path) -> int:
-    with open(path, "rb") as handle:
-        return binascii.crc32(handle.read())
 
 
 def _size_of(path: Path) -> int:
@@ -189,19 +186,15 @@ class Profiles:
 
     def _shared_databases(self) -> dict[str, str]:
         """Profiles that write into another profile's stats database (`shared_stats_database`)."""
-        from ruamel.yaml import YAML
-
         result = {}
         for name in self.names():
-            file = self.profiles_path / name / "logging.yml"
-            if not file.is_file():
-                continue
             try:
-                value = (YAML(typ="safe").load(file.read_text(encoding="utf-8")) or {}).get("shared_stats_database")
+                owner = shared_stats_owner(self.profiles_path / name)
             except Exception:
+                # One invalid logging file should not hide the other profiles.
                 continue
-            if isinstance(value, str) and value.strip():
-                result[name] = value.strip()
+            if owner and owner != name:
+                result[name] = owner
         return result
 
     # --- Listing -------------------------------------------------------------------------------
@@ -236,7 +229,7 @@ class Profiles:
                     "last_played": _modified(path / "current_state.ss1"),
                     "has_save": (path / "current_save.sav").is_file(),
                     "has_state": (path / "current_state.ss1").is_file(),
-                    "has_stats": (path / "stats.db").is_file(),
+                    "has_stats": (self.profiles_path / shared.get(name, name) / "stats.db").is_file(),
                     "save_backups": len(saves),
                     "states": len(states),
                     "size": _size_of(path),
@@ -336,22 +329,10 @@ class Profiles:
     def _classify_upload(self, upload: dict, rom: RomInfo | None) -> tuple[str, bytes]:
         """Whether an upload is a save game ("save") or an mGBA save state ("state"), and its bytes."""
         content, file_name = self._decode_upload(upload)
-        if content.startswith(PNG_SIGNATURE):
-            try:
-                state_data = state_from_png(content)
-            except SaveStateError as error:
-                raise ConfigError(f"{file_name}: {error}") from error
-            if state_data is None:
-                raise ConfigError(f"{file_name} is a picture, but not an mGBA save state.")
-            self._check_state_rom(state_data, rom)
-            return "state", content
-        if len(content) >= 8 and content[1:4] == b"\x00\x40\x00":
-            # A raw mGBA Game Boy state: its version is 0x004000xx (little-endian).
-            self._check_state_rom(content, rom)
-            return "state", content
-        if 8 * 1024 <= len(content) <= 160 * 1024:
-            return "save", content
-        raise ConfigError(f"{file_name} is neither a save game (.sav, 32 KB) nor an mGBA save state (.ss0-.ss9).")
+        try:
+            return classify_save(content, rom.file if rom else None, file_name), content
+        except SaveStateError as error:
+            raise ConfigError(f"{file_name}: {error}") from error
 
     @staticmethod
     def _decode_upload(upload: dict) -> tuple[bytes, str]:
@@ -366,17 +347,6 @@ class Profiles:
             raise ConfigError(f"{file_name} is too big for a Game Boy save game or save state.")
         return content, file_name
 
-    @staticmethod
-    def _check_state_rom(state_data: bytes, rom: RomInfo | None) -> None:
-        if rom is None:
-            raise ConfigError("This profile's ROM is not in roms/, so a save state for it cannot be checked.")
-        # mGBA's Game Boy states start with a version and the CRC32 of the ROM they belong to.
-        state_crc = int.from_bytes(state_data[4:8], "little")
-        if state_crc != _crc32_of(rom.file):
-            raise ConfigError(
-                f"This save state was made with another ROM than {rom.file.name}. Pick the ROM it belongs to."
-            )
-
     def duplicate(self, source: str, name: str, with_stats: bool) -> dict:
         source_path = self._existing(source)
         name = self._check_new_name(name)
@@ -385,9 +355,11 @@ class Profiles:
         shutil.rmtree(temporary, ignore_errors=True)
         try:
             shutil.copytree(source_path, temporary, ignore=shutil.ignore_patterns(*STATS_FILES, "__pycache__"))
-            if with_stats and (source_path / "stats.db").is_file():
+            detach_stats(source_path, temporary)
+            database = stats_database_path(source_path) if with_stats else None
+            if database is not None and database.is_file():
                 # The bot may be writing to it, so copy it the way SQLite does a backup.
-                source_db = sqlite3.connect(f"{(source_path / 'stats.db').as_uri()}?mode=ro", uri=True, timeout=10)
+                source_db = sqlite3.connect(f"{database.resolve().as_uri()}?mode=ro", uri=True, timeout=10)
                 target_db = sqlite3.connect(temporary / "stats.db")
                 try:
                     source_db.backup(target_db)
@@ -456,15 +428,13 @@ class Profiles:
         current_save = path / "current_save.sav"
         current_state = path / "current_state.ss1"
         if kind == "save" and current_save.is_file() and current_save.stat().st_size > 0:
-            (path / "saves").mkdir(exist_ok=True)
-            target = path / "saves" / now.strftime("%Y-%m-%d_%H-%M-%S_before-load.sav")
-            shutil.copy2(current_save, target)
-            kept.append(f"saves/{target.name}")
+            with open_backup(path / "saves", now.strftime("%Y-%m-%d_%H-%M-%S"), "_before-load.sav") as backup:
+                backup.write(current_save.read_bytes())
+                kept.append(f"saves/{Path(backup.name).name}")
         if current_state.is_file():
-            (path / "states").mkdir(exist_ok=True)
-            target = path / "states" / now.strftime("before-load_%Y-%m-%d_%H-%M-%S.ss1")
-            shutil.copy2(current_state, target)
-            kept.append(f"states/{target.name}")
+            with open_backup(path / "states", now.strftime("before-load_%Y-%m-%d_%H-%M-%S"), ".ss1") as backup:
+                backup.write(current_state.read_bytes())
+                kept.append(f"states/{Path(backup.name).name}")
 
         if kind == "save":
             _write_bytes_atomically(current_save, content)

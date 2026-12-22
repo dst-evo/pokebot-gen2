@@ -60,13 +60,13 @@ Python and runs the games in `libmgba`, the mGBA emulator library. It's built on
 | Mode            | Gen 2   | Gen 1 | How to set it up | What the bot does |
 |-----------------|:-------:|:-----:|------------------|-------------------|
 | **Spin**        | ✅ | ✅ | Stand in grass or a cave. | Walks back and forth between two encounter tiles and runs from non-shinies. |
-| **Training**    | ✅ | ✅ | Stand in grass near a Pokémon Center, with the Pokémon to train first in the party. | Walks back and forth and fights wild Pokémon with the lead. When it's low on HP (`hp_threshold`), fainted or out of PP, walks to the closest Pokémon Center, heals and walks back. Shinies still stop the bot. |
+| **Training**    | ✅ | ✅ | Stand in grass near a Pokémon Center, with the Pokémon to train first in the party. | Trains the lead by default. Set `training_strategy: lowest_level` to spread experience across eligible teammates. When it's low on HP (`hp_threshold`), fainted or out of PP, walks to the closest Pokémon Center, heals and walks back. Shinies still stop the bot. |
 | **Soft Resets** | ✅ | ✅ | Save facing a gift Pokémon, the person giving it, or a stationary Pokémon. | Loads the save, presses A until a battle starts or a Pokémon joins the party, checks it, then resets. |
 | **Catch and Check Stats** | ❌ | ✅ | Save facing a Gen 1 legendary, with a free party slot and a ball (best: a Master Ball). | Catches it, opens its stats screen, works out the DVs from the stats and resets unless it would be shiny in Gen 2. [More](wiki/pages/Bot%20Modes.md#-catch-and-check-stats-gen-1) |
 | **Fishing**     | ✅ | ✅ | Stand facing water. | Casts the best rod you own over and over. |
 | **Headbutt**    | ✅ | ❌ | Stand facing a tree. | Headbutts the tree over and over. |
 | **Rock Smash**  | ✅ | ❌ | Save facing a breakable rock on a map with Rock Smash encounters. | Smashes the rock, then soft resets to get it back. |
-| **Start the Game** | Crystal | ❌ | Set the names and starter in `new_game.yml`. No save needed. | Starts a new game, names the player and rival, picks the starter (soft resetting for a shiny), gets the Mystery Egg, trains to level 7, fights the rival, brings the egg to Prof. Elm, skips the catching tutorial, then saves and starts Spin next to Cherrygrove City. [More](wiki/pages/Bot%20Modes.md#-start-the-game-crystal) |
+| **Start the Game** | Crystal | ❌ | **Use a fresh profile.** Replacing a save overwrites the old game. Set names and starter in `new_game.yml`. | Starts a new game, names the player and rival, picks the starter (soft resetting for a shiny), gets the Mystery Egg, trains to level 7, fights the rival, brings the egg to Prof. Elm, skips the catching tutorial, then saves and starts Spin next to Cherrygrove City. [More](wiki/pages/Bot%20Modes.md#-start-the-game-crystal) |
 | **Manual**      | ✅ | ✅ | Play yourself. | Watches and logs encounters. |
 
 <!-- IMAGE PLACEHOLDER: Save as wiki/images/readme/bot-modes.png, then replace this block with:
@@ -98,9 +98,27 @@ Python and runs the games in `libmgba`, the mGBA emulator library. It's built on
   on any box change) and walk back. The other modes stop with a message.
 - **Training settings** live in `battle.yml`: `hp_threshold`, `faint_action`, `lead_cannot_battle_action`,
   `new_move` (`stop`, `cancel` or `learn_best`; the default `stop` pauses at every fifth move), `stop_evolution`
-  and `banned_moves`. Only the lead is trained.
-- **Trainers:** the bot doesn't fight trainer battles. Walk to the hunting spot yourself, and for Training pick a
-  spot where no trainer sees the path to the Pokémon Center.
+  and `banned_moves`. Training defaults to the lead. The optional `lowest_level` training strategy switches once
+  at the start of ordinary wild battles. `switch_strategy` controls replacements after a faint or exhausted moves.
+- **Trainer battles** are automated during Start the Game and active Crystal rematch rounds. Other trainer
+  battles stop in Manual.
+- **Roaming Raikou and Entei** use the catch settings on English Crystal Rev 1. A scripted encounter with
+  the same species does not trigger this rule. The catch block list applies to roamers and shinies.
+- **If saving after a catch fails**, the bot stops in Manual and tries to keep a `CatchRecovery` state.
+  Save in-game before restarting. Keep the emulator open if the recovery write also failed.
+
+### Save protection and updates
+
+Start the Game pauses on existing or uncertain progress. Use a fresh profile. See the
+[one-run replacement and restore instructions](wiki/pages/Bot%20Modes.md#-start-the-game-crystal)
+before deliberately replacing a Crystal save.
+
+For zip installations the updater checks the staged release before replacing packaged files. Leave
+`.pokebot-update` in place until the next launch succeeds. If installation or the first startup is interrupted,
+close other bot instances and run `python pokebot.py` again to restore the previous files. After a locked-file
+or disk-space error, close the process using the files or free space first. The updater leaves profiles,
+ROMs, local plugins and configuration in place. Python packages installed by pip belong to the environment
+and are outside this rollback.
 
 ## 🌟 How shinies work in Gen 1 and Gen 2
 
@@ -162,7 +180,7 @@ Options for `dashboard.py`:
 |----------------|-------------|---------|
 | `--host`       | `127.0.0.1` | `0.0.0.0` makes the dashboard reachable from your phone or other devices on your network |
 | `--port`       | `8889`      | Port to listen on |
-| `--database`   | profile's   | Read a different `stats.db` |
+| `--database`   | profile's configured database | Override the local or shared `stats.db` |
 | `--no-browser` | off         | Don't open a browser tab |
 | `--password-file` | `profiles/_dashboard_password` | If this file holds a password, the dashboard asks for it (once per browser). Without it, anyone who can reach the dashboard can use it. |
 | `--allowed-host` | none      | A host name the dashboard is opened with, besides IP addresses, `localhost` and the machine's name (e.g. behind a reverse proxy). Other names are refused (DNS rebinding). Repeatable. |

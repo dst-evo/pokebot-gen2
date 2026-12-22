@@ -11,6 +11,8 @@ This module only uses the standard library, so the dashboard's control helper ca
 """
 
 import zlib
+from pathlib import Path
+from typing import BinaryIO
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
@@ -52,3 +54,33 @@ def emulator_state(content: bytes) -> bytes:
     if state is None:
         raise SaveStateError("This file is a picture, but there is no save state in it.")
     return state
+
+
+def classify_save(content: bytes, rom_path: Path | None, filename: str) -> str:
+    """Identify a Game Boy battery save or validate a raw/PNG mGBA state against the selected ROM."""
+    state = emulator_state(content)
+    if len(state) >= 8 and state[1:4] == b"\x00\x40\x00":
+        if rom_path is None:
+            raise SaveStateError("This profile's ROM is not in roms/, so a save state for it cannot be checked.")
+        if int.from_bytes(state[4:8], "little") != zlib.crc32(rom_path.read_bytes()):
+            raise SaveStateError(
+                f"This save state was made with another ROM than {rom_path.name}. Pick its original ROM."
+            )
+        return "state"
+    # Battery saves have no ROM identifier. Some emulators append real-time clock data.
+    if not content.startswith(PNG_SIGNATURE) and not Path(filename).suffix.lower().startswith(".ss"):
+        if 8 * 1024 <= len(content) <= 160 * 1024:
+            return "save"
+    raise SaveStateError("Expected a Game Boy save game (.sav) or mGBA save state (.ss0-.ss9).")
+
+
+def open_backup(directory: Path, stem: str, suffix: str) -> BinaryIO:
+    """Reserve a new backup even when several saves share a timestamp."""
+    directory.mkdir(exist_ok=True)
+    number = 0
+    while True:
+        sequence = f"-{number:04d}" if number else ""
+        try:
+            return (directory / f"{stem}{sequence}{suffix}").open("xb")
+        except FileExistsError:
+            number += 1

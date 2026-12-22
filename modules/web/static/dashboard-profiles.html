@@ -310,7 +310,7 @@
     function askDuplicate(profile) {
         openPopup(`Duplicate ${profile.name}`, `
             ${nameField("dup-name", "Name of the copy", `${profile.name}-copy`)}
-            <label class="check"><input type="checkbox" id="dup-stats"> Copy the stats database too (otherwise the copy starts with empty stats)</label>
+            <label class="check"><input type="checkbox" id="dup-stats"> Copy the current stats into an independent database. Leave unchecked to start with empty stats. Either way, the copy stops sharing stats.</label>
             <p class="muted">Copies the save, the states, the save backups and the profile's own config files.</p>`,
             [{label: "Duplicate", kind: "primary", action: async () => {
                 const result = await controlRequest("profiles/duplicate", {source: profile.name, name: $("dup-name").value, with_stats: $("dup-stats").checked});

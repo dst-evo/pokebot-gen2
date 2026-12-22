@@ -61,8 +61,8 @@ class BotPlugin:
 
     def on_battle_started(self, encounter: "EncounterInfo | None") -> Generator | None:
         """
-        This is called once the game entered battle mode, so when the screen has faded
-        to black.
+        Game Boy battles announce once the intro text or battle menu confirms the opponent.
+        A restored pending wild encounter skips both start and visible notifications.
 
         :param encounter: Information about the encounter if this is a wild Pokémon
                           encounter, otherwise (in trainer battles) None.
@@ -88,9 +88,8 @@ class BotPlugin:
 
     def on_battle_ended(self, outcome: "BattleOutcome") -> Generator | None:
         """
-        This is called once a battle has ended. At this point, the game is still in battle
-        mode and not yet in the overworld. It's just the point at which the outcome of the
-        battle is known.
+        Game Boy battles announce the result as battle mode ends. For wild encounters the
+        stats outcome is already recorded. A new party or box member means BattleOutcome.Caught.
 
         :param outcome: How the battle ended, e.g. won, lost, ran away, ...
         :return: This _may_ return a Generator (so you can use `yield` inside here), in

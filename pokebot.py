@@ -9,7 +9,15 @@ import signal
 import sys
 from dataclasses import dataclass
 
-from modules.last_run import EMULATION_SPEEDS
+if __name__ == "__main__" and not getattr(sys, "frozen", False):
+    # Recovery must run even if a previous process stopped while swapping modules/.
+    from installation import before_start, startup_succeeded
+
+    if before_start(pathlib.Path(__file__).resolve().parent, launching=not {"--help", "-h"}.intersection(sys.argv[1:])):
+        print("Restored the previous installation after an interrupted or failed update.", flush=True)
+        os.execv(sys.executable, [sys.executable, *sys.argv])
+
+from modules.last_run import EMULATION_SPEEDS, load_last_run
 from modules.runtime import get_base_path
 from modules.version import pokebot_name, pokebot_version
 
@@ -52,6 +60,7 @@ class StartupSettings:
     resume: bool
     always_on_top: bool
     config_path: str
+    replace_save: bool = False
 
 
 def directory_arg(value: str) -> pathlib.Path:
@@ -119,6 +128,11 @@ def parse_arguments(bot_mode_names: list[str]) -> StartupSettings:
     )
     parser.add_argument("-d", "--debug", action="store_true", help="Enable extra debug options and a debug menu.")
     parser.add_argument("-c", "--config", type=directory_arg, dest="config_path", help=argparse.SUPPRESS)
+    parser.add_argument(
+        "--replace-save",
+        action="store_true",
+        help="Back up the named Crystal profile and allow Start the Game to replace its save once. Use a fresh profile to keep playing the old game.",
+    )
     args = parser.parse_args()
 
     preselected_profile: Profile | None = None
@@ -137,6 +151,14 @@ def parse_arguments(bot_mode_names: list[str]) -> StartupSettings:
     elif args.headless:
         parser.error(f"--headless needs the name of a profile to start. {describe_profile_names()}")
 
+    if args.replace_save and (
+        preselected_profile is None
+        or not preselected_profile.rom.is_crystal
+        or args.bot_mode != "Start the Game"
+        or args.resume
+    ):
+        parser.error('--replace-save requires a Crystal profile and --bot-mode "Start the Game" without --resume.')
+
     return StartupSettings(
         profile=preselected_profile,
         debug=bool(args.debug),
@@ -150,6 +172,7 @@ def parse_arguments(bot_mode_names: list[str]) -> StartupSettings:
         resume=bool(args.resume),
         always_on_top=bool(args.always_on_top),
         config_path=args.config_path,
+        replace_save=args.replace_save,
     )
 
 
@@ -204,7 +227,23 @@ if __name__ == "__main__":
 
     signal.signal(signal.SIGTERM, sigterm_handler)
 
-    startup_settings = parse_arguments(get_bot_mode_names())
+    def confirm_update() -> None:
+        if can_update_and_install_dependencies and not getattr(sys, "frozen", False):
+            startup_succeeded(get_base_path())
+
+    try:
+        startup_settings = parse_arguments(get_bot_mode_names())
+    except SystemExit:
+        # A mistyped argument says nothing about the update.
+        confirm_update()
+        raise
+    if startup_settings.headless:
+        from modules.gui.headless import PokebotHeadless
+    else:
+        from modules.gui import PokebotGui
+    # All code has loaded by now. What follows waits for the user, who may close the bot, or
+    # depends on the profile. Neither is a reason to go back to the previous version.
+    confirm_update()
     console.print(f"Starting [bold cyan]{pokebot_name} {pokebot_version}![/]")
 
     if can_update_and_install_dependencies and not (get_base_path() / ".git").is_dir():
@@ -217,12 +256,8 @@ if __name__ == "__main__":
             run_updater()
 
     if startup_settings.headless:
-        from modules.gui.headless import PokebotHeadless
-
         gui = PokebotHeadless(on_exit)
     else:
-        from modules.gui import PokebotGui
-
         # Previously, theming could _only_ be disabled through an environment flag. Now, it can
         # be disabled using a command-line argument but for backward-compatibility reasons we
         # accept either.
@@ -241,14 +276,22 @@ if __name__ == "__main__":
     context.profile = profile
     context.config.load(profile.path, strict=False)
     set_rom(profile.rom)
-    context.emulator = LibmgbaEmulator(profile, gui.on_frame)
+    from modules.modes.gen2._story_save import backup_before_new_game, has_unexpected_battery_size
+
+    if startup_settings.replace_save or (profile.rom.is_crystal and has_unexpected_battery_size(profile.path)):
+        # Opening a truncated save can extend it, even if the first frame immediately stops in Manual.
+        try:
+            backup = backup_before_new_game(profile.path)
+        except OSError as error:
+            sys.exit(f"Startup cancelled. Could not back up the original game. {error}")
+        console.print(f"Original game backed up to {backup}", markup=False)
+        context.replace_save_once = startup_settings.replace_save
+    context.emulator = LibmgbaEmulator(profile, gui.on_frame, load_current_state=not startup_settings.replace_save)
     context.audio = not startup_settings.no_audio
     context.video = not startup_settings.no_video
     bot_mode, emulation_speed = startup_settings.bot_mode, startup_settings.emulation_speed
+    last_run = load_last_run(profile.path)
     if startup_settings.resume:
-        from modules.last_run import load_last_run
-
-        last_run = load_last_run(profile.path)
         if last_run is not None and last_run.bot_mode in get_bot_mode_names():
             bot_mode, emulation_speed = last_run.bot_mode, last_run.emulation_speed
             speed_text = "unthrottled" if emulation_speed == 0 else f"{emulation_speed}x"
@@ -268,6 +311,7 @@ if __name__ == "__main__":
     context.emulation_speed = emulation_speed
     context.debug = startup_settings.debug and not startup_settings.headless
     context.bot_mode = bot_mode
+    context.resume_story_once = bot_mode == "Start the Game" and last_run is not None and last_run.bot_mode == bot_mode
     context.remember_last_run = True
     context.save_last_run()
     context.gui = gui

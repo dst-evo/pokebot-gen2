@@ -24,7 +24,9 @@ def make_encounter(value: EncounterValue):
         species_name_for_stats="Cyndaquil",
         is_shiny=value is EncounterValue.Shiny,
     )
-    return SimpleNamespace(pokemon=pokemon, value=value, battle_action=None, catch_filters_result=None, type=None)
+    return SimpleNamespace(
+        pokemon=pokemon, value=value, is_repeat=False, battle_action=None, catch_filters_result=None, type=None
+    )
 
 
 class TestHandleEncounter(unittest.TestCase):
@@ -36,8 +38,9 @@ class TestHandleEncounter(unittest.TestCase):
             reload_file=mock.Mock(),
         )
 
-        def set_manual_mode():
+        def set_manual_mode(*, notify=True):
             self.manual_calls += 1
+            self.last_notify = notify
 
         patches = [
             mock.patch.object(context, "config", self.config),
@@ -52,6 +55,67 @@ class TestHandleEncounter(unittest.TestCase):
         for patch in patches:
             patch.start()
             self.addCleanup(patch.stop)
+
+    def test_pending_targets_pause_instead_of_fighting_or_fleeing(self):
+        for value in (EncounterValue.Shiny, EncounterValue.CustomFilterMatch):
+            restored = make_encounter(value)
+            restored.is_repeat = True
+            with mock.patch("modules.gui.desktop_notification.desktop_notification") as alert:
+                action = handle_encounter(restored, enable_auto_battle=True)
+                self.assertEqual(action, BattleAction.CustomAction)
+                alert.assert_not_called()
+                self.assertFalse(self.last_notify)
+        self.assertEqual(self.manual_calls, 2)
+
+    def test_only_confirmed_roaming_battles_trigger_the_new_rule(self):
+        from modules.battle_state import EncounterType
+        from modules.encounter import judge_encounter
+        from modules.roms import ROMLanguage
+
+        self.config.catch_block = SimpleNamespace(block_list=[])
+        rom = SimpleNamespace(is_crystal=True, language=ROMLanguage.English, revision=1)
+        with mock.patch.object(context, "profile", SimpleNamespace(rom=rom)):
+            for species, name in ((243, "Raikou"), (244, "Entei")):
+                mon = SimpleNamespace(
+                    species_id=species, species=SimpleNamespace(name=name), species_name_for_stats=name, is_shiny=False
+                )
+                for kind in (EncounterType.Land, EncounterType.Gift, EncounterType.Static):
+                    self.assertEqual(judge_encounter(mon, False, kind), EncounterValue.Trash)
+                self.assertEqual(judge_encounter(mon, False, EncounterType.Roamer), EncounterValue.Roamer)
+                self.config.catch_block.block_list = [name]
+                self.assertEqual(judge_encounter(mon, "filter", EncounterType.Roamer), EncounterValue.RoamerOnBlockList)
+                mon.is_shiny = True
+                self.assertEqual(judge_encounter(mon, False, EncounterType.Roamer), EncounterValue.ShinyOnBlockList)
+                self.config.catch_block.block_list = []
+                self.assertEqual(judge_encounter(mon, False, EncounterType.Roamer), EncounterValue.Shiny)
+            mon.is_shiny = False
+            for rom.is_crystal, rom.revision, mon.species_id in ((False, 1, 243), (True, 0, 243), (True, 1, 245)):
+                self.assertEqual(judge_encounter(mon, False, EncounterType.Roamer), EncounterValue.Trash)
+
+    def test_roamer_catch_first_export_block_and_restoration(self):
+        from modules.battle_state import EncounterType
+
+        encounter = make_encounter(EncounterValue.Roamer)
+        encounter.type = EncounterType.Roamer
+        encounter.export_filename = None
+        encounter.pokemon.species_id = 243
+        with (
+            mock.patch("modules.encounter.is_verified_roamer", return_value=True),
+            mock.patch("modules.encounter._save_pokemon_file", return_value="roamer.pk2") as export,
+            mock.patch.object(context, "stats") as stats,
+        ):
+            stats.has_seen_roamer.return_value = False
+            self.assertEqual(handle_encounter(encounter), BattleAction.Catch)
+            self.assertEqual(encounter.export_filename, "roamer.pk2")
+            encounter.export_filename = None
+            stats.has_seen_roamer.return_value = True
+            self.assertEqual(handle_encounter(encounter), BattleAction.Catch)
+            encounter.is_repeat = True
+            self.assertEqual(handle_encounter(encounter), BattleAction.CustomAction)
+            encounter.is_repeat = False
+            encounter.value = EncounterValue.RoamerOnBlockList
+            self.assertEqual(handle_encounter(encounter), BattleAction.RunAway)
+            export.assert_called_once()
 
     def test_auto_catch_catches_a_shiny(self):
         self.assertEqual(handle_encounter(make_encounter(EncounterValue.Shiny)), BattleAction.Catch)
@@ -98,6 +162,25 @@ class TestBallChoice(unittest.TestCase):
             mock.patch.object(_catch, "read_symbol", read_symbol),
         ):
             return [(position, item) for position, item, _ in _catch.get_balls()]
+
+    def test_scrolling_crystal_pack_can_hide_cancel(self):
+        from modules.modes.gen2 import _catch
+
+        header = bytes.fromhex("28292a2b2c2d2e2f303132333435363738393a3b")
+        with (
+            mock.patch.object(type(context), "rom", SimpleNamespace(is_crystal=True)),
+            mock.patch.object(_catch, "get_battle_menu_cursor", return_value=None) as cursor,
+            mock.patch.object(_catch, "get_tilemap", return_value=[header]) as tiles,
+            mock.patch.object(_catch, "find_text_on_screen", return_value=None) as text,
+        ):
+            self.assertTrue(_catch._is_item_list_open())
+            cursor.return_value = "FIGHT"
+            self.assertFalse(_catch._is_item_list_open())
+            cursor.return_value = None
+            tiles.return_value = [bytes(20)]
+            self.assertFalse(_catch._is_item_list_open())
+            text.return_value = (8, 10)
+            self.assertTrue(_catch._is_item_list_open())
 
     def test_gen2_best_ball_first_and_never_a_master_ball(self):
         # Master Ball, Poké Ball, Ultra Ball (empty), Great Ball, Level Ball

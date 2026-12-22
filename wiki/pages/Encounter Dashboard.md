@@ -197,7 +197,8 @@ and its size. **Active** marks the profile the bot starts with.
     because the bot writes its state when it stops: stop it on the Settings page first.
 - **Settings**: the profile's settings, on the Settings page (see above).
 - **Duplicate**: a copy with the save, states, save backups and the profile's own config files,
-  with or without the stats database.
+  with an independent database. Choose whether to copy the source's current stats, including shared stats,
+  or start empty. To share again, set `shared_stats_database` on the copy.
 - **Rename**.
 - **Delete**: moves the profile to `profiles/_trash/`, with everything in it. Nothing is erased:
   **Deleted profiles** at the bottom of the page restores it. To free the space, remove the folder
@@ -323,7 +324,7 @@ Options:
 
 - `--port 8889`: the port to listen on
 - `--host 127.0.0.1`: the address to listen on (see below)
-- `--database path/to/stats.db`: read another `stats.db` file than the profile's own
+- `--database path/to/stats.db` overrides the local or shared database selected by `logging.yml`
 - `--no-browser`: do not open a browser
 - `--control unix:/path/to/socket` (or `http://127.0.0.1:<port>`): where the
   [control helper](#settings-page-dashboardsettings) listens; without it, the Settings page can't change anything

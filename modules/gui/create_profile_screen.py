@@ -231,8 +231,7 @@ class CreateProfileScreen:
         error_message = (
             "There don't seem to be any Pokémon ROMs in the 'roms/' folder. "
             "Please add some and retry.\n\n"
-            "Note that only the original ROMs for Pokémon Ruby, Sapphire, Emerald, FireRed and LeafGreen "
-            "are supported by this bot. Any modified ROM will not be detected."
+            "Use a supported Game Boy or Game Boy Color ROM for Pokémon Red, Blue, Yellow, Gold, Silver or Crystal."
         )
         message = ttk.Label(group, text=error_message, wraplength=300, foreground="red", padding=(0, 0, 0, 25))
         message.grid(row=0, column=0, sticky="S")

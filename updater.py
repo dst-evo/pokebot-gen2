@@ -6,6 +6,8 @@ from zipfile import ZipFile
 
 import requests
 
+from installation import APP, install
+
 from modules.console import console
 from modules.runtime import get_base_path, is_interactive
 from modules.version import pokebot_version
@@ -130,7 +132,7 @@ def fetch_release_from_github(release_info: ReleaseInfo) -> bool:
 def extract_update_file(release_info: ReleaseInfo) -> bool:
     try:
         with ZipFile(get_base_path() / release_info.download_filename) as zip:
-            zip.extractall(path=get_base_path())
+            install(get_base_path(), zip, APP)
         return True
     except Exception as e:
         console.print(f"[bold yellow]Error while extracting update:[/] [yellow]{str(e)}[/]")
@@ -156,7 +158,7 @@ def run_updater(ignore_last_update: bool = False) -> None:
             response = input("Download now? [y/N] ")
             if response in ["y", "Y"]:
                 if fetch_release_from_github(release_info) and extract_update_file(release_info):
-                    console.print("\n[green]Update successful![/]")
+                    console.print("\n[green]Update staged. The previous version is kept until startup succeeds.[/]")
                     console.print("[green bold]Restart the bot to apply.[/]")
                     sys.exit(0)
             else:

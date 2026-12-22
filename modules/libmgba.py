@@ -1,11 +1,13 @@
 import atexit
 import os
 import queue
+import re
 import threading
 import time
 import zlib
 from collections import deque
 from contextlib import contextmanager
+from pathlib import Path
 from queue import Queue
 from typing import Callable
 
@@ -30,7 +32,7 @@ import mgba.vfs
 from mgba import ffi, lib, libmgba_version_string
 from modules.console import console
 from modules.profiles import Profile
-from modules.save_state_file import SaveStateError, emulator_state
+from modules.save_state_file import SaveStateError, emulator_state, open_backup
 from modules.tasks import task_is_active
 
 # The Game Boy (and GBA) refresh rate.
@@ -130,7 +132,14 @@ class LibmgbaEmulator:
     _audio_sample_rate: int = 32768
     _last_audio_data: Queue[bytes]
 
-    def __init__(self, profile: Profile, on_frame_callback: Callable[[], None], is_test_run: bool = False):
+    def __init__(
+        self,
+        profile: Profile,
+        on_frame_callback: Callable[[], None],
+        is_test_run: bool = False,
+        *,
+        load_current_state: bool = True,
+    ):
         if not is_test_run:
             console.print(f"Running [cyan]{libmgba_version_string()}[/]")
 
@@ -145,6 +154,7 @@ class LibmgbaEmulator:
         # libmgba needs a save file to be loaded, or otherwise it will not save anything
         # to disk if the player saves the game. This can be an empty file.
         self._current_save_path = profile.path / "current_save.sav"
+        self.initial_save_size = self._current_save_path.stat().st_size if self._current_save_path.exists() else 0
         if not is_test_run:
             if not self._current_save_path.exists():
                 # Create an empty file if a save game does not exist yet.
@@ -167,7 +177,7 @@ class LibmgbaEmulator:
         # Whenever the emulator closes, it stores the current state in `current_state.ss1`.
         # Load this file if it exists, to continue exactly where we left off.
         self._current_state_path = profile.path / "current_state.ss1"
-        if not is_test_run and self._current_state_path.exists():
+        if not is_test_run and load_current_state and self._current_state_path.exists():
             with open(self._current_state_path, "rb") as state_file:
                 try:
                     self.load_save_state(state_file.read())
@@ -240,8 +250,6 @@ class LibmgbaEmulator:
 
     def create_save_state(self, suffix: str = "") -> None:
         states_directory = self._profile.path / "states"
-        if not states_directory.exists():
-            states_directory.mkdir()
 
         screenshot = self.get_screenshot()
         extra_chunks = PIL.PngImagePlugin.PngInfo()
@@ -251,12 +259,9 @@ class LibmgbaEmulator:
         # anything goes wrong here (full disk or whatever) we catch it before overriding the current state.
         # This also serves as a backup directory -- in case the bot does something dumb, the user can just
         # restore one of the states from this directory.
-        filename = time.strftime("%Y-%m-%d_%H-%M-%S")
-        if suffix:
-            filename += f"_{suffix}"
-        filename += ".ss1"
-        backup_path = states_directory / filename
-        with open(backup_path, "wb") as state_file:
+        label = f"_{suffix}" if suffix else ""
+        with open_backup(states_directory, time.strftime("%Y-%m-%d_%H-%M-%S"), label + ".ss1") as state_file:
+            backup_path = Path(state_file.name)
             screenshot.save(state_file, format="PNG", pnginfo=extra_chunks)
 
         console.print(f"Save state {backup_path} created!")
@@ -303,13 +308,18 @@ class LibmgbaEmulator:
         """
         with open(self._current_save_path, "rb") as save_file:
             saves_directory = self._profile.path / "saves"
-            if not saves_directory.exists():
-                saves_directory.mkdir()
-            with open(saves_directory / time.strftime("%Y-%m-%d_%H-%M-%S.sav"), "wb") as backup_file:
+            with open_backup(saves_directory, time.strftime("%Y-%m-%d_%H-%M-%S"), ".sav") as backup_file:
                 backup_file.write(save_file.read())
 
         # The file names are timestamps, so sorting them by name sorts them by age.
-        backups = sorted(saves_directory.glob("????-??-??_??-??-??.sav"))
+        backups = sorted(
+            (
+                path
+                for path in saves_directory.glob("*.sav")
+                if re.fullmatch(r"\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d(?:-\d{4,})?", path.stem)
+            ),
+            key=lambda path: path.stem,
+        )
         for old_backup in backups[:-SAVE_BACKUPS_TO_KEEP]:
             old_backup.unlink(missing_ok=True)
 

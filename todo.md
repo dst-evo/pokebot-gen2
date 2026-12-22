@@ -4,10 +4,10 @@
 
 ### Bot Modes
 
-- [ ] Try the rematch round on a Crystal ROM: the code is in (Spin, Training, Fishing and Headbutt, `rematch.yml`,
-      Settings card), but nothing of it has run on a ROM yet. What to check: `docs/rematch-round-plan.md`, section 6
-      (it includes the Spin fix for phone calls)
-- [ ] Train Party: spread Training mode levels across the whole party, not just the first Pokémon
+- [x] Run an unattended Spin rematch on English Crystal Rev 1 with the Silver Cave save.
+      Repeat with `utility/check_late_game.py`. See plan 017 for fixture details.
+- [ ] Repeat rematches in Fishing, Training and Headbutt and exercise a full overnight session.
+- [x] Offer `training_strategy: lowest_level` to share Training battles across eligible party members.
 - [ ] Mew Glitch in Gen 1: a bot mode that performs the Gen 1 Mew glitch
 - [ ] Trade over an emulated link cable: run a Gen 1 and a Gen 2 core in one process, linked through libmgba-py's
       `GB.attach_sio()` (a Python `GBSIODriver` that swaps the serial bytes and raises the serial interrupt), and trade
@@ -15,12 +15,13 @@
 
 ### Game Boy support
 
-- [ ] Recognise the Gen 2 roamers (Raikou, Entei, Suicune). The first time one is met, its `.pk2` file is written
-      (the `save_pk2.roamer` setting was removed while it did nothing)
+- [x] Recognise roaming Raikou and Entei on English Crystal Rev 1. Export the first encounter per species.
+- [ ] Confirm roaming markers on other revisions and Gold/Silver before enabling their automatic catch rule.
 - [ ] Read the player avatar in Gen 1/2: `get_player_avatar` returns `None`, so `/player_avatar` is empty.
       (`get_pokedex` and `get_player` return `None` too, but the HTTP API reads the Pokédex, the player and
       the map through `gb_info` instead.)
-- [ ] Shiny GIFs in Gen 1/2 (the battle events the GIF plugin hooks into aren't sent there)
+- [x] Deliver Game Boy battle start, wild visibility and outcome events to plugins and capture shiny intros.
+- [ ] Verify the GIF recorder on a live Gen 1 shiny and exercise opt-in notifications on test endpoints.
 
 ### Gen 3 cleanup (rest of `docs/dashboard-tasks.md` task 20)
 

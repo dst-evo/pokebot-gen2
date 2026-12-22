@@ -6,6 +6,7 @@ from enum import IntFlag, auto
 from queue import Queue, Empty, Full
 from threading import Thread
 from time import sleep, time
+from typing import TYPE_CHECKING
 
 from modules.console import console
 from modules.context import context
@@ -17,6 +18,9 @@ from modules.player import get_player, get_player_avatar
 from modules.pokedex import get_pokedex
 from modules.pokemon import get_opponent
 from modules.pokemon_party import get_party
+
+if TYPE_CHECKING:
+    from modules.stats import Encounter
 
 update_interval_in_ms = 1000 / 60
 queue_size = 10
@@ -171,6 +175,11 @@ def send_custom_http_stream_event(event_data: str) -> None:
         pass
 
 
+def _encounter_key(encounter: "Encounter | None") -> tuple | None:
+    # Encounters that are not logged have no ID, so the time has to tell them apart.
+    return None if encounter is None else (encounter.encounter_id, encounter.encounter_time)
+
+
 def run_watcher():
     update_interval = update_interval_in_ms / 1000
     previous_second = int(time())
@@ -186,7 +195,7 @@ def run_watcher():
         "party": context.state_cache.party.frame,
         "pokedex": context.state_cache.pokedex.frame,
         "opponent": context.state_cache.opponent.frame,
-        "wild_encounter": context.stats.last_encounter.encounter_id if context.stats.last_encounter is not None else 0,
+        "wild_encounter": _encounter_key(context.stats.last_encounter),
         "fishing_attempt": context.state_cache.fishing_attempt.frame,
         "player": context.state_cache.player.frame,
         "player_avatar": context.state_cache.player_avatar.frame,
@@ -311,16 +320,15 @@ def run_watcher():
                     send_message(DataSubscription.Opponent, data=None, event_type="Opponent")
 
             if subscriptions["WildEncounter"] > 0:
-                if (
-                    context.stats.last_encounter is not None
-                    and context.stats.last_encounter.encounter_id != previous_game_state["wild_encounter"]
-                ):
+                last_encounter = context.stats.last_encounter
+                encounter_key = _encounter_key(last_encounter)
+                if last_encounter is not None and encounter_key != previous_game_state["wild_encounter"]:
                     send_message(
                         DataSubscription.WildEncounter,
-                        data=context.stats.last_encounter.to_dict(),
+                        data=last_encounter.to_dict(),
                         event_type="WildEncounter",
                     )
-                    previous_game_state["wild_encounter"] = context.stats.last_encounter.encounter_id
+                    previous_game_state["wild_encounter"] = encounter_key
 
             if subscriptions["FishingAttempt"] > 0:
                 if context.state_cache.fishing_attempt.value != context.stats.last_fishing_attempt:

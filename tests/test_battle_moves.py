@@ -36,6 +36,19 @@ class ChooseBestMoveTest(unittest.TestCase):
         ):
             return _battle.choose_best_move()
 
+    def test_switch_strategy_uses_only_eligible_party_members(self):
+        party = [SimpleNamespace(index=i, level=level) for i, level in enumerate((1, 50, 2, 12, 12))]
+        with (
+            mock.patch.object(_battle, "_get_current_battle_mon_index", return_value=0),
+            mock.patch.object(_battle, "get_party", return_value=party),
+            mock.patch.object(_battle, "_mon_can_fight", side_effect=lambda mon: mon.index != 2),
+            mock.patch.object(_battle, "context") as context,
+        ):
+            context.config.battle.switch_strategy = "lowest_level"
+            self.assertEqual(_battle._find_replacement(), 3)
+            context.config.battle.switch_strategy = "first_available"
+            self.assertEqual(_battle._find_replacement(), 1)
+
     def test_gen2_without_disable_picks_the_strongest_move(self):
         self.assertEqual(1, self.choose({"wPlayerDisableCount": bytes([0])}))
 

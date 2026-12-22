@@ -105,10 +105,12 @@ def _get_party_nicknames() -> list[str]:
 def _find_replacement() -> int | None:
     """:return: Party index of the Pokémon to send out next, if any can fight."""
     current = _get_current_battle_mon_index()
-    for mon in get_party():
-        if mon.index != current and _mon_can_fight(mon):
-            return mon.index
-    return None
+    candidates = [mon for mon in get_party() if mon.index != current and _mon_can_fight(mon)]
+    if not candidates:
+        return None
+    if context.config.battle.switch_strategy == "lowest_level":
+        return min(candidates, key=lambda mon: mon.level).index
+    return candidates[0].index
 
 
 def _get_current_battle_mon_index() -> int:
@@ -181,7 +183,8 @@ def _select_move(index: int) -> Generator[None, None, bool]:
     names = _battle_mon_move_names()
     pressed = False
     for _ in range(30):
-        rows = _get_move_list_rows(names)
+        # The type box above the moves may contain the same word (e.g. PSYCHIC).
+        rows = _get_move_list_rows(names, from_row=12)
         if rows is None or index not in rows:
             if pressed:
                 return True
@@ -201,17 +204,23 @@ def _choose_party_member(party_index: int) -> Generator[None, None, bool]:
     """Selects a Pokémon in the party menu (and SWITCH in the menu that may follow.)"""
     nicknames = _get_party_nicknames()
     for _ in range(30):
-        position = find_text_on_screen(nicknames[party_index])
+        position = find_text_on_screen(nicknames[party_index], from_row=party_index * 2)
         if position is None:
             yield from wait_frames(4)
             continue
         # Gen 1 draws the cursor on the row below the name (next to the HP bar.)
         cursor_row = position[1] + 1 if context.rom.is_gen1 else position[1]
         if (yield from move_cursor_to_row(cursor_row, position[0])):
-            yield from press_and_wait("A", 15)
-            if find_text_on_screen("SWITCH") is not None:
-                yield from select_menu_entry("SWITCH")
-            return True
+            yield from press_and_wait("A", 10)
+            # Crystal draws the submenu and then enables its cursor. Pressing B while it
+            # opens cancels the switch and loops back to the party prompt.
+            for _ in range(15):
+                if find_text_on_screen("SWITCH") is not None:
+                    yield from wait_frames(12)
+                    return (yield from select_menu_entry("SWITCH"))
+                yield from wait_frames(3)
+            # A forced replacement after fainting may skip the submenu.
+            return not _is_party_menu_visible()
     return False
 
 
@@ -340,7 +349,9 @@ def _continue_to_battle_menu() -> Generator[None, None, bool]:
     if _is_party_menu_visible():
         replacement = _find_replacement()
         if replacement is not None:
-            yield from _choose_party_member(replacement)
+            if not (yield from _choose_party_member(replacement)):
+                context.message = "Party selection failed. Choose the replacement in Manual."
+                return False
         else:
             yield from press_and_wait("B", 10)
         return True
@@ -353,7 +364,7 @@ def _continue_to_battle_menu() -> Generator[None, None, bool]:
     return True
 
 
-def fight_wild_battle() -> Generator:
+def fight_wild_battle(training_target: int | None = None) -> Generator:
     """
     Fights the current battle (wild, or trainer for modes that fight those) until it is over, then
     handles level-ups and evolutions.
@@ -361,6 +372,16 @@ def fight_wild_battle() -> Generator:
     context.emulator.reset_held_buttons()
     while get_battle_mode() != 0:
         if get_battle_menu_cursor() is not None:
+            if training_target is not None:
+                target, training_target = training_target, None
+                if target != _get_current_battle_mon_index() and get_battle_mode() != BATTLE_MODE_TRAINER:
+                    if not (yield from _select_battle_menu_option("PKMN")) or not (
+                        yield from _choose_party_member(target)
+                    ):
+                        context.message = "Could not switch to the selected trainee. Check the party menu in Manual."
+                        context.set_manual_mode()
+                        return
+                    continue
             decision = _decide_turn()
             if decision == "fight":
                 if (yield from _select_battle_menu_option("FIGHT")):

@@ -119,10 +119,16 @@ class TestShinies(unittest.TestCase):
 
     def test_export_gives_the_file_the_bot_saved(self):
         saved = self.yellow / "pokemon" / "25 ★ - Pikachu [40] - 2AAA.pk1"
-        saved.write_bytes(b"saved pk1")
+        party = bytearray(44)
+        party[0] = 0x54  # Pikachu's Gen 1 index
+        party[8] = 33
+        party[0x1B:0x1D] = bytes([0x2A, 0xAA])
+        party[0x21] = 4
+        original = bytes([1, 0x54, 0xFF]) + party + gb_name("RED") + gb_name("PIKACHU")
+        saved.write_bytes(original)
         name, content = self.data.shiny_export(5)
         self.assertEqual(saved.name, name)
-        self.assertEqual(b"saved pk1", content)
+        self.assertEqual(original, content)
         self.assertEqual(saved.name, self.data.shinies()["species"][PIKACHU - 1]["shinies"][1]["export"]["saved_file"])
 
     def test_export_builds_a_pk2_with_the_player_name_from_the_save(self):

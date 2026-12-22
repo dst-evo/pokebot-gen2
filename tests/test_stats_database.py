@@ -7,7 +7,10 @@ Run with: python -m unittest tests.test_stats_database
 
 import sqlite3
 import tempfile
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -113,6 +116,16 @@ class TestStatsDatabase(unittest.TestCase):
             catch_filters_result=None,
         )
         return database.log_encounter(info)
+
+    def test_legacy_box_and_party_payloads_remain_readable(self):
+        from modules.stats import pokemon_from_stored_data
+        from modules.pokemon import Pokemon
+
+        for size in (80, 100):
+            payload = bytes(range(size))
+            restored = pokemon_from_stored_data(payload)
+            self.assertIsInstance(restored, Pokemon)
+            self.assertEqual(restored.data, payload)
 
     def test_new_database_is_empty(self):
         from modules.stats import current_schema_version
@@ -351,6 +364,61 @@ class TestStatsSchemaMigration(unittest.TestCase):
             connection.close()
         return columns, version
 
+    def test_backup_contains_the_old_schema_and_encounters_even_after_a_multi_version_upgrade(self):
+        self.make_version_3_database()
+        directory = self.profile.path / "backups"
+        self.assertFalse(directory.exists())
+        self.open_database()
+        self.open_database()
+        (path,) = directory.iterdir()
+        self.assertRegex(path.name, r"^stats_v3_\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d\.db$")
+        with closing(sqlite3.connect(path)) as backup:
+            self.assertEqual(backup.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
+            self.assertEqual(backup.execute("SELECT version FROM schema_version").fetchone(), (3,))
+            self.assertNotIn("game", [r[1] for r in backup.execute("PRAGMA table_info(encounters)")])
+            self.assertEqual(backup.execute("SELECT species_id FROM encounters").fetchall(), [(SENTRET,)])
+
+    def test_failed_backup_stops_migration_and_can_be_retried(self):
+        self.make_version_3_database()
+        with mock.patch.object(Path, "rename", side_effect=OSError("disk full")):
+            with self.assertRaisesRegex(RuntimeError, "upgrade was cancelled.*disk full"):
+                self.open_database()
+        columns, version = self.read_raw_schema()
+        self.assertEqual(version, 3)
+        self.assertNotIn("game", columns)
+        self.assertEqual(list((self.profile.path / "backups").iterdir()), [])
+        self.assertEqual(self.open_database().count_encounters(), 1)
+
+    def test_inconsistent_backup_is_rejected_before_any_schema_change(self):
+        self.make_version_3_database()
+        with closing(sqlite3.connect(self.profile.path / "stats.db")) as db:
+            # Create a check violation that SQLite can copy but quick_check will reject.
+            db.execute("CREATE TABLE invalid_data (value INTEGER CHECK (value > 0))")
+            db.execute("PRAGMA ignore_check_constraints=ON")
+            db.execute("INSERT INTO invalid_data VALUES (-1)")
+            db.commit()
+        with self.assertRaisesRegex(RuntimeError, "consistency check"):
+            self.open_database()
+        self.assertEqual(self.read_raw_schema()[1], 3)
+        self.assertEqual(list((self.profile.path / "backups").iterdir()), [])
+
+    def test_two_bots_racing_to_upgrade_create_one_backup(self):
+        from modules.stats import StatsDatabase, current_schema_version
+
+        self.make_version_3_database()
+        ready = threading.Barrier(2, timeout=10)
+        update = StatsDatabase._update_schema
+
+        def upgrade_together(database, version, owner):
+            ready.wait()  # Both connections have read version 3 before either gets the write lock.
+            return update(database, version, owner)
+
+        with mock.patch.object(StatsDatabase, "_update_schema", upgrade_together), ThreadPoolExecutor(2) as pool:
+            bots = [pool.submit(self.open_database) for _ in range(2)]
+            for bot in bots:
+                self.assertEqual(bot.result()._get_schema_version(), current_schema_version)
+        self.assertEqual(len(list((self.profile.path / "backups").glob("stats_v3_*.db"))), 1)
+
     def test_interrupted_migration_can_run_again(self):
         from modules.stats import StatsDatabase, current_schema_version
 
@@ -365,11 +433,15 @@ class TestStatsSchemaMigration(unittest.TestCase):
                 raise KeyboardInterrupt
             return original_execute_write(self_, query, parameters)
 
+        clock = mock.patch("modules.stats.datetime", wraps=datetime)
+        clock.start().now.return_value = datetime(2026, 12, 21, 13, 30)
+        self.addCleanup(clock.stop)
         with mock.patch.object(StatsDatabase, "_execute_write", interrupt_while_filling_in_game):
             with self.assertRaises(KeyboardInterrupt):
                 self.open_database()
         self.assertEqual(len(interrupted_databases), 1)
-        interrupted_databases[0]._connection.close()
+        original = self.profile.path / "backups" / "stats_v3_2026-12-21_13-30-00.db"
+        before = original.read_bytes()
 
         # Nothing of the interrupted migration was kept, not even the `ALTER TABLE`.
         columns, version = self.read_raw_schema()
@@ -379,6 +451,8 @@ class TestStatsSchemaMigration(unittest.TestCase):
         database = self.open_database()
         self.assertEqual(database._get_schema_version(), current_schema_version)
         self.assertEqual(database.count_encounters(), 1)
+        self.assertEqual(original.read_bytes(), before)
+        self.assertTrue(original.with_name(original.stem + "_1.db").is_file())
 
     def test_migration_skips_when_already_done(self):
         from modules.stats import current_schema_version
@@ -388,6 +462,7 @@ class TestStatsSchemaMigration(unittest.TestCase):
         self.assertEqual(database._update_schema(3), current_schema_version)
         self.assertEqual(database._get_schema_version(), current_schema_version)
         self.assertFalse(database._connection.in_transaction)
+        self.assertFalse((self.profile.path / "backups").exists())
 
     def index_names(self) -> set[str]:
         connection = sqlite3.connect(self.profile.path / "stats.db")
