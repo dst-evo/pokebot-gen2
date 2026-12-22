@@ -12,6 +12,7 @@ picked once a save is loaded.
 | Training        | ✅ | ✅ |
 | Soft Resets     | ✅ | ✅ |
 | Catch and Check Stats | ❌ | ✅ |
+| Mew Glitch | ❌ | ✅ |
 | Fishing         | ✅ | ✅ |
 | Headbutt        | ✅ | ❌ (no Headbutt trees in Gen 1) |
 | Rock Smash      | ✅ | ❌ (no Rock Smash in Gen 1) |
@@ -169,6 +170,28 @@ read from the party data, which is what the screen shows; the DVs the game keeps
 If the two disagree, the bot stops rather than risk resetting a shiny.
 
 Resets are varied like in Soft Resets.
+
+## Mew Glitch (Gen 1)
+
+Start in Cerulean City or on Route 24 in Red, Blue or Yellow. Leave the Cooltrainer west of Nugget Bridge and the
+Route 25 Youngster with the level 17 Slowpoke unbeaten. The mode checks both trainers before walking.
+
+- Heal at the Cerulean City Pokémon Center so Teleport takes you back there. Bring a conscious Pokémon that knows Teleport.
+- Bring a team that can beat the trainers along the way. The bot avoids Psychic and Aurora Beam because they can change
+  the values that determine which Pokémon appears and at what level.
+- Bring plenty of balls other than Master Balls and make room in the party or the active PC box.
+
+The bot creates the **BeforeMewGlitch** emulator state just before stepping into the Cooltrainer's view. It opens START
+on that step, uses Teleport, then walks back across Nugget Bridge to beat the Youngster. It checks that Slowpoke left
+the values for a level 7 Mew. If the setup fails after the first state was created, restore **BeforeMewGlitch** to try again.
+
+Returning to Route 24 opens START automatically. The bot creates the **MewMenu** state there. It closes the menu,
+logs each encounter and reloads a checkpoint at the menu after each ordinary Mew. The wait before closing the menu
+varies each time. To resume the hunt, load **MewMenu** and select **Mew Glitch** again. An in-game save loses the glitch.
+
+Gen 1 has no shiny animation. Once Mew's DVs qualify as shiny in Gen 2, the bot follows the normal catch settings.
+If `auto_catch` is off or Mew is on your catch block list, the bot switches to Manual. After a successful catch,
+`save_after_catching` determines whether the bot writes an in-game save.
 
 ## 🎣 Fishing
 

@@ -256,6 +256,8 @@ class TestRunOptions(unittest.TestCase):
         self.assertNotIn("Headbutt", gen1)
         self.assertNotIn("Rock Smash", gen1)
         self.assertIn("Fishing", gen1)
+        self.assertIn("Mew Glitch", gen1)
+        self.assertNotIn("Mew Glitch", gen2)
         self.assertIn("Headbutt", gen2)
         self.assertIn("Rock Smash", gen2)
         with self.assertRaises(ConfigError):

@@ -31,6 +31,7 @@ import mgba.png
 import mgba.vfs
 from mgba import ffi, lib, libmgba_version_string
 from modules.console import console
+from modules.profile_lock import lock_profile
 from modules.profiles import Profile
 from modules.save_state_file import SaveStateError, emulator_state, open_backup
 from modules.tasks import task_is_active
@@ -140,6 +141,15 @@ class LibmgbaEmulator:
         *,
         load_current_state: bool = True,
     ):
+        self._profile_lock = None if is_test_run else lock_profile(profile.path)
+        try:
+            self._load_profile(profile, on_frame_callback, is_test_run, load_current_state)
+        except BaseException:
+            if self._profile_lock is not None:
+                self._profile_lock.close()
+            raise
+
+    def _load_profile(self, profile, on_frame_callback, is_test_run, load_current_state):
         if not is_test_run:
             console.print(f"Running [cyan]{libmgba_version_string()}[/]")
 
@@ -292,9 +302,13 @@ class LibmgbaEmulator:
         It's saving the current emulator state into a save state file so that the next time the bot starts,
         it can just continue where it has been so rudely interrupted.
         """
+        if self._profile_lock is None or self._profile_lock.closed:
+            return
         console.print("[yellow]Shutting down...[/]")
-
-        self.create_save_state()
+        try:
+            self.create_save_state()
+        finally:
+            self._profile_lock.close()
 
     def backup_current_save_game(self) -> None:
         """

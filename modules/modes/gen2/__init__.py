@@ -47,11 +47,20 @@ def get_gen1_bot_modes() -> list[Type["BotMode"]]:
     from .safari import SafariMode
     from .catch_and_check import Gen1CatchAndCheckMode
     from .fishing_gen1 import Gen1FishingMode
+    from .mew_glitch import Gen1MewGlitchMode
     from .soft_resets import Gen2SoftResetsMode
     from .spin import Gen2SpinMode
     from .training import Gen2TrainingMode
 
-    return [SafariMode, Gen2SpinMode, Gen2TrainingMode, Gen2SoftResetsMode, Gen1CatchAndCheckMode, Gen1FishingMode]
+    return [
+        SafariMode,
+        Gen2SpinMode,
+        Gen2TrainingMode,
+        Gen2SoftResetsMode,
+        Gen1CatchAndCheckMode,
+        Gen1MewGlitchMode,
+        Gen1FishingMode,
+    ]
 
 
 def get_gb_bot_modes(rom: "ROM") -> list[Type["BotMode"]]:

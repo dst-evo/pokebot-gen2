@@ -25,7 +25,7 @@ Python and runs the games in `libmgba`, the mGBA emulator library. It's built on
 ## ✨ Highlights
 
 - 🎮 **Crystal, Gold, Silver, Yellow, Red and Blue.** Use the Gen 1 games for the Kanto starters and legendaries that Crystal doesn't have.
-- 🔎 **Bot modes** include Safari Zone, Breeding, Spin, Training, Soft Resets, Catch and Check Stats, Fishing, Headbutt, Rock Smash, Money Maker, Start the Game and Manual.
+- 🔎 **Bot modes** include Safari Zone, Breeding, Spin, Training, Soft Resets, Catch and Check Stats, Mew Glitch, Fishing, Headbutt, Rock Smash, Money Maker, Start the Game and Manual.
 - 🎲 **Varied soft resets.** Each reset gets a fresh RNG state, so DVs don't repeat.
 - 🕐 **Time-of-day lock.** Hunt morning-only or night-only Pokémon at any hour.
 - 📊 **Live dashboard.** A dark-themed web page with live stats, history charts and a shiny Pokédex with `.pk1`/`.pk2` export.
@@ -63,6 +63,7 @@ Python and runs the games in `libmgba`, the mGBA emulator library. It's built on
 | **Training**    | ✅ | ✅ | Stand in grass near a Pokémon Center, with the Pokémon to train first in the party. | Trains the lead by default. Set `training_strategy: lowest_level` to spread experience across eligible teammates. When it's low on HP (`hp_threshold`), fainted or out of PP, walks to the closest Pokémon Center, heals and walks back. Shinies still stop the bot. |
 | **Soft Resets** | ✅ | ✅ | Save facing a gift Pokémon, the person giving it, or a stationary Pokémon. | Loads the save, presses A until a battle starts or a Pokémon joins the party, checks it, then resets. |
 | **Catch and Check Stats** | ❌ | ✅ | Save facing a Gen 1 legendary, with a free party slot and a ball (best: a Master Ball). | Catches it, opens its stats screen, works out the DVs from the stats and resets unless it would be shiny in Gen 2. [More](wiki/pages/Bot%20Modes.md#-catch-and-check-stats-gen-1) |
+| **Mew Glitch** | ❌ | ✅ | Start in Cerulean City or on Route 24 with Teleport and both target trainers unbeaten. | Sets up the Route 24 glitch, then repeats the level 7 Mew encounter from an emulator save state until its DVs qualify as shiny. [More](wiki/pages/Bot%20Modes.md#mew-glitch-gen-1) |
 | **Fishing**     | ✅ | ✅ | Stand facing water. | Casts the best rod you own over and over. |
 | **Headbutt**    | ✅ | ❌ | Stand facing a tree. | Headbutts the tree over and over. |
 | **Rock Smash**  | ✅ | ❌ | Save facing a breakable rock on a map with Rock Smash encounters. | Smashes the rock, then soft resets to get it back. |
@@ -141,7 +142,8 @@ Gen 2 has no personality value. Shininess comes from the four DVs alone:
   Pokémon as shiny if its DVs would be shiny in Crystal.
 - **When it finds one:** the bot stops, makes a save state and writes a PKHeX file of the Pokémon: a `.pk2` in
   Crystal, a `.pk1` in Gen 1. A `.pk1` keeps the DVs, so PKHeX can import it into a Gen 1 save or move it into a
-  Crystal save, where it shows up shiny. The Time Capsule works too.
+  Crystal save, where it shows up shiny. To trade it in-game, see [Time Capsule](wiki/pages/Time%20Capsule.md) for the standalone
+  `trade.py` command. It runs on copies by default.
 
 <!-- IMAGE PLACEHOLDER: Save as wiki/images/readme/shiny-found.png, then replace this block with:
 ![Shiny found](wiki/images/readme/shiny-found.png) -->

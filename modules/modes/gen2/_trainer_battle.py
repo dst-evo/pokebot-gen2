@@ -81,8 +81,9 @@ def _option(mon: PartyMon, active: bool) -> Option:
     enemy = battle._get_types("wEnemyMonType1")
     disabled = battle._get_disabled_move_id() if active else None
     best = Option(mon, None, 0)
+    excluded = getattr(context.bot_mode_instance, "excluded_trainer_moves", ())
     for slot, (move, pp) in enumerate(zip(mon.moves, mon.pp)):
-        if not move or not pp & 0x3F or move == disabled:
+        if not move or not pp & 0x3F or move == disabled or move in excluded:
             continue
         score = get_move_score(move, types, enemy, mon.level)
         if not score:
