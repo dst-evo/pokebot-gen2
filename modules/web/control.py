@@ -92,6 +92,13 @@ SETTING_GROUPS: dict[str, tuple[str, dict[str, str]]] = {
             "minimum_balls": "number",
         },
     ),
+    "bug_contest": (
+        "bug_contest.yml",
+        {
+            "freeze_clock": "bool",
+            "strategy": "text",
+        },
+    ),
     "money_maker": (
         "money_maker.yml",
         {
@@ -568,7 +575,7 @@ SAFE_VALUE = re.compile(r"^[A-Za-z0-9 _.\-é]{1,64}$")
 GEN1_GAME_CODES = ("APS", "APA", "APE")
 GOLD_SILVER_GAME_CODES = ("AAU", "AAX")
 GEN1_ONLY_MODE_FILES = ("safari.py", "catch_and_check.py", "fishing_gen1.py", "mew_glitch.py")
-GEN2_ONLY_MODE_FILES = ("breeding.py", "fishing.py", "headbutt.py", "rock_smash.py")
+GEN2_ONLY_MODE_FILES = ("bug_contest.py", "breeding.py", "fishing.py", "headbutt.py", "rock_smash.py")
 # Modes that follow Crystal's story (see `CRYSTAL_ONLY_BOT_MODES` in `modules/modes/gen2/__init__.py`.)
 CRYSTAL_ONLY_MODE_FILES = ("start_the_game.py", "money_maker.py")
 

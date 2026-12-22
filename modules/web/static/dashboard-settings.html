@@ -286,6 +286,22 @@
             </section>
 
             <section class="card">
+                <h2>Bug-Catching Contest</h2>
+                <p class="muted">Stand beside the National Park officer with a healthy lead and room for a catch.</p>
+                <div class="fields">
+                    <div class="field"><label for="bug_contest-freeze_clock">Advance to the next contest day if needed and freeze the clock</label>
+                        <input type="checkbox" id="bug_contest-freeze_clock"></div>
+                    <div class="field"><label for="bug_contest-strategy">Contest strategy</label>
+                        <select class="input" id="bug_contest-strategy"><option value="shiny">Shiny</option><option value="prize">Prize</option></select></div>
+                </div>
+                <div class="actions">
+                    <button class="action primary" id="bug_contest-save" type="button" disabled>Save</button>
+                    <span class="path" id="bug_contest-path"></span>
+                </div>
+                <div class="message" id="bug_contest-message"></div>
+            </section>
+
+            <section class="card">
                 <h2>Money Maker</h2>
                 <p class="muted" style="margin-top: 0">Crystal only. Start at Indigo Plateau with Surf and Fly.
                     The Hall of Fame saves automatically. A loss costs half your money. Set a stop limit to 0
@@ -866,6 +882,7 @@
         makeForm("clock", {restart: "bot"});
         makeForm("breeding", {restart: "bot"});
         makeForm("safari", {restart: "bot"});
+        makeForm("bug_contest", {restart: "bot"});
         makeForm("money_maker", {restart: "bot"});
         makeForm("rematch", {restart: "bot"});
         makeForm("logging", {restart: "bot"});

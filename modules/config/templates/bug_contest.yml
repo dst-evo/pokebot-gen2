@@ -1,0 +1,5 @@
+# Stand beside the National Park officer with a healthy lead and room for a catch.
+# Advance to the next contest day if needed and freeze the clock
+freeze_clock: false
+# Contest strategy
+strategy: shiny

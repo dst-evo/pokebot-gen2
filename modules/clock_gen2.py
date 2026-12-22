@@ -50,6 +50,18 @@ def _get_current_rtc_time() -> datetime.datetime:
     return now
 
 
+def weekday() -> int:
+    """Game weekday, Sunday = 0. The cartridge day counter rolls over after 140 days."""
+    return read_symbol("wCurDay", size=1)[0] % 7
+
+
+def freeze_on_weekday(target: int) -> None:
+    if not 0 <= target < 7:
+        raise ValueError("Weekday must be in the range 0 to 6.")
+    days = (target - weekday()) % 7
+    context.emulator._core.rtc.use_fixed(_get_current_rtc_time() + datetime.timedelta(days=days))
+
+
 def set_time_of_day(time_of_day: TimeOfDay) -> None:
     """
     Sets the game's clock to the middle of a time of day and stops it there, or lets it run in

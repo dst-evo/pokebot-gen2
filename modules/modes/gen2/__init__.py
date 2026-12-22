@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 
 
 def get_gen2_bot_modes() -> list[Type["BotMode"]]:
+    from .bug_contest import BugContestMode
     from .breeding import BreedingMode
     from .fishing import Gen2FishingMode
     from .headbutt import Gen2HeadbuttMode
@@ -27,6 +28,7 @@ def get_gen2_bot_modes() -> list[Type["BotMode"]]:
     from .training import Gen2TrainingMode
 
     return [
+        BugContestMode,
         BreedingMode,
         Gen2SpinMode,
         Gen2TrainingMode,

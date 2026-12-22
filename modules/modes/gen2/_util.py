@@ -19,6 +19,7 @@ SCREEN_HEIGHT_TILES = 18
 # Tile codes from pret/pokecrystal's `charmap.asm`
 TILE_CURSOR = 0xED  # "▶"
 TILE_TEXT_PROMPT = 0xEE  # "▼"
+TEXT_PARKBALL = b"\x8f\x80\x91\x8a\x81\x80\x8b\x8b"
 TEXT_BALL = b"\x81\x80\x8b\x8b"
 TEXT_BAIT = b"\x81\x80\x88\x93"
 TEXT_THROW = b"\x93\x87\x91\x8e\x96"  # THROW ROCK
@@ -39,7 +40,7 @@ WATER_COLLISIONS = {0x29}
 ENVIRONMENT_CAVE = 4
 ENVIRONMENT_DUNGEON = 7
 
-BattleMenuOption = Literal["FIGHT", "PKMN", "PACK", "RUN", "BALL", "BAIT", "ROCK"]
+BattleMenuOption = Literal["FIGHT", "PKMN", "PACK", "RUN", "BALL", "BAIT", "ROCK", "PARKBALL"]
 
 
 def assert_game_has_started(mode_name: str) -> None:
@@ -102,6 +103,9 @@ def get_battle_menu_cursor() -> BattleMenuOption | None:
             "ROCK": TEXT_THROW,
             "RUN": TEXT_RUN,
         }
+    elif not context.rom.is_gen1 and TEXT_PARKBALL in tilemap[16]:
+        del labels["PACK"]
+        labels["PARKBALL"] = TEXT_PARKBALL
     positions: dict[BattleMenuOption, tuple[int, int]] = {}
     for row_index in range(SCREEN_HEIGHT_TILES // 2, SCREEN_HEIGHT_TILES):
         row = tilemap[row_index]

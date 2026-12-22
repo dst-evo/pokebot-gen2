@@ -18,6 +18,7 @@ picked once a save is loaded.
 | Rock Smash      | ✅ | ❌ (no Rock Smash in Gen 1) |
 | Breeding | ✅ | ❌ |
 | Safari Zone | ❌ | ✅ |
+| Bug-Catching Contest | ✅ | ❌ |
 | Money Maker     | Crystal only | ❌ |
 | Start the Game  | Crystal only | ❌ |
 
@@ -246,6 +247,26 @@ walks between adjacent grass tiles and pays ¥500 for each visit. It leaves earl
 **About four out of five rare shinies can escape.** You cannot weaken them here. The bot throws
 only Safari Balls at matches, runs from other encounters, and keeps hunting after an escape.
 The game limits steps, so keep an eye on the cost of repeated visits.
+
+## Bug-Catching Contest (Gen 2)
+
+Start beside the officer at either National Park gate. At Route 35 stand to his right. At Route 36
+enter from the park through the upper door and stand directly below him. Save before entering.
+The first Pokémon must be able to battle. Leave a free party or box slot for the catch.
+
+The contest runs once on Tuesdays, Thursdays and Saturdays. It allows 20 Park Balls and 20 minutes.
+The `freeze_clock` option in `bug_contest.yml` is off by default. Enabling it advances the emulator
+to the next contest day if necessary and holds the clock during the hunt. This can affect daily events.
+The existing `clock.yml` setting applies again when the mode ends.
+
+- `shiny` runs from ordinary encounters. Shiny and filter matches follow your auto-catch setting.
+- `prize` also uses Park Balls on improvements worth at least 340 points and aims for 360.
+  In the last two minutes it accepts any improvement. A shiny takes
+  priority over points. The Sun Stone depends on the other contestants' scores.
+
+The bot throws Park Balls without weakening. It ends the contest for a match or a high score,
+waits for judging and checks the original team and the new Pokémon's species and DVs. It saves
+in-game only after confirming the catch. With no catch it stops without saving or resetting.
 
 ## Money Maker (Crystal)
 

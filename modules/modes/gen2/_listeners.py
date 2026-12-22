@@ -17,6 +17,7 @@ from modules.memory import GameState, read_symbol
 from modules.modes._interface import BattleAction, BotListener, BotMode, BotModeError, FrameInfo
 from modules.plugins import plugin_battle_started, plugin_wild_encounter_visible, plugin_battle_ended
 from modules.pokemon_gen2 import BATTLE_TYPE_FORCE_SHINY, get_battle_type, get_wild_opponent
+from .bug_contest import BugContestMode
 from ._catch import catch_wild_battle, stop_if_storage_is_full
 from ._storage import get_current_box_count, get_party_count
 from ._util import get_battle_menu_cursor, get_battle_mode, press_and_wait, screen_contains_text, wait_frames
@@ -121,7 +122,9 @@ class Gen2BattleListener(BotListener):
                     bot_mode.on_trainer_battle_ended(BattleOutcome.Won if won else BattleOutcome.Lost)
             if self._encounter is not None:
                 outcome = get_last_battle_outcome(ran_away=self._action == BattleAction.RunAway)
-                if get_party_count() + get_current_box_count() > self._caught_before:
+                if isinstance(bot_mode, BugContestMode) and bot_mode.confirm_catch(self._encounter.pokemon):
+                    outcome = BattleOutcome.Caught
+                elif get_party_count() + get_current_box_count() > self._caught_before:
                     outcome = BattleOutcome.Caught
                 elif self._is_safari_battle and self._action is BattleAction.Catch:
                     # Nothing can faint in the Safari Zone, so a Pokémon that was not caught got away.
@@ -262,7 +265,11 @@ class Gen2BattleListener(BotListener):
         elif action == BattleAction.Catch:
             # Shinies and custom filter matches that get away are worth stopping for.
             may_flee = encounter.value is EncounterValue.Roamer
-            context.controller_stack.insert(controller_index, catch_wild_battle(may_flee=may_flee))
+            if isinstance(bot_mode, BugContestMode) and bot_mode.in_contest:
+                controller = bot_mode.throw_park_balls(encounter.pokemon)
+            else:
+                controller = catch_wild_battle(may_flee=may_flee)
+            context.controller_stack.insert(controller_index, controller)
         else:
             context.message = f"{opponent.species_name_for_stats} should be fought, please do it manually."
             context.set_manual_mode()

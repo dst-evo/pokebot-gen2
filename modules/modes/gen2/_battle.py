@@ -41,6 +41,7 @@ BATTLE_MENU_LAYOUT = {
     "FIGHT": (0, 0),
     "PKMN": (1, 0),
     "PACK": (0, 1),
+    "PARKBALL": (0, 1),
     "RUN": (1, 1),
     "BALL": (0, 0),
     "BAIT": (1, 0),

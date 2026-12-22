@@ -111,6 +111,12 @@ class Safari(BaseConfig):
     minimum_balls: Annotated[int, Field(ge=1, le=30)] = 10
 
 
+class BugContest(BaseConfig):
+    filename: ClassVar = "bug_contest.yml"
+    freeze_clock: bool = False
+    strategy: Literal["shiny", "prize"] = "shiny"
+
+
 class MoneyMaker(BaseConfig):
     """Limits for one Crystal Money Maker session."""
 
