@@ -1,0 +1,239 @@
+{
+  "player": {
+    "generation": 1,
+    "badges": [
+      "Boulder",
+      "Cascade",
+      "Thunder",
+      "Rainbow",
+      "Soul"
+    ],
+    "play_time": {"hours": 17, "minutes": 21, "seconds": 48}
+  },
+  "player_avatar": {
+    "map_group_and_number": [
+      0,
+      17
+    ],
+    "map_name": "ROUTE_6",
+    "local_coordinates": [
+      14,
+      12
+    ],
+    "facing": "Down",
+    "movement_type": "walking",
+    "is_moving": false,
+    "on_bike": false,
+    "flags": {"OnFoot": true, "Surfing": false}
+  },
+  "party": [
+    {
+      "generation": 1,
+      "species": {"index": 25, "name": "Pikachu"},
+      "species_name_for_stats": "Pikachu",
+      "is_egg": false,
+      "is_shiny": false,
+      "level": 26,
+      "current_hp": 41,
+      "dvs": {"hp": 2, "attack": 8, "defense": 8, "speed": 15, "special": 10},
+      "stats": {"hp": 94}
+    },
+    {
+      "generation": 1,
+      "species": {"index": 32, "name": "Nidoran♂"},
+      "species_name_for_stats": "Nidoran♂",
+      "is_egg": false,
+      "is_shiny": true,
+      "level": 26,
+      "current_hp": 92,
+      "dvs": {"hp": 0, "attack": 10, "defense": 10, "speed": 10, "special": 10},
+      "stats": {"hp": 94}
+    },
+    {
+      "generation": 1,
+      "species": {"index": 1, "name": "Bulbasaur"},
+      "species_name_for_stats": "Bulbasaur",
+      "is_egg": false,
+      "is_shiny": false,
+      "level": 26,
+      "current_hp": 78,
+      "dvs": {"hp": 11, "attack": 13, "defense": 12, "speed": 13, "special": 1},
+      "stats": {"hp": 94}
+    }
+  ],
+  "daycare": {
+    "pokemon1": {
+      "generation": 1,
+      "species": {"index": 25, "name": "Pikachu"},
+      "species_name_for_stats": "Pikachu",
+      "is_egg": false,
+      "is_shiny": false,
+      "level": 26,
+      "current_hp": 55,
+      "dvs": {"hp": 10, "attack": 1, "defense": 2, "speed": 3, "special": 4}
+    },
+    "pokemon1_steps": null,
+    "pokemon1_new_level": 0,
+    "pokemon2": null,
+    "pokemon2_steps": null,
+    "pokemon2_new_level": null,
+    "compatibility": "Incompatible",
+    "compatibility_explanation": "There is no breeding in Gen 1",
+    "step_counter": null,
+    "has_egg": false,
+    "egg": null
+  },
+  "map_encounters": {
+    "repel_level": 0,
+    "regular": {
+      "land_encounter_rate": 15,
+      "surf_encounter_rate": 3,
+      "rock_smash_encounter_rate": 0,
+      "fishing_encounter_rate": 128,
+      "land_encounters": [
+        {"species_id": 16, "species_name": "Pidgey", "min_level": 15, "max_level": 15, "encounter_rate": 19.92},
+        {"species_id": 19, "species_name": "Rattata", "min_level": 14, "max_level": 14, "encounter_rate": 19.92},
+        {"species_id": 63, "species_name": "Abra", "min_level": 7, "max_level": 7, "encounter_rate": 15.23},
+        {"species_id": 16, "species_name": "Pidgey", "min_level": 16, "max_level": 16, "encounter_rate": 9.77},
+        {"species_id": 19, "species_name": "Rattata", "min_level": 16, "max_level": 16, "encounter_rate": 9.77},
+        {"species_id": 16, "species_name": "Pidgey", "min_level": 17, "max_level": 17, "encounter_rate": 9.77},
+        {"species_id": 17, "species_name": "Pidgeotto", "min_level": 17, "max_level": 17, "encounter_rate": 5.08},
+        {"species_id": 39, "species_name": "Jigglypuff", "min_level": 3, "max_level": 3, "encounter_rate": 5.08},
+        {"species_id": 39, "species_name": "Jigglypuff", "min_level": 5, "max_level": 5, "encounter_rate": 4.3},
+        {"species_id": 39, "species_name": "Jigglypuff", "min_level": 7, "max_level": 7, "encounter_rate": 1.17}
+      ],
+      "surf_encounters": [
+        {"species_id": 54, "species_name": "Psyduck", "min_level": 15, "max_level": 15, "encounter_rate": 19.92},
+        {"species_id": 54, "species_name": "Psyduck", "min_level": 15, "max_level": 15, "encounter_rate": 19.92},
+        {"species_id": 54, "species_name": "Psyduck", "min_level": 15, "max_level": 15, "encounter_rate": 15.23},
+        {"species_id": 54, "species_name": "Psyduck", "min_level": 15, "max_level": 15, "encounter_rate": 9.77},
+        {"species_id": 54, "species_name": "Psyduck", "min_level": 15, "max_level": 15, "encounter_rate": 9.77},
+        {"species_id": 54, "species_name": "Psyduck", "min_level": 15, "max_level": 15, "encounter_rate": 9.77},
+        {"species_id": 54, "species_name": "Psyduck", "min_level": 15, "max_level": 15, "encounter_rate": 5.08},
+        {"species_id": 54, "species_name": "Psyduck", "min_level": 15, "max_level": 15, "encounter_rate": 5.08},
+        {"species_id": 55, "species_name": "Golduck", "min_level": 15, "max_level": 15, "encounter_rate": 4.3},
+        {"species_id": 55, "species_name": "Golduck", "min_level": 20, "max_level": 20, "encounter_rate": 1.17}
+      ],
+      "rock_smash_encounters": [],
+      "old_rod_encounters": [
+        {"species_id": 129, "species_name": "Magikarp", "min_level": 5, "max_level": 5, "encounter_rate": 100}
+      ],
+      "good_rod_encounters": [
+        {"species_id": 118, "species_name": "Goldeen", "min_level": 10, "max_level": 10, "encounter_rate": 50},
+        {"species_id": 60, "species_name": "Poliwag", "min_level": 10, "max_level": 10, "encounter_rate": 50}
+      ],
+      "super_rod_encounters": [
+        {"species_id": 118, "species_name": "Goldeen", "min_level": 5, "max_level": 5, "encounter_rate": 40},
+        {"species_id": 118, "species_name": "Goldeen", "min_level": 10, "max_level": 10, "encounter_rate": 30},
+        {"species_id": 118, "species_name": "Goldeen", "min_level": 15, "max_level": 15, "encounter_rate": 20},
+        {"species_id": 118, "species_name": "Goldeen", "min_level": 20, "max_level": 20, "encounter_rate": 10}
+      ]
+    },
+    "map_group": 0,
+    "map_number": 17
+  },
+  "emulator": {
+    "game": {"name": "Pokémon Yellow (E)"},
+    "bot_mode": "Spin"
+  },
+  "encounter_log": [
+    {
+      "encounter_id": 35,
+      "encounter_time": "2026-01-01T17:20:30+00:00",
+      "map": "ROUTE_6",
+      "bot_mode": "Spin",
+      "outcome": "RanAway",
+      "pokemon": {
+        "generation": 1,
+        "species": {"index": 25, "name": "Pikachu"},
+        "species_name_for_stats": "Pikachu",
+        "is_egg": false,
+        "is_shiny": false,
+        "level": 26,
+        "current_hp": 41,
+        "dvs": {"hp": 2, "attack": 8, "defense": 8, "speed": 15, "special": 10},
+        "stats": {"hp": 94}
+      }
+    },
+    {
+      "encounter_id": 34,
+      "encounter_time": "2026-01-01T17:20:29+00:00",
+      "map": "ROUTE_6",
+      "bot_mode": "Spin",
+      "outcome": "Caught",
+      "pokemon": {
+        "generation": 1,
+        "species": {"index": 32, "name": "Nidoran♂"},
+        "species_name_for_stats": "Nidoran♂",
+        "is_egg": false,
+        "is_shiny": true,
+        "level": 26,
+        "current_hp": 92,
+        "dvs": {"hp": 0, "attack": 10, "defense": 10, "speed": 10, "special": 10},
+        "stats": {"hp": 94}
+      }
+    },
+    {
+      "encounter_id": 33,
+      "encounter_time": "2026-01-01T17:20:28+00:00",
+      "map": "ROUTE_6",
+      "bot_mode": "Spin",
+      "outcome": "RanAway",
+      "pokemon": {
+        "generation": 1,
+        "species": {"index": 1, "name": "Bulbasaur"},
+        "species_name_for_stats": "Bulbasaur",
+        "is_egg": false,
+        "is_shiny": false,
+        "level": 26,
+        "current_hp": 78,
+        "dvs": {"hp": 11, "attack": 13, "defense": 12, "speed": 13, "special": 1},
+        "stats": {"hp": 94}
+      }
+    }
+  ],
+  "shiny_log": [
+    {
+      "phase": {"encounters": 4887},
+      "shiny_encounter": {
+        "encounter_id": 34,
+        "encounter_time": "2026-01-01T17:20:29+00:00",
+        "map": "ROUTE_6",
+        "bot_mode": "Spin",
+        "outcome": "Caught",
+        "pokemon": {
+          "generation": 1,
+          "species": {"index": 32, "name": "Nidoran♂"},
+          "species_name_for_stats": "Nidoran♂",
+          "is_egg": false,
+          "is_shiny": true,
+          "level": 26,
+          "current_hp": 92,
+          "dvs": {"hp": 0, "attack": 10, "defense": 10, "speed": 10, "special": 10},
+          "stats": {"hp": 94}
+        }
+      }
+    }
+  ],
+  "stats": {
+    "totals": {"total_encounters": 12405, "shiny_encounters": 2, "catches": 8},
+    "current_phase": {"encounters": 2783}
+  },
+  "encounter_rate": {"encounter_rate": 649},
+  "opponent": {
+    "generation": 1,
+    "species": {"index": 25, "name": "Pikachu"},
+    "species_name_for_stats": "Pikachu",
+    "is_egg": false,
+    "is_shiny": false,
+    "level": 26,
+    "current_hp": 41,
+    "dvs": {"hp": 2, "attack": 8, "defense": 8, "speed": 15, "special": 10},
+    "stats": {"hp": 94}
+  },
+  "pokedex": {
+    "owned": [
+      {"name": "Pidgey"}
+    ]
+  }
+}

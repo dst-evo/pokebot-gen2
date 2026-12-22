@@ -1,118 +1,92 @@
-export const fetchers = {
-    /** @return {Promise<PokeBotApi.GetStatsResponse>} */
-    stats: () => fetch("/stats").then(response => response.json()),
+const SOURCES = [
+    "emulator", "player", "player_avatar", "party", "opponent", "map_encounters",
+    "pokedex", "daycare", "stats", "encounter_rate", "encounter_log", "shiny_log",
+];
 
-    /** @return {Promise<PokeBotApi.GetMapResponse>} */
-    map: () => fetch("/map").then(response => response.json()),
-
-    /** @return {Promise<PokeBotApi.GetMapEncountersResponse>} */
-    mapEncounters: () => fetch("/map_encounters").then(response => response.json()),
-
-    /** @return {Promise<PokeBotApi.GetShinyLogResponse>} */
-    shinyLog: () => fetch("/shiny_log").then(response => response.json()),
-
-    /** @return {Promise<PokeBotApi.GetEncounterLogResponse>} */
-    encounterLog: () => fetch("/encounter_log").then(response => response.json()),
-
-    /** @return {Promise<PokeBotApi.GetPlayerAvatarResponse>} */
-    playerAvatar: () => fetch("/player_avatar").then(response => response.json()),
-
-    /** @return {Promise<PokeBotApi.GetPartyResponse>} */
-    party: () => fetch("/party").then(response => response.json()),
-
-    /** @return {Promise<PokeBotApi.GetEmulatorResponse>} */
-    emulator: () => fetch("/emulator").then(response => response.json()),
-
-    /** @return {Promise<PokeBotApi.GetEventFlagsResponse>} */
-    eventFlags: () => fetch("/event_flags").then(response => response.json()),
-
-    /** @return {Promise<PokeBotApi.GetEncounterRateResponse>} */
-    encounterRate: () => fetch("/encounter_rate").then(response => response.json()),
-
-    /** @return {Promise<PokeBotApi.GetGameStateResponse>} */
-    gameState: () => fetch("/game_state").then(response => response.json()),
-
-    /** @return {Promise<PokeBotApi.GetPokemonStorageResponse>} */
-    pokemonStorage: () => fetch("/pokemon_storage").then(response => response.json()),
-
-    /** @return {Promise<PokeBotApi.GetPokemonStorageSizeResponse>} */
-    pokemonStorageSize: () => fetch("/pokemon_storage?format=size-only").then(response => response.json()),
-
-    /** @return {Promise<PokeBotApi.GetDaycareResponse>} */
-    daycare: () => fetch("/daycare").then(response => response.json()),
-
-    /** @return {Promise<object>} */
-    customState: () => fetch("/custom_state").then(response => response.json()),
-};
-
-/**
- * @param {OverlayState} state
- * @return {Promise<object>}
- */
-export function loadAllData(state) {
-    return new Promise((resolve, reject) => {
-            Promise.all([
-                fetchers.stats(),
-                fetchers.map(),
-                fetchers.mapEncounters(),
-                fetchers.shinyLog(),
-                fetchers.encounterLog(),
-                fetchers.playerAvatar(),
-                fetchers.party(),
-                fetchers.emulator(),
-                fetchers.eventFlags(),
-                fetchers.encounterRate(),
-                fetchers.gameState(),
-                fetchers.pokemonStorage(),
-                fetchers.daycare(),
-                fetchers.customState(),
-            ]).then(
-                data => {
-                    state.stats = data[0];
-                    state.map = data[1];
-                    state.mapEncounters = data[2];
-                    state.shinyLog = data[3];
-                    state.encounterLog = data[4];
-                    state.playerAvatar = data[5];
-                    state.party = data[6];
-                    state.emulator = data[7];
-                    state.eventFlags = data[8];
-                    state.encounterRate = data[9].encounter_rate;
-                    state.gameState = data[10];
-                    state.pokemonStorage = data[11];
-                    state.daycare = data[12];
-                    state.reset();
-                    resolve(data[13]);
-                },
-                reject);
-        }
-    );
+export async function fetchJSON(key, request = fetch) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4500);
+    try {
+        const response = await request("/" + key, {cache: "no-store", signal: controller.signal});
+        return response.ok ? await response.json() : null;
+    } catch {
+        // A reset can leave a single route unavailable. Other panels still have useful data.
+        return null;
+    } finally {
+        clearTimeout(timer);
+    }
 }
 
-/**
- * @param {{[k: string]: (MessageEvent) => any}} listeners
- * @return {EventSource}
- * */
-export function getEventSource(listeners) {
-    const url = new URL(window.location.origin + "/stream_events");
-    url.searchParams.append("topic", "PerformanceData");
-    url.searchParams.append("topic", "BotMode");
-    url.searchParams.append("topic", "GameState");
-    url.searchParams.append("topic", "Party");
-    url.searchParams.append("topic", "WildEncounter");
-    url.searchParams.append("topic", "Map");
-    url.searchParams.append("topic", "MapEncounters");
-    url.searchParams.append("topic", "Player");
-    url.searchParams.append("topic", "PlayerAvatar");
-    url.searchParams.append("topic", "Inputs");
-    url.searchParams.append("topic", "PokenavCall");
-    url.searchParams.append("topic", "FishingAttempt");
-    url.searchParams.append("topic", "CustomEvent");
-    const eventSource = new EventSource(url);
-
-    for (const [eventName, eventHandler] of Object.entries(listeners)) {
-        eventSource.addEventListener(eventName, eventHandler);
+export function connect(render) {
+    const data = {};
+    const revisions = {};
+    const loading = new Set();
+    let frame;
+    function set(key, value) {
+        revisions[key] = (revisions[key] || 0) + 1;
+        data[key] = value;
+        if (!frame) frame = requestAnimationFrame(() => {
+            frame = null;
+            render(data);
+        });
     }
 
-    return eventSource;
+    function refresh(keys) {
+        for (const key of keys) {
+            if (loading.has(key)) continue;
+            loading.add(key);
+            const revision = revisions[key];
+            fetchJSON(key).then(value => {
+                loading.delete(key);
+                // Do not overwrite an event received while this snapshot was in flight.
+                if (revision === revisions[key]) {
+                    set(key, value);
+                } else if (key === "map_encounters" && data.player_avatar) {
+                    // A warp can invalidate this table while its request is still running.
+                    refresh([key]);
+                }
+            });
+        }
+    }
+
+    refresh(SOURCES);
+    // Poll even with a working event stream. This restores state on reconnect and refreshes
+    // Day Care, the clock and period-specific route tables that have no equivalent GB event.
+    setInterval(() => refresh(SOURCES), 10000);
+    if (!window.EventSource) return;
+    const topics = ["WildEncounter", "Opponent", "Party", "PlayerAvatar", "GameState", "PerformanceData"];
+    const events = new EventSource("/stream_events?" + topics.map(t => "topic=" + t).join("&"));
+    events.onopen = () => refresh(SOURCES);
+    events.onerror = () => set("opponent", null);
+    function subscribe(topic, handler) {
+        events.addEventListener(topic, event => {
+            let value;
+            try { value = JSON.parse(event.data); } catch { return; }
+            handler(value);
+        });
+    }
+    subscribe("Opponent", value => set("opponent", value));
+    subscribe("Party", value => set("party", value));
+    subscribe("PerformanceData", value => set("encounter_rate", value));
+    subscribe("PlayerAvatar", value => {
+        const previous = data.player_avatar?.map_name;
+        if (previous !== value?.map_name) {
+            set("player_avatar", value);
+            set("map_encounters", null);
+            if (value) refresh(["map_encounters"]);
+        }
+    });
+    subscribe("GameState", state => {
+        if (state !== "BATTLE") set("opponent", null);
+        if (state === "OVERWORLD") refresh(["party", "daycare", "pokedex"]);
+    });
+    subscribe("WildEncounter", entry => {
+        if (!entry?.pokemon) return;
+        const recent = Array.isArray(data.encounter_log) ? data.encounter_log : [];
+        // Unlogged encounters have a null ID, but still have a timestamp.
+        const others = recent.filter(e =>
+            e?.encounter_id !== entry.encounter_id || e?.encounter_time !== entry.encounter_time);
+        set("encounter_log", [entry, ...others].slice(0, 10));
+        refresh(entry.pokemon.is_shiny ? ["stats", "shiny_log"] : ["stats"]);
+    });
 }

@@ -1,0 +1,298 @@
+{
+  "player": {
+    "generation": 2,
+    "badges": [
+      "Zephyr",
+      "Hive",
+      "Plain",
+      "Fog",
+      "Storm",
+      "Mineral",
+      "Glacier",
+      "Rising",
+      "Boulder",
+      "Cascade",
+      "Thunder"
+    ],
+    "play_time": {"hours": 46, "minutes": 33, "seconds": 2}
+  },
+  "player_avatar": {
+    "map_group_and_number": [
+      19,
+      2
+    ],
+    "map_name": "SILVER_CAVE_OUTSIDE",
+    "local_coordinates": [
+      14,
+      12
+    ],
+    "facing": "Down",
+    "movement_type": "walking",
+    "is_moving": false,
+    "on_bike": false,
+    "flags": {"OnFoot": true, "Surfing": false}
+  },
+  "party": [
+    {
+      "generation": 2,
+      "species": {"index": 181, "name": "Ampharos"},
+      "species_name_for_stats": "Ampharos",
+      "is_egg": false,
+      "is_shiny": false,
+      "level": 50,
+      "current_hp": 142,
+      "dvs": {"hp": 3, "attack": 10, "defense": 8, "speed": 7, "special": 3},
+      "stats": {"hp": 142}
+    },
+    {
+      "generation": 2,
+      "species": {"index": 160, "name": "Feraligatr"},
+      "species_name_for_stats": "Feraligatr",
+      "is_egg": false,
+      "is_shiny": true,
+      "level": 50,
+      "current_hp": 102,
+      "dvs": {"hp": 0, "attack": 10, "defense": 10, "speed": 10, "special": 10},
+      "stats": {"hp": 142}
+    },
+    {
+      "generation": 2,
+      "species": {"index": 232, "name": "Donphan"},
+      "species_name_for_stats": "Donphan",
+      "is_egg": false,
+      "is_shiny": false,
+      "level": 50,
+      "current_hp": 42,
+      "dvs": {"hp": 10, "attack": 1, "defense": 8, "speed": 3, "special": 10},
+      "stats": {"hp": 142}
+    },
+    {
+      "generation": 2,
+      "species": {"index": 172, "name": "Pichu"},
+      "species_name_for_stats": "Pichu",
+      "is_egg": true,
+      "is_shiny": false,
+      "level": 50,
+      "current_hp": 0,
+      "dvs": {"hp": 14, "attack": 1, "defense": 1, "speed": 3, "special": 4},
+      "stats": {"hp": 142}
+    }
+  ],
+  "daycare": {
+    "pokemon1": {
+      "generation": 2,
+      "species": {"index": 132, "name": "Ditto"},
+      "species_name_for_stats": "Ditto",
+      "is_egg": false,
+      "is_shiny": true,
+      "level": 50,
+      "current_hp": null,
+      "dvs": {"hp": 0, "attack": 10, "defense": 10, "speed": 10, "special": 10}
+    },
+    "pokemon1_steps": null,
+    "pokemon1_new_level": 0,
+    "pokemon2": {
+      "generation": 2,
+      "species": {"index": 133, "name": "Eevee"},
+      "species_name_for_stats": "Eevee",
+      "is_egg": false,
+      "is_shiny": false,
+      "level": 50,
+      "current_hp": null,
+      "dvs": {"hp": 6, "attack": 0, "defense": 5, "speed": 5, "special": 4}
+    },
+    "pokemon2_steps": null,
+    "pokemon2_new_level": 0,
+    "compatibility": "Low",
+    "compatibility_explanation": "Different species, same OT",
+    "step_counter": 0,
+    "has_egg": true,
+    "egg": {
+      "generation": 2,
+      "species": {"index": 133, "name": "Eevee"},
+      "species_name_for_stats": "Eevee",
+      "is_egg": true,
+      "is_shiny": false,
+      "level": 50,
+      "current_hp": null,
+      "dvs": {"hp": 15, "attack": 1, "defense": 5, "speed": 7, "special": 9}
+    }
+  },
+  "map_encounters": {
+    "repel_level": 0,
+    "regular": {
+      "land_encounter_rate": 25,
+      "surf_encounter_rate": 5,
+      "rock_smash_encounter_rate": 0,
+      "fishing_encounter_rate": 128,
+      "land_encounters": [
+        {"species_id": 114, "species_name": "Tangela", "min_level": 41, "max_level": 41, "encounter_rate": 30},
+        {"species_id": 77, "species_name": "Ponyta", "min_level": 42, "max_level": 42, "encounter_rate": 30},
+        {"species_id": 24, "species_name": "Arbok", "min_level": 42, "max_level": 42, "encounter_rate": 20},
+        {"species_id": 78, "species_name": "Rapidash", "min_level": 44, "max_level": 44, "encounter_rate": 10},
+        {"species_id": 84, "species_name": "Doduo", "min_level": 41, "max_level": 41, "encounter_rate": 5},
+        {"species_id": 85, "species_name": "Dodrio", "min_level": 43, "max_level": 43, "encounter_rate": 4},
+        {"species_id": 85, "species_name": "Dodrio", "min_level": 43, "max_level": 43, "encounter_rate": 1}
+      ],
+      "surf_encounters": [
+        {"species_id": 61, "species_name": "Poliwhirl", "min_level": 35, "max_level": 39, "encounter_rate": 60},
+        {"species_id": 61, "species_name": "Poliwhirl", "min_level": 40, "max_level": 44, "encounter_rate": 30},
+        {"species_id": 60, "species_name": "Poliwag", "min_level": 35, "max_level": 39, "encounter_rate": 10}
+      ],
+      "rock_smash_encounters": [],
+      "old_rod_encounters": [
+        {"species_id": 129, "species_name": "Magikarp", "min_level": 10, "max_level": 10, "encounter_rate": 70.31},
+        {"species_id": 129, "species_name": "Magikarp", "min_level": 10, "max_level": 10, "encounter_rate": 14.84},
+        {"species_id": 60, "species_name": "Poliwag", "min_level": 10, "max_level": 10, "encounter_rate": 14.84}
+      ],
+      "good_rod_encounters": [
+        {"species_id": 129, "species_name": "Magikarp", "min_level": 20, "max_level": 20, "encounter_rate": 35.16},
+        {"species_id": 60, "species_name": "Poliwag", "min_level": 20, "max_level": 20, "encounter_rate": 34.77},
+        {"species_id": 60, "species_name": "Poliwag", "min_level": 20, "max_level": 20, "encounter_rate": 20.31},
+        {"species_id": 60, "species_name": "Poliwag", "min_level": 20, "max_level": 20, "encounter_rate": 9.77}
+      ],
+      "super_rod_encounters": [
+        {"species_id": 60, "species_name": "Poliwag", "min_level": 40, "max_level": 40, "encounter_rate": 40.23},
+        {"species_id": 60, "species_name": "Poliwag", "min_level": 40, "max_level": 40, "encounter_rate": 29.69},
+        {"species_id": 129, "species_name": "Magikarp", "min_level": 40, "max_level": 40, "encounter_rate": 20.31},
+        {"species_id": 60, "species_name": "Poliwag", "min_level": 40, "max_level": 40, "encounter_rate": 9.77}
+      ]
+    },
+    "map_group": 19,
+    "map_number": 2,
+    "time_of_day": "morning",
+    "land_encounters_by_time_of_day": {
+      "morning": [
+        {"species_id": 114, "species_name": "Tangela", "min_level": 41, "max_level": 41, "encounter_rate": 30},
+        {"species_id": 77, "species_name": "Ponyta", "min_level": 42, "max_level": 42, "encounter_rate": 30},
+        {"species_id": 24, "species_name": "Arbok", "min_level": 42, "max_level": 42, "encounter_rate": 20},
+        {"species_id": 78, "species_name": "Rapidash", "min_level": 44, "max_level": 44, "encounter_rate": 10},
+        {"species_id": 84, "species_name": "Doduo", "min_level": 41, "max_level": 41, "encounter_rate": 5},
+        {"species_id": 85, "species_name": "Dodrio", "min_level": 43, "max_level": 43, "encounter_rate": 4},
+        {"species_id": 85, "species_name": "Dodrio", "min_level": 43, "max_level": 43, "encounter_rate": 1}
+      ],
+      "day": [
+        {"species_id": 114, "species_name": "Tangela", "min_level": 41, "max_level": 41, "encounter_rate": 30},
+        {"species_id": 77, "species_name": "Ponyta", "min_level": 42, "max_level": 42, "encounter_rate": 30},
+        {"species_id": 24, "species_name": "Arbok", "min_level": 42, "max_level": 42, "encounter_rate": 20},
+        {"species_id": 78, "species_name": "Rapidash", "min_level": 44, "max_level": 44, "encounter_rate": 10},
+        {"species_id": 84, "species_name": "Doduo", "min_level": 41, "max_level": 41, "encounter_rate": 5},
+        {"species_id": 85, "species_name": "Dodrio", "min_level": 43, "max_level": 43, "encounter_rate": 4},
+        {"species_id": 85, "species_name": "Dodrio", "min_level": 43, "max_level": 43, "encounter_rate": 1}
+      ],
+      "night": [
+        {"species_id": 114, "species_name": "Tangela", "min_level": 41, "max_level": 41, "encounter_rate": 30},
+        {"species_id": 61, "species_name": "Poliwhirl", "min_level": 42, "max_level": 42, "encounter_rate": 30},
+        {"species_id": 42, "species_name": "Golbat", "min_level": 42, "max_level": 42, "encounter_rate": 20},
+        {"species_id": 61, "species_name": "Poliwhirl", "min_level": 44, "max_level": 44, "encounter_rate": 10},
+        {"species_id": 42, "species_name": "Golbat", "min_level": 40, "max_level": 40, "encounter_rate": 5},
+        {"species_id": 42, "species_name": "Golbat", "min_level": 44, "max_level": 44, "encounter_rate": 4},
+        {"species_id": 42, "species_name": "Golbat", "min_level": 44, "max_level": 44, "encounter_rate": 1}
+      ]
+    }
+  },
+  "emulator": {
+    "game": {"name": "Pokémon Crystal (E)"},
+    "bot_mode": "Spin"
+  },
+  "encounter_log": [
+    {
+      "encounter_id": 35,
+      "encounter_time": "2026-01-01T17:20:30+00:00",
+      "map": "SILVER_CAVE_OUTSIDE",
+      "bot_mode": "Spin",
+      "outcome": "RanAway",
+      "pokemon": {
+        "generation": 2,
+        "species": {"index": 181, "name": "Ampharos"},
+        "species_name_for_stats": "Ampharos",
+        "is_egg": false,
+        "is_shiny": false,
+        "level": 50,
+        "current_hp": 142,
+        "dvs": {"hp": 3, "attack": 10, "defense": 8, "speed": 7, "special": 3},
+        "stats": {"hp": 142}
+      }
+    },
+    {
+      "encounter_id": 34,
+      "encounter_time": "2026-01-01T17:20:29+00:00",
+      "map": "SILVER_CAVE_OUTSIDE",
+      "bot_mode": "Spin",
+      "outcome": "Caught",
+      "pokemon": {
+        "generation": 2,
+        "species": {"index": 160, "name": "Feraligatr"},
+        "species_name_for_stats": "Feraligatr",
+        "is_egg": false,
+        "is_shiny": true,
+        "level": 50,
+        "current_hp": 102,
+        "dvs": {"hp": 0, "attack": 10, "defense": 10, "speed": 10, "special": 10},
+        "stats": {"hp": 142}
+      }
+    },
+    {
+      "encounter_id": 33,
+      "encounter_time": "2026-01-01T17:20:28+00:00",
+      "map": "SILVER_CAVE_OUTSIDE",
+      "bot_mode": "Spin",
+      "outcome": "RanAway",
+      "pokemon": {
+        "generation": 2,
+        "species": {"index": 232, "name": "Donphan"},
+        "species_name_for_stats": "Donphan",
+        "is_egg": false,
+        "is_shiny": false,
+        "level": 50,
+        "current_hp": 42,
+        "dvs": {"hp": 10, "attack": 1, "defense": 8, "speed": 3, "special": 10},
+        "stats": {"hp": 142}
+      }
+    }
+  ],
+  "shiny_log": [
+    {
+      "phase": {"encounters": 4887},
+      "shiny_encounter": {
+        "encounter_id": 34,
+        "encounter_time": "2026-01-01T17:20:29+00:00",
+        "map": "SILVER_CAVE_OUTSIDE",
+        "bot_mode": "Spin",
+        "outcome": "Caught",
+        "pokemon": {
+          "generation": 2,
+          "species": {"index": 160, "name": "Feraligatr"},
+          "species_name_for_stats": "Feraligatr",
+          "is_egg": false,
+          "is_shiny": true,
+          "level": 50,
+          "current_hp": 102,
+          "dvs": {"hp": 0, "attack": 10, "defense": 10, "speed": 10, "special": 10},
+          "stats": {"hp": 142}
+        }
+      }
+    }
+  ],
+  "stats": {
+    "totals": {"total_encounters": 12405, "shiny_encounters": 2, "catches": 8},
+    "current_phase": {"encounters": 2783}
+  },
+  "encounter_rate": {"encounter_rate": 649},
+  "opponent": {
+    "generation": 2,
+    "species": {"index": 181, "name": "Ampharos"},
+    "species_name_for_stats": "Ampharos",
+    "is_egg": false,
+    "is_shiny": false,
+    "level": 50,
+    "current_hp": 142,
+    "dvs": {"hp": 3, "attack": 10, "defense": 8, "speed": 7, "special": 3},
+    "stats": {"hp": 142}
+  },
+  "pokedex": {
+    "owned": [
+      {"name": "Tangela"}
+    ]
+  }
+}

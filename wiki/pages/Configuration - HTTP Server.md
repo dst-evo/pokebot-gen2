@@ -114,4 +114,4 @@ These endpoints return the same JSON as in Gen 3 wherever the Game Boy games hav
   levels the game adds. Rock Smash, Headbutt trees and swarms are not included (`rock_smash_encounters` is
   always empty). Fishing is only listed on maps with water.
 
-The stream overlay (`/stream-overlay`) is built for Gen 3 and has not been ported.
+Add `/stream-overlay` as an [OBS Browser Source](Configuration%20-%20OBS.md#stream-overlay) for Gen 1 or Gen 2.

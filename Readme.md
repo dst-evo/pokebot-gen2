@@ -283,6 +283,7 @@ the [wiki](wiki/Readme.md).
 | `test_gen1.py`                                   | Gen 1 Pokémon structs and the conversion to Gen 2 |
 | `test_stats_database.py`, `test_stats_shared.py` | Stats database with Gen 2 encounters, and shared databases |
 | `test_dashboard.py`, `test_http_dashboard.py`    | Dashboard data, history and both web servers |
+| `test_stream_overlay.py`                         | OBS Browser Source and Yellow, Gold and Crystal data fixtures (adapter tests use Node.js 22 or newer) |
 | `test_control.py`                                | Control helper: config validation and backups, run options, service allowlist, and the dashboard-to-helper path |
 | `test_gb_pathfinding.py`                         | Path finding across maps (walls, connections, doors, ledges, grass avoidance) for Training and box switching |
 | `test_smoke.py`                                  | Every module imports, and `--help` runs for both entry points |
@@ -296,7 +297,7 @@ the [wiki](wiki/Readme.md).
 |------------------|-------|
 | Discord webhooks | ✅ Shiny notifications with a DV table |
 | HTTP API         | ✅ Party, opponent, player, player avatar, Pokédex, items, PC boxes, event flags, map, map encounters and the event stream work. See [HTTP Server](wiki/pages/Configuration%20-%20HTTP%20Server.md). |
-| Stream overlay   | ❌ Not ported yet |
+| Stream overlay   | ✅ Gen 1 and 2 [OBS Browser Source](wiki/pages/Configuration%20-%20OBS.md#stream-overlay) with live DVs, encounter tables and a Pokédex checklist |
 
 ## ❤ Attributions
 

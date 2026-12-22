@@ -1444,6 +1444,15 @@ def http_server(host: str, port: int) -> web.AppRunner:
     async def http_docs(request: web.Request):
         raise web.HTTPFound(location="/static/api-doc.html")
 
+    @route.get("/static/stream-overlay/config.js")
+    async def http_stream_overlay_config(request: web.Request):
+        # A personal config is optional. Serve the defaults at the same URL on a fresh install.
+        folder = get_base_path() / "modules" / "web" / "static" / "stream-overlay"
+        config = folder / "config.js"
+        return web.FileResponse(
+            config if config.is_file() else folder / "config.dist.js", headers={"Cache-Control": "no-cache"}
+        )
+
     @route.get("/stream-overlay")
     @route.get("/static/stream-overlay")
     @route.get("/static/stream-overlay/")
