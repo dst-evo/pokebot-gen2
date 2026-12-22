@@ -8,6 +8,7 @@ from threading import Thread
 from time import sleep, time
 from typing import TYPE_CHECKING
 
+from modules import gb_info
 from modules.console import console
 from modules.context import context
 from modules.libmgba import inputs_to_strings
@@ -198,7 +199,7 @@ def run_watcher():
         "wild_encounter": _encounter_key(context.stats.last_encounter),
         "fishing_attempt": context.state_cache.fishing_attempt.frame,
         "player": context.state_cache.player.frame,
-        "player_avatar": context.state_cache.player_avatar.frame,
+        "player_avatar": context.state_cache.player_avatar.value,
         "map_group_and_number": map_group_and_number,
         "map_local_coordinates": map_local_coordinates,
         "map_encounters": context.state_cache.effective_wild_encounters.frame,
@@ -257,21 +258,26 @@ def run_watcher():
                         DataSubscription.Player, data=context.state_cache.player.value.to_dict(), event_type="Player"
                     )
 
-            if subscriptions["PlayerAvatar"] > 0:
-                if context.state_cache.player_avatar.age_in_frames > 4:
-                    # If the cached player avatar data is too old, tell the main thread to update it at the next
-                    # possible opportunity.
-                    work_queue.put_nowait(get_player_avatar)
-                if (
-                    context.state_cache.player_avatar.frame != previous_game_state["player_avatar"]
-                    and context.state_cache.player_avatar.value is not None
-                ):
-                    previous_game_state["player_avatar"] = context.state_cache.player_avatar.frame
-                    send_message(
-                        DataSubscription.PlayerAvatar,
-                        data=context.state_cache.player_avatar.value.to_dict(),
-                        event_type="PlayerAvatar",
-                    )
+            watching_map = (
+                subscriptions["Map"] > 0 or subscriptions["MapTile"] > 0
+            ) and current_game_state == GameState.OVERWORLD
+            cached_avatar = context.state_cache.player_avatar
+            if (subscriptions["PlayerAvatar"] > 0 or watching_map) and cached_avatar.age_in_frames > 4:
+                work_queue.put_nowait(get_player_avatar)
+
+            # Compare immutable snapshots. Frame numbers can repeat after a reset or a state load.
+            avatar = cached_avatar.value
+            if (
+                subscriptions["PlayerAvatar"] > 0
+                and cached_avatar.has_value
+                and avatar != previous_game_state["player_avatar"]
+            ):
+                previous_game_state["player_avatar"] = avatar
+                send_message(
+                    DataSubscription.PlayerAvatar,
+                    data=avatar.to_dict() if avatar is not None else None,
+                    event_type="PlayerAvatar",
+                )
 
             if subscriptions["Party"] > 0:
                 if context.state_cache.party.age_in_frames >= 60:
@@ -342,38 +348,21 @@ def run_watcher():
             if subscriptions["GameState"] > 0 and current_game_state != previous_game_state["game_state"]:
                 send_message(DataSubscription.GameState, data=current_game_state.name, event_type="GameState")
 
-            if (subscriptions["Map"] > 0 or subscriptions["MapTile"] > 0) and current_game_state == GameState.OVERWORLD:
-                if context.state_cache.player_avatar.age_in_frames > 4:
-                    # If the cached player avatar data is too old, tell the main thread to update it at the next
-                    # possible opportunity.
-                    work_queue.put_nowait(get_player_avatar)
-                elif context.state_cache.player_avatar.value is not None:
-                    previous_game_state["player_avatar"] = context.state_cache.player_avatar.frame
-                    current_map = context.state_cache.player_avatar.value.map_group_and_number
-                    current_coords = context.state_cache.player_avatar.value.local_coordinates
-                    if current_map != previous_game_state["map_group_and_number"]:
-                        player_avatar = context.state_cache.player_avatar.value
-
-                        # `MapLocation` reads most of its data from emulator memory when it is accessed,
-                        # so this has to happen in the main thread.
-                        def get_map_change_data():
-                            map_data = player_avatar.map_location
-                            return {
-                                "map": map_data.dict_for_map(),
-                                "player_position": map_data.local_position,
-                                "tiles": map_data.dicts_for_all_tiles(),
-                            }
-
-                        data = submit_to_work_queue(get_map_change_data).result()
-
-                        if subscriptions["MapEncounters"] > 0:
-                            work_queue.put_nowait(get_effective_encounter_rates_for_current_map)
-
+            if watching_map and avatar is not None:
+                current_map = avatar.map_group_and_number
+                current_coords = avatar.local_coordinates
+                if current_map != previous_game_state["map_group_and_number"]:
+                    if subscriptions["Map"] > 0:
+                        # Read tiles on the emulator thread for the same map as this snapshot.
+                        data = submit_to_work_queue(lambda: gb_info.get_map_dict(*current_map)).result()
+                        data["player_position"] = current_coords
                         send_message(DataSubscription.Map, data=data, event_type="MapChange")
-                        previous_game_state["map_group_and_number"] = current_map
-                    if current_coords != previous_game_state["map_local_coordinates"]:
-                        send_message(DataSubscription.Map, data=current_coords, event_type="MapTileChange")
-                        previous_game_state["map_local_coordinates"] = current_coords
+                    if subscriptions["MapEncounters"] > 0:
+                        work_queue.put_nowait(get_effective_encounter_rates_for_current_map)
+                    previous_game_state["map_group_and_number"] = current_map
+                if current_coords != previous_game_state["map_local_coordinates"]:
+                    send_message(DataSubscription.MapTile, data=current_coords, event_type="MapTileChange")
+                    previous_game_state["map_local_coordinates"] = current_coords
 
             if subscriptions["MapEncounters"] > 0 and current_game_state is GameState.OVERWORLD:
                 if context.state_cache.effective_wild_encounters.age_in_frames >= 300:

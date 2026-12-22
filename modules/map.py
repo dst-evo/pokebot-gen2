@@ -1733,6 +1733,10 @@ class ObjectEventTemplate:
 
 
 def get_map_data_for_current_position() -> MapLocation | None:
+    # Game Boy maps use map_gb, not the Gen 3 gMapHeader layout below.
+    if context.rom.is_gb:
+        return None
+
     from modules.player import get_player_avatar
 
     player = get_player_avatar()

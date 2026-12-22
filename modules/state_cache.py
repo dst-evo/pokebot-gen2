@@ -27,6 +27,10 @@ class StateCacheItem(Generic[T]):
         self._has_value: bool = False
 
     @property
+    def has_value(self) -> bool:
+        return self._has_value
+
+    @property
     def value(self) -> T:
         return self._value
 
@@ -169,8 +173,8 @@ class StateCache:
         return self._player_avatar
 
     @player_avatar.setter
-    def player_avatar(self, player_avatar: "PlayerAvatar"):
-        if self._player_avatar.value is None or player_avatar != self._player_avatar.value:
+    def player_avatar(self, player_avatar: "PlayerAvatar | None"):
+        if not self._player_avatar.has_value or player_avatar != self._player_avatar.value:
             self._player_avatar.value = player_avatar
         else:
             self._player_avatar.checked()

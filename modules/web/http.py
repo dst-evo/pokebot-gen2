@@ -218,20 +218,36 @@ def http_server(host: str, port: int) -> web.AppRunner:
         """
         ---
         get:
-          description: Returns player avatar data, on-map character data such as map bank, map ID, X/Y coordinates
+          description: >
+            Current Game Boy map, tile coordinates, facing direction, travel mode and movement.
+            Returns null before the game starts. Gen 1 uses map group 0.
           responses:
             200:
+              description: Current avatar or null when no game is loaded.
               content:
-                application/json: {}
+                application/json:
+                  schema:
+                    type: object
+                    nullable: true
+                    properties:
+                      map_group_and_number: {type: array, items: {type: integer}, minItems: 2, maxItems: 2}
+                      map_name: {type: string}
+                      local_coordinates: {type: array, items: {type: integer}, minItems: 2, maxItems: 2}
+                      facing: {type: string, enum: [Down, Up, Left, Right]}
+                      movement_type: {type: string, enum: [walking, cycling, surfing, unknown]}
+                      is_moving: {type: boolean}
+                      on_bike: {type: boolean}
+                      flags:
+                        type: object
+                        properties:
+                          OnFoot: {type: boolean}
+                          Surfing: {type: boolean}
           tags:
             - player
         """
 
-        cached_avatar = context.state_cache.player_avatar
-        await _update_via_work_queue(cached_avatar, get_player_avatar)
-
-        data = cached_avatar.value.to_dict() if cached_avatar.value is not None else {}
-        return web.json_response(data)
+        avatar = await _run_via_work_queue(get_player_avatar)
+        return web.json_response(avatar.to_dict() if avatar is not None else None)
 
     @route.get("/items")
     async def http_get_bag(request: web.Request):
@@ -402,27 +418,8 @@ def http_server(host: str, port: int) -> web.AppRunner:
             - map
         """
 
-        if context.rom.is_gb:
-            # Before a save is loaded (title screen, intro) there is no current map.
-            return web.json_response(await _run_via_work_queue(_when_game_has_started(gb_info.get_map_dict)))
-
-        cached_avatar = context.state_cache.player_avatar
-        await _update_via_work_queue(cached_avatar, get_player_avatar)
-
-        def get_map_dict():
-            if cached_avatar.value is None:
-                return None
-            try:
-                map_data = cached_avatar.value.map_location
-                return {
-                    "map": map_data.dict_for_map(),
-                    "player_position": map_data.local_position,
-                    "tiles": map_data.dicts_for_all_tiles(),
-                }
-            except (RuntimeError, TypeError):
-                return None
-
-        return web.json_response(await _run_via_work_queue(get_map_dict))
+        # Before a save is loaded (title screen, intro) there is no current map.
+        return web.json_response(await _run_via_work_queue(_when_game_has_started(gb_info.get_map_dict)))
 
     @route.get("/guide")
     async def http_get_guide(request: web.Request):

@@ -14,6 +14,8 @@ class Battle(BaseConfig):
 
     filename: ClassVar = "battle.yml"
     auto_catch: bool = True
+    weaken_before_catching: bool = True
+    switch_to_weaken: bool = False
     save_after_catching: bool = False
     switch_box_before_resets: bool = False
     hp_threshold: Annotated[float, Field(ge=0, le=100)] = 20

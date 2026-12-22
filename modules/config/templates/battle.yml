@@ -8,6 +8,11 @@
 # Soft Resets, Rock Smash and gift Pokémon always switch to Manual mode.
 auto_catch: true
 
+# Try False Swipe and sleep (also paralysis in Gen 1) when safe before throwing.
+weaken_before_catching: true
+# Allow one switch for these moves. Switching gives the wild Pokémon a free turn.
+switch_to_weaken: false
+
 # Whether to save the game (start menu > SAVE) after catching a Pokémon
 save_after_catching: false
 

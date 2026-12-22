@@ -2,8 +2,8 @@
 Catching wild Pokémon in Gen 1 and Gen 2.
 
 The bot throws the best Poké Ball it has (Ultra, then Great, then Poké Ball, then the Gen 2
-Apricorn balls) until the Pokémon is caught. It never throws a Master Ball on its own. The Pokémon
-in battle does not attack, so there is no risk of knocking out the Pokémon that should be caught.
+Apricorn balls) until the Pokémon is caught. It never throws a Master Ball. Before each throw
+it can use False Swipe and non-damaging status moves under the limits in _weaken.
 
 Questions on the way are answered: 'Give a nickname?' with NO, and if the Pokémon in battle
 faints, the next one that can still battle is sent out. The bot switches to manual mode if it
@@ -22,7 +22,9 @@ from ._battle import (
     _get_current_battle_mon_index,
     _is_party_menu_visible,
     _select_battle_menu_option,
+    active_mon_has_fainted,
 )
+from ._weaken import Attempts, weaken
 from ._menus import answer_yes_no, find_text_on_screen, is_yes_no_menu_visible, select_menu_entry
 from ._party import get_party
 from ._storage import get_current_box_count, get_party_count, has_space_for_pokemon
@@ -190,6 +192,7 @@ def catch_wild_battle(*, may_flee: bool = False) -> Generator:
         pass
     name = species or "the Pokémon"
 
+    attempts = Attempts()
     throws = 0
     balls_before_throw = None
     throws_that_did_nothing = 0
@@ -203,7 +206,7 @@ def catch_wild_battle(*, may_flee: bool = False) -> Generator:
                 if throws_that_did_nothing >= 3:
                     yield from _stop(f"Could not throw a ball at {name}, catch it yourself.")
                     return
-            balls_before_throw = balls_left
+            balls_before_throw = None
             if not has_space_for_pokemon():
                 yield from _stop(f"The party and the PC box are full, so {name} can't be caught. Catch it yourself.")
                 return
@@ -214,6 +217,14 @@ def catch_wild_battle(*, may_flee: bool = False) -> Generator:
             if throws >= MAX_THROWS:
                 yield from _stop(f"Still not caught after {throws} balls, catch {name} yourself.")
                 return
+            if context.config.battle.weaken_before_catching and not may_flee:
+                result = yield from weaken(attempts, level_only=all(item == 0x9F for _, item, _ in balls))
+                if result is False:
+                    yield from _stop(f"Could not confirm a safe move or switch. Catch {name} yourself.")
+                    return
+                if result:
+                    continue
+            balls_before_throw = balls_left
             position, item, quantity = balls[0]
             throws += 1
             console.print(f"[cyan]Throwing {_article(ball_name(item))} at {name} ({quantity} left before this one.)[/]")
@@ -233,6 +244,10 @@ def catch_wild_battle(*, may_flee: bool = False) -> Generator:
             continue
 
         if _is_party_menu_visible():
+            if not active_mon_has_fainted():
+                # The game refused an optional switch and went back to the list. Trying again would never end.
+                yield from press_and_wait("B", 10)
+                continue
             if not (yield from _send_out_next()):
                 yield from _stop(f"No Pokémon left that can battle, catch {name} yourself.")
                 return

@@ -134,6 +134,25 @@ class TestBotHttpServer(unittest.IsolatedAsyncioTestCase):
         api = await response.json()
         self.assertIn("/dashboard_data", api["paths"])
 
+    async def test_avatar_is_null_before_play_and_serializes_the_snapshot(self):
+        from modules.map_gen2 import Gen2MapLocation
+        from modules.player import PlayerAvatar
+        from modules.web import http
+
+        avatar = PlayerAvatar(Gen2MapLocation(0, 1, "ViridianCity"), (14, 26), "Left", "surfing", True)
+        with mock.patch.object(http, "_run_via_work_queue", side_effect=[None, avatar]) as queue:
+            self.assertIsNone(await (await self.client.get("/player_avatar")).json())
+            response = await self.client.get("/player_avatar")
+            data = await response.json()
+            self.assertEqual(data["map_group_and_number"], [0, 1])
+            self.assertEqual(data["map_name"], "VIRIDIAN_CITY")
+            self.assertEqual(data["local_coordinates"], [14, 26])
+            self.assertEqual(data["facing"], "Left")
+            self.assertTrue(data["flags"]["Surfing"])
+            self.assertTrue(data["is_moving"])
+            self.assertFalse(data["on_bike"])
+            queue.assert_awaited_with(http.get_player_avatar)
+
     async def test_bot_alias_stays_on_this_site(self):
         # `//evil.example` would be a protocol-relative address of another site.
         response = await self.client.get("/bot//evil.example", allow_redirects=False)

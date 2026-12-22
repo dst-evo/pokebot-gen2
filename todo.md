@@ -19,9 +19,8 @@
 - [x] Verified English Crystal, Gold and Silver revision 0 in mGBA on Route 29 with prepared roamer entries.
       Wild battles reported type 0 and all eight roaming species/game combinations reported type 5.
       After a first-turn Poké Ball, fleeing opponents returned result 2 and hunting continued.
-- [ ] Read the player avatar in Gen 1/2: `get_player_avatar` returns `None`, so `/player_avatar` is empty.
-      (`get_pokedex` and `get_player` return `None` too, but the HTTP API reads the Pokédex, the player and
-      the map through `gb_info` instead.)
+- [x] Read the player avatar and stream changes in both generations. Checked walking, cycling and surfing
+      in Yellow and Crystal with prepared emulator states.
 - [x] Deliver Game Boy battle start, wild visibility and outcome events to plugins and capture shiny intros.
 - [ ] Verify the GIF recorder on a live Gen 1 shiny and exercise opt-in notifications on test endpoints.
 

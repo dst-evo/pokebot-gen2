@@ -29,6 +29,11 @@ picked once a save is loaded.
   the Pokémon gets away. With `auto_catch: false` in [`battle.yml`](Configuration%20-%20Overview.md) (or **Stop**
   on the dashboard's Settings page) it switches to Manual mode right away, and you catch it yourself. Soft
   Resets and Rock Smash always switch to Manual mode, since the next reset would lose the Pokémon.
+- **Weakening before catching** is on by default. The bot tries False Swipe up to twice in Gen 2 and
+  non-damaging sleep moves up to three times. Gen 1 can also use paralysis. It throws immediately against
+  roamers, opponents with escape or recoil moves, or when the lead is below `hp_threshold`. A Level Ball
+  ignores HP. Set `weaken_before_catching: false` to always throw immediately. With `switch_to_weaken: true`
+  the bot may switch once to use these moves, giving the opponent a free turn.
 - **Roamers** use the same catch and block settings. English Crystal revisions 0 and 1 support roaming
   Raikou and Entei. English Gold and Silver revision 0 also support roaming Suicune. The rule only applies
   to a roaming battle, so the scripted Suicune at Tin Tower is excluded. With auto-catch on, the bot throws

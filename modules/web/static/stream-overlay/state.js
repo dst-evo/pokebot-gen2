@@ -178,9 +178,9 @@ export default class OverlayState {
                 this.#cachedLastEncounterType = this.lastEncounter.type;
             }
 
-            if (this.#cachedLastEncounterType === "land" && this.playerAvatar && (this.playerAvatar.flags.Surfing || this.playerAvatar.flags.Underwater)) {
+            if (this.#cachedLastEncounterType === "land" && this.playerAvatar && this.playerAvatar.flags.Surfing) {
                 this.#cachedLastEncounterType = "surfing";
-            } else if (this.#cachedLastEncounterType === "surfing" && this.playerAvatar && !this.playerAvatar.flags.Surfing && !this.playerAvatar.flags.Underwater) {
+            } else if (this.#cachedLastEncounterType === "surfing" && this.playerAvatar && !this.playerAvatar.flags.Surfing) {
                 this.#cachedLastEncounterType = "land";
             }
 
@@ -384,10 +384,13 @@ export default class OverlayState {
      * */
     logPlayerAvatarChange(data) {
         this.playerAvatar = data;
-        if (this.lastEncounterType === "land" && (data.flags.Surfing || data.flags.Underwater)) {
+        if (!data) {
+            return false;
+        }
+        if (this.lastEncounterType === "land" && data.flags.Surfing) {
             this.#cachedLastEncounterType = "surfing";
             return true;
-        } else if (this.lastEncounterType === "surfing" && !data.flags.Surfing && !data.flags.Underwater) {
+        } else if (this.lastEncounterType === "surfing" && !data.flags.Surfing) {
             this.#cachedLastEncounterType = "land";
             return true;
         }

@@ -1,157 +1,51 @@
-from enum import Enum, IntEnum, IntFlag
-from functools import cached_property
+from dataclasses import dataclass
 from typing import Literal
 
 from modules.context import context
 from modules.game import decode_string
-from modules.map import MapLocation, ObjectEvent, calculate_targeted_coords, get_player_map_object
-from modules.map_data import MapFRLG, MapRSE, get_map_enum
-from modules.memory import (
-    get_save_block,
-    read_symbol,
-    unpack_uint16,
-    unpack_uint32,
-    get_game_state,
-    GameState,
-    decrypt32,
-    decrypt16,
-)
+from modules.map_gb import Coordinates, MapKey
+from modules.map_gen2 import Gen2MapLocation
+from modules.memory import decrypt16, decrypt32, game_has_started, read_symbol, unpack_uint16, unpack_uint32
 from modules.pokemon import Item, get_item_by_index
-from modules.tasks import task_is_active
+
+MovementType = Literal["walking", "cycling", "surfing", "unknown"]
+_GEN1_MOVEMENT: dict[int, MovementType] = {0: "walking", 1: "cycling", 2: "surfing"}
+# Gen 2 uses a separate state for surfing on Pikachu.
+_GEN2_MOVEMENT: dict[int, MovementType] = {0: "walking", 1: "cycling", 4: "surfing", 8: "surfing"}
 
 
-# https://github.com/pret/pokeemerald/blob/104e81b359d287668cee613f6604020a6e7228a3/include/global.fieldmap.h
-class AvatarFlags(IntFlag):
-    OnFoot = 1 << 0
-    OnMachBike = 1 << 1
-    OnAcroBike = 1 << 2
-    Surfing = 1 << 3
-    Underwater = 1 << 4
-    Controllable = 1 << 5
-    ForcedMove = 1 << 6
-    Running = 1 << 7
-
-
-class RunningState(IntEnum):
-    NOT_MOVING = 0
-    TURN_DIRECTION = 1
-    MOVING = 2
-
-
-class TileTransitionState(IntEnum):
-    NOT_MOVING = 0
-    TRANSITIONING = 1  # transition between tiles
-    CENTERING = 2  # on the frame in which you have centered on a tile but are about to keep moving,
-    # even if changing directions. Used for a ledge hop, since you are transitioning
-
-
-class AcroBikeState(IntEnum):
-    NORMAL = 0
-    TURNING = 1
-    STANDING_WHEELIE = 2
-    HOPPING_WHEELIE = 3
-    MOVING_WHEELIE = 4
-    SIDE_JUMP = 5
-    TURN_JUMP = 6
-
-
-class FacingDirection(Enum):
-    Down = 0x11
-    Up = 0x22
-    Left = 0x33
-    Right = 0x44
-
-
+@dataclass(frozen=True)
 class PlayerAvatar:
-    def __init__(self, object_event: ObjectEvent, player_avatar_data: bytes, map_group_and_number: bytes):
-        self._object_event = object_event
-        self._player_avatar_data = player_avatar_data
-        self._map_group_and_number = map_group_and_number
+    """One immutable frame of Game Boy map and movement data, safe to share across threads."""
 
-    def __eq__(self, other):
-        if isinstance(other, PlayerAvatar):
-            return (
-                other._object_event == self._object_event
-                and other._player_avatar_data == self._player_avatar_data
-                and other._map_group_and_number == self._map_group_and_number
-            )
-        else:
-            return NotImplemented
+    map_location: Gen2MapLocation
+    local_coordinates: Coordinates
+    facing_direction: str
+    movement_type: MovementType
+    is_moving: bool
 
     @property
-    def map_group_and_number(self) -> tuple[int, int]:
-        return self._map_group_and_number[0], self._map_group_and_number[1]
-
-    @cached_property
-    def map_location(self) -> MapLocation:
-        try:
-            map_group_and_number = get_save_block(1, 4, 2)
-        except Exception:
-            map_group_and_number = self._object_event.map_group, self._object_event.map_num
-
-        return MapLocation(
-            read_symbol("gMapHeader"),
-            map_group_and_number[0],
-            map_group_and_number[1],
-            self._object_event.current_coords,
-        )
-
-    @property
-    def map_location_in_front(self) -> MapLocation | None:
-        """
-        Returns the map tile in front of the player i.e. the tile the player avatar
-        is looking at.
-        This only works if that tile is on the same map, otherwise `None` will be
-        returned.
-        """
-        targeted_coordinates = calculate_targeted_coords(self.local_coordinates, self.facing_direction)
-        open_map = self.map_location
-        if 0 <= targeted_coordinates[0] < open_map.map_size[0] and 0 <= targeted_coordinates[1] < open_map.map_size[1]:
-            return MapLocation(read_symbol("gMapHeader"), open_map.map_group, open_map.map_number, targeted_coordinates)
-
-    @property
-    def local_coordinates(self) -> tuple[int, int]:
-        return self._object_event.current_coords
-
-    @property
-    def flags(self) -> AvatarFlags:
-        return AvatarFlags(self._player_avatar_data[0])
+    def map_group_and_number(self) -> MapKey:
+        return self.map_location.value
 
     @property
     def is_on_bike(self) -> bool:
-        return AvatarFlags.OnAcroBike in self.flags or AvatarFlags.OnMachBike in self.flags
+        return self.movement_type == "cycling"
 
     @property
     def is_in_water(self) -> bool:
-        return AvatarFlags.Surfing in self.flags or AvatarFlags.Underwater in self.flags
-
-    @property
-    def running_state(self) -> RunningState:
-        return RunningState(self._player_avatar_data[2])
-
-    @property
-    def tile_transition_state(self) -> TileTransitionState:
-        return TileTransitionState(self._player_avatar_data[3])
-
-    @property
-    def acro_bike_state(self) -> AcroBikeState:
-        return AcroBikeState(self._player_avatar_data[8])
-
-    @property
-    def facing_direction(self) -> str:
-        return self._object_event.facing_direction
+        return self.movement_type == "surfing"
 
     def to_dict(self) -> dict:
-        flags = {flag.name: flag in self.flags for flag in AvatarFlags}
         return {
             "map_group_and_number": self.map_group_and_number,
+            "map_name": self.map_location.name,
             "local_coordinates": self.local_coordinates,
-            "running_state": self.running_state.name,
-            "tile_transition_state": self.tile_transition_state.name,
-            "acro_bike_state": self.acro_bike_state.name,
-            "on_bike": self.is_on_bike,
             "facing": self.facing_direction,
-            "flags": flags,
+            "movement_type": self.movement_type,
+            "is_moving": self.is_moving,
+            "on_bike": self.is_on_bike,
+            "flags": {"OnFoot": self.movement_type == "walking", "Surfing": self.is_in_water},
         }
 
 
@@ -225,71 +119,54 @@ def get_player() -> Player:
     return None
 
 
-def get_player_avatar() -> PlayerAvatar:
+def get_player_avatar() -> PlayerAvatar | None:
+    from modules.modes.gen2._navigation import get_facing_direction
+
     if context.state_cache.player_avatar.age_in_frames == 0:
         return context.state_cache.player_avatar.value
 
-    # Not ported to Gen 1/2 yet (the Gen 3 object event reader has been removed.)
-    return None
+    avatar = None
+    if game_has_started():
+        if context.rom.is_gen1:
+            from modules import map_gen1 as maps
+
+            movement = _GEN1_MOVEMENT.get(read_symbol("wWalkBikeSurfState", size=1)[0], "unknown")
+            moving = read_symbol("wWalkCounter", size=1)[0] != 0
+        else:
+            from modules import map_gen2 as maps
+
+            movement = _GEN2_MOVEMENT.get(read_symbol("wPlayerState", size=1)[0], "unknown")
+            # Turning in place sets a step timer too, but leaves wPlayerWalking at STANDING.
+            moving = (
+                read_symbol("wPlayerWalking", size=1)[0] != 0xFF and read_symbol("wPlayerStepDuration", size=1)[0] > 0
+            )
+        avatar = PlayerAvatar(
+            maps.get_current_map(), maps.get_player_coordinates(), get_facing_direction().name, movement, moving
+        )
+
+    context.state_cache.player_avatar = avatar
+    return avatar
 
 
 def player_avatar_is_controllable() -> bool:
-    if get_game_state() != GameState.OVERWORLD:
-        return False
+    from modules.modes.gen2._navigation import player_can_move
 
-    player_map_object = get_player_map_object()
-    if player_map_object is None:
-        return False
-
-    player_map_object_flags = player_map_object.flags
-    if (
-        "heldMovementActive" not in player_map_object_flags
-        or "frozen" in player_map_object_flags
-        or AvatarFlags.ForcedMove in get_player_avatar().flags
-    ):
-        return False
-
-    # When exiting a door in RSE, there is a single frame where the game erroneously reports
-    # the player as controllable even though it's still in the exiting animation.
-    if task_is_active("Task_ExitDoor") or task_is_active("sub_8080B9C"):
-        return False
-
-    return True
+    return player_can_move()
 
 
 def player_avatar_is_standing_still() -> bool:
-    return player_avatar_is_controllable() and "heldMovementFinished" in get_player_map_object().flags
+    avatar = get_player_avatar()
+    return avatar is not None and not avatar.is_moving and player_avatar_is_controllable()
 
 
-def get_player_location() -> tuple[MapFRLG | MapRSE, tuple[int, int]]:
-    def get_location_or_raise_runtime_error() -> tuple[MapFRLG | MapRSE, tuple[int, int]]:
-        avatar = get_player_avatar()
-        if avatar is None:
-            raise RuntimeError("Could not figure out the player's location because the player avatar is not active.")
-
-        try:
-            map_enum = get_map_enum(avatar.map_group_and_number)
-        except ValueError:
-            raise RuntimeError(f"The game reported the player to be on an invalid map ({avatar.map_group_and_number})")
-
-        return map_enum, avatar.local_coordinates
-
-    try:
-        location = get_location_or_raise_runtime_error()
-    except RuntimeError:
-        # Very occasionally, the player avatar's location data might be corrupt during a map change.
-        # As far as I have been able to observe it, the data has been correct again in the next frame,
-        # so in those rare circumstances we just peek ahead by one frame and try again, rather than
-        # throwing the error immediately.
-        #
-        # If the location in the peek-ahead frame is still invalid, the error would be propagated to
-        # the bot mode.
-        with context.emulator.peek_frame():
-            location = get_location_or_raise_runtime_error()
-
-    return location
+def get_player_location() -> tuple[Gen2MapLocation, Coordinates]:
+    avatar = get_player_avatar()
+    if avatar is None:
+        raise RuntimeError("The player avatar is not active.")
+    return avatar.map_location, avatar.local_coordinates
 
 
-def player_is_at(map: tuple[int, int] | MapFRLG | MapRSE, coordinates: tuple[int, int]) -> bool:
-    location = get_player_location()
-    return location[0] == map and location[1] == coordinates
+def player_is_at(map: MapKey | Gen2MapLocation, coordinates: Coordinates) -> bool:
+    avatar = get_player_avatar()
+    key = map.value if isinstance(map, Gen2MapLocation) else map
+    return avatar is not None and avatar.map_group_and_number == key and avatar.local_coordinates == coordinates

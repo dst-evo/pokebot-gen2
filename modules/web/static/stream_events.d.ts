@@ -23,7 +23,7 @@ declare namespace StreamEvents {
     // Contains some basic data about the player (such as name, IDs, current money, ...)
     export type Player = PlayerType;
 
-    export type PlayerAvatar = PlayerAvatarType;
+    export type PlayerAvatar = PlayerAvatarType | null;
 
     // Lists Pokémon in the current party. May contain between 0 and 6 entries.
     export type Party = Pokemon[];

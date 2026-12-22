@@ -147,6 +147,9 @@ async def _process_message(message: DiscordMessage) -> None:
 
 
 def discord_rich_presence_loop() -> None:
+    from modules.main import submit_to_work_queue
+    from modules.player import get_player_avatar
+
     rpc = Presence("1125400717054713866")
     rpc.connect()
     start = time.time()
@@ -157,10 +160,12 @@ def discord_rich_presence_loop() -> None:
     while True:
         location = "N/A"
         try:
-            player_avatar = context.state_cache.player_avatar.value
-            if player_avatar is not None:
-                location = player_avatar.map_location.map_name.title()
-        except:
+            # Rich Presence may be the only consumer when HTTP is disabled.
+            avatar = submit_to_work_queue(get_player_avatar).result(timeout=2)
+            if avatar is not None:
+                location = avatar.map_location.name.replace("_", " ").title()
+        except Exception:
+            # A paused emulator may not service the work queue before the timeout.
             pass
 
         details = []

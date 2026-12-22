@@ -72,7 +72,7 @@ What works in the Game Boy games:
 | `/emulator`, `/input`, `/fps`, `/bot_modes`, `/custom_state`, `/save_states` | ✅ Work (emulator and bot control) |
 | `/player`, `/pokedex`, `/items`, `/pokemon_storage`, `/daycare`, `/event_flags` | ✅ Work (game data, see below) |
 | `/map`, `/map/{group}/{number}`, `/map_encounters` | ✅ Work (map and encounter data, see below) |
-| `/player_avatar` | ❌ Empty (`{}`): the player avatar isn't read in Gen 1/2 yet |
+| `/player_avatar` | ✅ Current map, position, direction and movement in both generations |
 
 ### Game data in the Game Boy games
 
@@ -81,6 +81,12 @@ These endpoints return the same JSON as in Gen 3 wherever the Game Boy games hav
 - `/player`: `secret_id` is always `null` (there is no secret ID) and `gender` is always `male` outside Crystal.
   Extra fields: `generation`, `rival_name`, `badges`, `play_time` and, in Gen 2, `moms_money`. Gen 1 has no
   registered item (`registered_item` is `null`).
+- `/player_avatar` returns `null` before the game starts. During play, `map_group_and_number` is a pair
+  (group 0 in Gen 1), `map_name` matches the name in `/map`, and `local_coordinates` is the tile pair
+  `[x, y]`. The `facing` field is `Down`, `Up`, `Left` or `Right`. The `movement_type` field is `walking`,
+  `cycling`, `surfing` or `unknown`. A stopped cyclist still has `on_bike: true` and `is_moving: false`.
+  The `flags` object includes `OnFoot` and `Surfing`. Subscribe to `/stream_events?topic=PlayerAvatar`
+  for changes, including a return to `null` on reset. Use `MapTile` for tile changes alone.
 - `/pokedex`: `seen` and `owned`, up to #151 in Gen 1 and #251 in Gen 2.
 - `/items`: item names come from the ROM (`POTION`, `POKé BALL`). Gen 2 fills `items`, `key_items`, `poke_balls`
   and `tms_hms`; `berries` is always empty (berries are regular items there). Gen 1 has one pocket, so everything

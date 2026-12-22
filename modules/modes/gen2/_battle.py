@@ -16,6 +16,7 @@ After the battle, level-ups, new moves and evolutions are handled according to `
    move left.
 """
 
+from dataclasses import replace
 from typing import Generator, Literal
 
 from modules.console import console
@@ -42,6 +43,9 @@ TurnDecision = Literal["fight", "run", "switch", "stop"]
 
 # `wBattleMode` in a trainer battle (1 is a wild battle.)
 BATTLE_MODE_TRAINER = 2
+
+# Bit 7 of the opponent's fifth substatus byte: it used Mean Look or Spider Web on the player.
+SUBSTATUS_CANT_RUN = 0x80
 
 
 def _get_types(symbol: str) -> tuple[int, int]:
@@ -118,6 +122,37 @@ def _get_current_battle_mon_index() -> int:
     return read_symbol(symbol, size=1)[0]
 
 
+def active_mon_has_fainted() -> bool:
+    return not any(read_symbol("wBattleMonHP", size=2))
+
+
+def active_mon_is_trapped() -> bool:
+    """
+    :return: Whether Gen 2 refuses to switch the active Pokémon (Wrap and similar moves, Mean Look, Spider Web.)
+             Gen 1 never refuses.
+    """
+    if context.rom.is_gen1:
+        return False
+    cannot_run = read_symbol("wEnemySubStatus5", size=1)[0] & SUBSTATUS_CANT_RUN
+    return bool(cannot_run) or read_symbol("wPlayerWrapCount", size=1)[0] != 0
+
+
+def battle_party() -> list[PartyMon]:
+    """Party records can be stale until the active Pokémon switches out."""
+    party = get_party()
+    index = _get_current_battle_mon_index()
+    if index < len(party):
+        party[index] = replace(
+            party[index],
+            current_hp=int.from_bytes(read_symbol("wBattleMonHP", size=2), "big"),
+            max_hp=int.from_bytes(read_symbol("wBattleMonMaxHP", size=2), "big"),
+            status=read_symbol("wBattleMonStatus", size=1)[0],
+            moves=tuple(read_symbol("wBattleMonMoves", size=4)),
+            pp=tuple(read_symbol("wBattleMonPP", size=4)),
+        )
+    return party
+
+
 def _decide_turn() -> TurnDecision:
     if choose_best_move() is not None:
         return "fight"
@@ -176,7 +211,7 @@ def _battle_mon_move_names() -> list[str]:
     return names
 
 
-def _select_move(index: int) -> Generator[None, None, bool]:
+def _select_move(index: int, *, required_move: int | None = None) -> Generator[None, None, bool]:
     """
     :return: Whether the move was chosen (the move list closed after pressing A on it.)
     """
@@ -192,6 +227,10 @@ def _select_move(index: int) -> Generator[None, None, bool]:
             continue
         column, row = rows[index]
         if (yield from move_cursor_to_row(row, column)):
+            if required_move is not None:
+                # Catching must never confirm a partial name match or a different move slot.
+                if (column, row) != (6, 13 + index) or read_symbol("wBattleMonMoves", size=4)[index] != required_move:
+                    return False
             # The move list is drawn some frames before it reads the joypad, and a press in that
             # time is lost (when the cursor already is on the move, nothing else takes up that
             # time.) So A is pressed again for as long as the list stays on screen.

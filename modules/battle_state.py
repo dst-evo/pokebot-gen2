@@ -6,7 +6,7 @@ from modules.context import context
 from modules.fishing import FishingRod
 from modules.game import get_symbol_name_before
 from modules.memory import unpack_uint16, unpack_uint32, read_symbol, get_callback_for_pointer_symbol
-from modules.player import get_player_avatar, AvatarFlags
+from modules.player import get_player_avatar
 from modules.pokemon import (
     Species,
     Ability,
@@ -955,7 +955,8 @@ def get_encounter_type() -> EncounterType:
             else:
                 return EncounterType.FishingWithOldRod
 
-    if AvatarFlags.Surfing in get_player_avatar().flags:
+    avatar = get_player_avatar()
+    if avatar is not None and avatar.is_in_water:
         return EncounterType.Surfing
     else:
         return EncounterType.Land

@@ -293,7 +293,7 @@ the [wiki](wiki/Readme.md).
 | Area             | State |
 |------------------|-------|
 | Discord webhooks | ✅ Shiny notifications with a DV table |
-| HTTP API         | ⚠️ Party, opponent, player, Pokédex, items, PC boxes, event flags, map, map encounters and the event stream work. `/player_avatar` is still empty. See [HTTP Server](wiki/pages/Configuration%20-%20HTTP%20Server.md). |
+| HTTP API         | ✅ Party, opponent, player, player avatar, Pokédex, items, PC boxes, event flags, map, map encounters and the event stream work. See [HTTP Server](wiki/pages/Configuration%20-%20HTTP%20Server.md). |
 | Stream overlay   | ❌ Not ported yet |
 
 ## ❤ Attributions
