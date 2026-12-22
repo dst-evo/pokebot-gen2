@@ -6,12 +6,15 @@ Both are reached with `navigate_to()`, so they work from anywhere from which a P
 can be reached on foot.
 """
 
+from datetime import datetime
+from pathlib import Path
 from typing import Generator
 
 from modules.console import console
 from modules.context import context
-from modules.map_gb import Direction
+from modules.map_gb import Coordinates, Direction, MapKey, NoPathFound, PathNode, find_path
 from modules.modes._interface import BotModeError
+from modules.save_state_file import open_backup
 from ._menus import (
     answer_yes_no,
     find_text_on_screen,
@@ -23,15 +26,19 @@ from ._menus import (
     select_menu_entry,
 )
 from ._navigation import (
+    current_node,
     face_direction,
     find_pc_destination,
     find_pokemon_center_destination,
+    get_facing_direction,
     navigate_to,
+    navigate_to_location,
     player_can_move,
     wait_until_player_can_move,
 )
 from ._party import party_is_fully_healed
-from ._storage import MONS_PER_BOX, get_box_counts, get_current_box_number, get_number_of_boxes
+from ._save import save_game
+from ._storage import MONS_PER_BOX, get_box_counts, get_current_box_number, get_number_of_boxes, has_space_for_pokemon
 from ._util import is_script_running, press_and_wait, tap_and_wait, wait_frames
 
 
@@ -93,7 +100,55 @@ def find_box_with_space() -> int | None:
     return None
 
 
-def change_box_at_pc() -> Generator:
+def _backup_before_box_change() -> None:
+    """A labelled battery copy survives the normal rotation of automatic save backups."""
+    profile = context.profile.path
+    try:
+        data = (profile / "current_save.sav").read_bytes()
+        if len(data) < 32768:
+            raise OSError("The battery save is incomplete.")
+        stamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+        with open_backup(profile / "saves", stamp, "_before-box-change.sav") as backup:
+            backup.write(data)
+        if Path(backup.name).read_bytes() != data:
+            raise OSError("The backup could not be verified.")
+    except OSError as error:
+        raise BotModeError(f"Could not back up the save before changing boxes. {error}") from error
+
+
+def ensure_box_space(return_to: tuple[MapKey, Coordinates] | None = None, *, before_reset: bool = False) -> Generator:
+    """Check both walks before leaving. Spin and Training return to their starting tile without turning."""
+    if has_space_for_pokemon():
+        return
+    if find_box_with_space() is None:
+        raise BotModeError("All PC boxes are full. Make some space in the PC and start the bot again.")
+
+    start = current_node()
+    destination = return_to or (start.map, start.coordinates)
+    facing = get_facing_direction() if return_to is None else None
+    try:
+        path = find_path(start, find_pc_destination, avoid_encounters=True)
+        pc = path[-1].to if path else start
+        find_path(pc, lambda node: (node.map, node.coordinates) == destination, avoid_encounters=True)
+    except NoPathFound as error:
+        raise BotModeError("Cannot walk to a Pokémon Center PC and back. Switch boxes manually.") from error
+
+    if before_reset:
+        _backup_before_box_change()
+    yield from change_box_at_pc(pc)
+    yield from navigate_to_location(*destination, avoid_encounters=True)
+    if facing is not None:
+        yield from face_direction(facing)
+    end = current_node()
+    if (end.map, end.coordinates) != destination or (facing is not None and get_facing_direction() != facing):
+        raise BotModeError("Could not restore the original position and direction after switching boxes.")
+    if not has_space_for_pokemon():
+        raise BotModeError("The new box has no space. Check the PC before continuing.")
+    if before_reset and not (yield from save_game()):
+        raise BotModeError("Could not confirm the save after switching boxes. Check the save before resetting.")
+
+
+def change_box_at_pc(pc: PathNode | None = None) -> Generator:
     """
     Walks to the closest Pokémon Center's PC and switches the active box to the first one that
     has space. Changing the box saves the game.
@@ -105,7 +160,10 @@ def change_box_at_pc() -> Generator:
         return
 
     console.print(f"[cyan]Box {get_current_box_number()} is full, walking to a PC to switch to box {target_box}.[/]")
-    yield from navigate_to(find_pc_destination, "a Pokémon Center PC", avoid_encounters=True)
+    if pc is None:
+        yield from navigate_to(find_pc_destination, "a Pokémon Center PC", avoid_encounters=True)
+    else:
+        yield from navigate_to_location(pc.map, pc.coordinates, avoid_encounters=True)
     yield from face_direction(Direction.Up)
 
     for attempt in range(2):
@@ -189,9 +247,15 @@ def _switch_box_gen2(target_box: int) -> Generator:
     yield from answer_yes_no(True)
     # Saving takes a while, then the box list shows up again.
     for _ in range(600):
-        if get_current_box_number() == target_box and not is_yes_no_menu_visible():
+        if is_yes_no_menu_visible():
+            # A game loaded from a battery save can ask separately about overwriting it.
+            if screen_text_contains("overwrite", from_row=12):
+                yield from answer_yes_no(True)
+            else:
+                yield from wait_frames(4)
+        elif get_current_box_number() == target_box:
             break
-        if is_text_prompt_visible():
+        elif is_text_prompt_visible():
             yield from press_and_wait("B", 3)
         else:
             yield from wait_frames(4)

@@ -15,6 +15,7 @@ class Battle(BaseConfig):
     filename: ClassVar = "battle.yml"
     auto_catch: bool = True
     save_after_catching: bool = False
+    switch_box_before_resets: bool = False
     hp_threshold: Annotated[float, Field(ge=0, le=100)] = 20
     lead_cannot_battle_action: Literal["stop", "flee", "rotate"] = "flee"
     faint_action: Literal["stop", "flee", "rotate"] = "flee"

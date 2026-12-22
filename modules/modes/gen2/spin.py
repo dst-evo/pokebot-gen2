@@ -4,8 +4,7 @@ from modules.context import context
 from modules.memory import game_has_started, read_symbol
 from modules.modes._interface import BotMode, BotModeError
 from modules.map_gb import get_current_position
-from ._navigation import navigate_to_location
-from ._pokecenter import change_box_at_pc
+from ._pokecenter import ensure_box_space
 from ._rematch import UsesRematchRound
 from ._storage import has_space_for_pokemon
 from ._util import (
@@ -93,11 +92,8 @@ class Gen2SpinMode(UsesRematchRound, BotMode):
             if self.rematch_round.wants_to_start():
                 yield from self.run_rematch_round(spot_map, spot_coordinates)
 
-            if not has_space_for_pokemon():
-                # Walk to a Pokémon Center's PC, switch to a box with space and come back.
-                yield from change_box_at_pc()
-                yield from navigate_to_location(spot_map, spot_coordinates)
-                yield from self._wait_until_player_can_move()
+            yield from ensure_box_space((spot_map, spot_coordinates))
+            yield from self._wait_until_player_can_move()
 
             collisions = get_surrounding_collisions()
             if not tile_can_have_encounters(collisions["Current"]):

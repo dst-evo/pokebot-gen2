@@ -3,9 +3,13 @@ from typing import Generator
 
 from modules.context import context
 from modules.files import get_rng_state_history, save_rng_state_history
+from modules.map_gb import Coordinates, Direction, MapKey, get_current_position
 from modules.memory import game_has_started, read_symbol
 from modules.modes._interface import BotModeError
-from ._util import get_battle_mode, is_script_running, player_is_standing_still, wait_frames
+from ._navigation import get_facing_direction
+from ._pokecenter import ensure_box_space
+from ._storage import assert_space_for_pokemon, has_space_for_pokemon
+from ._util import get_battle_mode, is_script_running, player_is_standing_still, turn_gen1_player, wait_frames
 
 # Crystal's RNG state is two bytes (`hRandomAdd`, `hRandomSub`), so there are only 65,536 of
 # them. Once most have been seen, waiting for an unseen one takes longer and longer, so the
@@ -23,6 +27,40 @@ MAX_RANDOM_OVERWORLD_DELAY = 255
 # The intro and title screen take about 10 seconds. If the game has not loaded the save by
 # then, it is most likely sitting in the main menu without a save game (only NEW GAME.)
 MAX_FRAMES_UNTIL_SAVE_IS_LOADED = 60 * 60
+
+
+class ResetHunt:
+    """Only the first load may start a PC trip. Never reset from a menu or an unconfirmed save."""
+
+    handles_full_box = False
+    _reset_target: tuple[tuple[MapKey, Coordinates], Direction] | None = None
+
+    def load_reset_target(self, facing_direction: str | None = None) -> Generator:
+        while True:
+            yield from soft_reset_to_overworld()
+            location = get_current_position()
+            if self._reset_target is not None and location != self._reset_target[0]:
+                raise BotModeError("The loaded position changed. Check the saved target in Manual.")
+            if facing_direction is not None:
+                # Gen 1 always faces down after loading, even when saved facing a target.
+                yield from turn_gen1_player(facing_direction)
+                if get_current_position() != location or get_facing_direction().name != facing_direction:
+                    raise BotModeError("Could not face the target from the saved position.")
+            position = (location, get_facing_direction())
+            if self._reset_target is not None:
+                if position != self._reset_target:
+                    raise BotModeError("The loaded position or direction changed. Check the saved target in Manual.")
+                break
+            self._reset_target = position
+            if has_space_for_pokemon() or not context.config.battle.switch_box_before_resets:
+                break
+            self.handles_full_box = True
+            try:
+                yield from ensure_box_space(before_reset=True)
+            finally:
+                self.handles_full_box = False
+            # Load the new save to verify the target and storage before pressing A.
+        assert_space_for_pokemon(in_saved_game=True)
 
 
 def mash_button(button: str, frame: int) -> None:

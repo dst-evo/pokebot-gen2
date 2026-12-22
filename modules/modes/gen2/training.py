@@ -30,7 +30,7 @@ from modules.modes._interface import BattleAction, BotMode, BotModeError
 from ._fly import travel_to_location
 from ._navigation import assert_pokemon_center_is_reachable, wait_until_player_can_move
 from ._party import get_party, lead_needs_healing
-from ._pokecenter import change_box_at_pc, heal_in_pokemon_center
+from ._pokecenter import ensure_box_space, heal_in_pokemon_center
 from ._rematch import UsesRematchRound
 from ._storage import has_space_for_pokemon
 from ._util import assert_game_has_started, get_surrounding_collisions, tile_can_have_encounters
@@ -134,9 +134,9 @@ class Gen2TrainingMode(UsesRematchRound, BotMode):
                     raise BotModeError("No eligible trainee after healing. Check the party and banned moves.")
                 self._needs_healing = False
             if not has_space_for_pokemon():
-                yield from change_box_at_pc()
-
-            yield from travel_to_location(spot_map, spot_coordinates)
+                yield from ensure_box_space((spot_map, spot_coordinates))
+            else:
+                yield from travel_to_location(spot_map, spot_coordinates)
             yield from walk_back_and_forth(candidates, stop_condition=self._should_leave_spot)
 
     def _should_leave_spot(self) -> bool:

@@ -8,6 +8,7 @@ from modules.map_gb import Direction, get_current_position
 from modules.memory import game_has_started, read_symbol, write_symbol
 from modules.modes._interface import BotMode, BotModeError
 from modules.pokemon_gen2 import get_item_name
+from ._pokecenter import ensure_box_space
 from ._rematch import UsesRematchRound
 from ._util import (
     WATER_COLLISIONS,
@@ -64,6 +65,8 @@ class Gen2FishingMode(UsesRematchRound, BotMode):
     called for a rematch and to buy Poké Balls, then comes back and faces the water again.
     """
 
+    handles_full_box = True
+
     @staticmethod
     def name() -> str:
         return "Fishing"
@@ -103,6 +106,7 @@ class Gen2FishingMode(UsesRematchRound, BotMode):
             yield from self._wait_until_player_can_move()
             if self.rematch_round.wants_to_start():
                 yield from self.run_rematch_round(spot_map, spot_coordinates, facing)
+            yield from ensure_box_space()
             yield from self._fish_once(rod)
 
     @staticmethod

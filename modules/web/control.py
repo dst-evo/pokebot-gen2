@@ -63,6 +63,7 @@ SETTING_GROUPS: dict[str, tuple[str, dict[str, str]]] = {
         {
             "hp_threshold": "number",
             "training_strategy": "text",
+            "switch_box_before_resets": "bool",
             "switch_strategy": "text",
             "lead_cannot_battle_action": "text",
             "faint_action": "text",

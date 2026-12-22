@@ -5,8 +5,8 @@ from modules.map_gb import Direction, get_current_position
 from modules.memory import game_has_started, read_symbol
 from modules.modes._interface import BotMode, BotModeError
 from modules.pokemon_gen2 import get_party_gen2
+from ._pokecenter import ensure_box_space
 from ._soft_reset import mash_button
-from ._storage import assert_space_for_pokemon
 from ._rematch import UsesRematchRound
 from ._util import (
     assert_game_has_started,
@@ -51,6 +51,8 @@ class Gen2HeadbuttMode(UsesRematchRound, BotMode):
     trainers who called for a rematch and to buy Poké Balls, then comes back and faces it again.
     """
 
+    handles_full_box = True
+
     @staticmethod
     def name() -> str:
         return "Headbutt"
@@ -63,7 +65,6 @@ class Gen2HeadbuttMode(UsesRematchRound, BotMode):
         assert_game_has_started(self.name())
         if not party_knows_move(MOVE_HEADBUTT):
             raise BotModeError("None of your party Pokémon knows Headbutt.")
-        assert_space_for_pokemon()
 
         yield from self._wait_until_player_can_move()
         if get_surrounding_collisions()[get_facing_direction()] != COLLISION_HEADBUTT_TREE:
@@ -77,6 +78,7 @@ class Gen2HeadbuttMode(UsesRematchRound, BotMode):
             yield from self._wait_until_player_can_move()
             if self.rematch_round.wants_to_start():
                 yield from self.run_rematch_round(spot_map, spot_coordinates, facing)
+            yield from ensure_box_space()
             had_encounter = yield from self._headbutt_once()
             if had_encounter is None:
                 continue

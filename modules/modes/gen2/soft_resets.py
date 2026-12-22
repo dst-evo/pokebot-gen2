@@ -7,17 +7,16 @@ from modules.memory import game_has_started
 from modules.modes._interface import BattleAction, BotMode, BotModeError
 from modules.pokemon_gen1 import get_party_gen1
 from modules.pokemon_gen2 import get_party_gen2
-from ._soft_reset import mash_button, soft_reset_to_overworld
+from ._soft_reset import ResetHunt, mash_button
 from ._stats_screen import check_gift_on_stats_screen
 from ._storage import (
     PARTY_SIZE,
     active_box_records,
-    assert_space_for_pokemon,
     get_current_box_count,
     get_new_box_pokemon,
     get_party_count,
 )
-from ._util import get_battle_mode, get_gen1_facing_direction, turn_gen1_player
+from ._util import get_battle_mode, get_gen1_facing_direction
 
 if TYPE_CHECKING:
     from modules.pokemon import Pokemon
@@ -37,7 +36,7 @@ MAX_FRAMES_UNTIL_GIFT_IS_COMPLETE_GEN1 = 20 * 60
 FRAMES_GIFT_DATA_MUST_BE_UNCHANGED = 10
 
 
-class Gen2SoftResetsMode(BotMode):
+class Gen2SoftResetsMode(ResetHunt, BotMode):
     """
     Soft resets for a gift Pokémon (starters, the Odd Egg, ...) or a stationary Pokémon
     (Sudowoodo, Lapras, Snorlax, Suicune, Ho-Oh, Lugia, ...) in Pokémon Crystal, Gold and Silver.
@@ -65,6 +64,8 @@ class Gen2SoftResetsMode(BotMode):
         self._battle_encounter_handled = True
         if encounter is not None and encounter.is_of_interest:
             return handle_encounter(encounter, disable_auto_catch=True)
+        if self.handles_full_box:
+            return BattleAction.RunAway
         # The battle listener logs the encounter. Doing nothing here leaves the battle alone
         # until the mode resets the game.
         return BattleAction.CustomAction
@@ -75,11 +76,7 @@ class Gen2SoftResetsMode(BotMode):
         facing_direction = get_gen1_facing_direction() if context.rom.is_gen1 else None
 
         while context.bot_mode != "Manual":
-            yield from soft_reset_to_overworld()
-            if facing_direction is not None:
-                yield from turn_gen1_player(facing_direction)
-
-            assert_space_for_pokemon(in_saved_game=True)
+            yield from self.load_reset_target(facing_direction)
             party_count_after_loading = get_party_count()
             box_count_after_loading = get_current_box_count()
             previous_box = active_box_records() if party_count_after_loading == PARTY_SIZE else ()

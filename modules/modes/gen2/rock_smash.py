@@ -5,8 +5,7 @@ from modules.context import context
 from modules.encounter import EncounterInfo, handle_encounter
 from modules.memory import game_has_started
 from modules.modes._interface import BattleAction, BotMode, BotModeError
-from ._soft_reset import mash_button, soft_reset_to_overworld
-from ._storage import assert_space_for_pokemon
+from ._soft_reset import ResetHunt, mash_button
 from ._util import assert_game_has_started, get_battle_mode, is_script_running
 from .headbutt import party_knows_move
 
@@ -20,7 +19,7 @@ MAX_FRAMES_FOR_ONE_ROCK = 30 * 60
 MAX_RESETS_WITHOUT_ENCOUNTER = 30
 
 
-class Gen2RockSmashMode(BotMode):
+class Gen2RockSmashMode(ResetHunt, BotMode):
     """
     Smashes a rock for a chance at a wild Pokémon, then soft resets to get the rock back.
 
@@ -45,10 +44,13 @@ class Gen2RockSmashMode(BotMode):
         self._battle_encounter_handled = True
         if encounter is None:
             return BattleAction.CustomAction
-        # The game starts a regular wild battle, so the encounter type has to be set here.
-        encounter.type = EncounterType.RockSmash
+        # Wild encounters on the PC trip are ordinary route encounters.
+        if not self.handles_full_box:
+            encounter.type = EncounterType.RockSmash
         if encounter.is_of_interest:
             return handle_encounter(encounter, disable_auto_catch=True)
+        if self.handles_full_box:
+            return BattleAction.RunAway
         # Leave the battle alone; the game is reset afterwards.
         return BattleAction.CustomAction
 
@@ -66,8 +68,7 @@ class Gen2RockSmashMode(BotMode):
                 )
             resets_without_encounter += 1
 
-            yield from soft_reset_to_overworld()
-            assert_space_for_pokemon(in_saved_game=True)
+            yield from self.load_reset_target()
             self._battle_encounter_handled = False
 
             # Talking to the rock asks 'Want to use ROCK SMASH?' with YES selected. Pressing A

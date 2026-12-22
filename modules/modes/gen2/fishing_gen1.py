@@ -14,11 +14,14 @@ from modules.encounter import EncounterInfo
 from modules.fishing import FishingAttempt, FishingResult, FishingRod
 from modules.memory import GameState, game_has_started, get_game_state, read_symbol, write_symbol
 from modules.modes._interface import BotMode, BotModeError
+from ._pokecenter import ensure_box_space
 from ._soft_reset import mash_button
 from ._util import (
     TILE_CURSOR,
     assert_game_has_started,
     get_battle_mode,
+    get_gen1_facing_direction,
+    get_surrounding_collisions,
     get_tilemap,
     is_script_running,
     screen_contains_text,
@@ -85,6 +88,8 @@ class Gen1FishingMode(BotMode):
     top of the bag.) Wild Pokémon are handled by the battle listener, like in the Spin mode.
     """
 
+    handles_full_box = True
+
     @staticmethod
     def name() -> str:
         return "Fishing"
@@ -108,17 +113,21 @@ class Gen1FishingMode(BotMode):
             raise BotModeError("You need at least one Pokémon in your party to fish.")
 
         rod_item = self._move_best_rod_to_top_of_bag()
-        self._rod = RODS[rod_item]
 
         yield from self._wait_until_player_can_move()
         if (
             read_symbol("wCurMapTileset", size=1)[0] not in WATER_TILESETS
-            or read_symbol("wTileInFrontOfPlayer", size=1)[0] not in WATER_AND_SHORE_TILES
+            # wTileInFrontOfPlayer can still describe the previous step after a turn.
+            or get_surrounding_collisions()[get_gen1_facing_direction()] not in WATER_AND_SHORE_TILES
         ):
             raise BotModeError("The player needs to face water to fish.")
 
         while True:
             yield from self._wait_until_player_can_move()
+            # Encounters on the walk to the PC must keep their ordinary encounter type.
+            self._rod = None
+            yield from ensure_box_space()
+            self._rod = RODS[rod_item]
             yield from self._fish_once(rod_item)
 
     @staticmethod

@@ -131,7 +131,7 @@
             </section>
 
             <section class="card">
-                <h2>Training battles</h2>
+                <h2>Training and reset hunts</h2>
                 <p class="muted" style="margin-top: 0">What the <a href="https://github.com/dst-evo/pokebot-gen2/blob/main/wiki/pages/Bot%20Modes.md" target="_blank" rel="noopener">Training mode</a>
                     does in battle. Used from the bot's next start.</p>
                 <div class="fields">
@@ -179,6 +179,9 @@
                     </div>
                 </div>
                 <label class="check"><input type="checkbox" id="battle-stop_evolution"> Cancel evolutions</label>
+                <label class="check"><input type="checkbox" id="battle-switch_box_before_resets">
+                    Switch full boxes before Soft Resets or Rock Smash. This backs up the save, saves at the PC
+                    and saves again at the target.</label>
                 <div class="actions" style="margin-top: 10px">
                     <button class="action primary" id="battle-save" type="button" disabled>Save</button>
                     <span class="path" id="battle-path"></span>

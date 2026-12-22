@@ -36,11 +36,15 @@ picked once a save is loaded.
 - **After a catch**, if `save_after_catching` is on and the save cannot be confirmed, the bot pauses in Manual
   and tries to create a `CatchRecovery` state. Save manually before continuing. If the state also failed,
   keep the emulator open.
-- **Space:** the bot checks that the party or the current PC box has room after every wild battle, after every
-  soft reset, and when Spin or Headbutt starts. If both are full, the game would not let you catch or receive
-  anything. Spin and Training then walk to the closest Pokémon Center, switch to the first PC box with space
-  (which saves the game, as it always does when you change boxes) and walk back. The other modes stop with a
-  message: switch to a box with space yourself.
+- **Storage space** matters when both the party and the active box are full. Spin, Training, Fishing and
+  Headbutt walk to a Pokémon Center PC, switch to the first box with room and return to the hunting spot.
+  Fishing and Headbutt face the water or tree again. Changing boxes saves the game at the PC. If all boxes
+  are full or the bot cannot plan a round trip on foot, it stops before leaving.
+- **Soft Resets and Rock Smash** stop by default if the save has no room. Set
+  `switch_box_before_resets: true` in `battle.yml` to allow one PC trip before hunting. The bot keeps a
+  `_before-box-change.sav` backup in the profile's `saves` folder, returns to the target, saves again and
+  checks the position and direction after reloading. If the trip is interrupted, check the save in Manual
+  before restarting. In Gen 1, start while facing the target so the bot knows which way to turn after loading.
 
 ## 🔧 Manual
 

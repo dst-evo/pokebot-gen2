@@ -11,6 +11,10 @@ auto_catch: true
 # Whether to save the game (start menu > SAVE) after catching a Pokémon
 save_after_catching: false
 
+# Soft Resets and Rock Smash only. Back up a full save, change boxes at the PC,
+# then return to the target, save again and verify the position after reloading.
+switch_box_before_resets: false
+
 # Battling
 hp_threshold: 20
 lead_cannot_battle_action: flee # `stop`, `flee`, `rotate`
