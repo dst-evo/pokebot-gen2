@@ -453,7 +453,7 @@ class TestTrainerBattles(unittest.TestCase):
         mode = Gen2SpinMode()
         mode.rematch_round.running = True
         self.run_frames(mode)
-        self.assertEqual([handler.__name__ for handler in self.context.controller_stack], ["fight_wild_battle"])
+        self.assertEqual([handler.__name__ for handler in self.context.controller_stack], ["fight_trainer_battle"])
         self.context.set_manual_mode.assert_not_called()
         self.battle_mode = 0
         self.run_frames(mode, 1)

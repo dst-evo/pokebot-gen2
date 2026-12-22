@@ -12,7 +12,8 @@ class PartyPokemon(Pokemon):
 
 
 class Party:
-    def __init__(self, pokemon: list[PartyPokemon]):
+    def __init__(self, pokemon: list[PartyPokemon], active_index: int = 0):
+        self.active_index = active_index
         self._pokemon = pokemon
 
     def __eq__(self, other):
@@ -165,6 +166,41 @@ def get_party() -> Party:
     return party
 
 
+def trainer_active_index() -> int:
+    return read_symbol("wEnemyMonPartyPos" if context.rom.is_gen1 else "wCurOTMon", size=1)[0]
+
+
+def _trainer_party() -> Party | None:
+    from modules.pokemon_gen1 import PokemonGen1
+    from modules.pokemon_gen2 import PokemonGen2
+
+    gen1 = context.rom.is_gen1
+    count = read_symbol("wEnemyPartyCount" if gen1 else "wOTPartyCount", size=1)[0]
+    active = trainer_active_index()
+    if not 0 <= active < count <= 6:
+        return None
+    length = 44 if gen1 else 48
+    cls = PokemonGen1 if gen1 else PokemonGen2
+    data = read_symbol("wEnemyMons" if gen1 else "wOTPartyMons", size=count * length)
+    party = [cls.from_party_struct(data[i : i + length]) for i in range(0, len(data), length)]
+    # The party record lags HP, status and PP changes until the opponent switches.
+    party[active] = cls.from_battle_struct(read_symbol("wEnemyMon", size=29 if gen1 else 32))
+    return Party(party, active_index=active)
+
+
+def gb_opponent_info() -> dict | None:
+    """Keep the active Pokémon at the top level for existing /opponent clients."""
+    from modules.memory import get_gb_battle_mode
+
+    party = get_opponent_party()
+    if not party:
+        return None
+    info = party[party.active_index].to_dict()
+    if get_gb_battle_mode() == 2:
+        info.update(active_index=party.active_index, party=party.to_list())
+    return info
+
+
 def get_opponent_party() -> Party | None:
     """
     Gets the opponent's party (obviously only makes sense to check when in a battle.)
@@ -174,13 +210,16 @@ def get_opponent_party() -> Party | None:
         return context.state_cache.opponent.value
 
     if context.rom.is_gb:
-        # Only the active wild opponent is read for now. Trainer parties are not supported on Gen 1/2.
         from modules.memory import get_gb_battle_mode
         from modules.pokemon_gen2 import get_wild_opponent
 
-        if get_gb_battle_mode() != 1:
+        mode = get_gb_battle_mode()
+        if mode == 2:
+            party = _trainer_party()
+        elif mode == 1:
+            party = Party([get_wild_opponent()])
+        else:
             return None
-        party = Party([get_wild_opponent()])
         context.state_cache.opponent = party
         return party
 

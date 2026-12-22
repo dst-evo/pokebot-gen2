@@ -21,6 +21,28 @@
 
     <div class="banner" id="error-banner"></div>
 
+    <section id="money-maker" hidden>
+        <h2>Money Maker</h2>
+        <div class="grid kpis">
+            <div class="card kpi">
+                <div class="label">Runs</div>
+                <div class="value" id="money-runs"></div>
+            </div>
+            <div class="card kpi">
+                <div class="label">Wins / losses</div>
+                <div class="value" id="money-results"></div>
+            </div>
+            <div class="card kpi">
+                <div class="label">Net earnings</div>
+                <div class="value" id="money-earned"></div>
+            </div>
+            <div class="card kpi">
+                <div class="label">Net per hour</div>
+                <div class="value" id="money-rate"></div>
+            </div>
+        </div>
+    </section>
+
     <section class="grid kpis">
         <div class="card kpi">
             <div class="label">Encounters per hour</div>
@@ -385,6 +407,14 @@
             : "Encounter dashboard";
         renderGamePicker(data, "Newest", refresh);
         renderNoDatabaseNote(data);
+        const money = data.bot?.money_maker;
+        $("money-maker").hidden = !money;
+        if (money) {
+            $("money-runs").textContent = numberFormat.format(money.runs);
+            $("money-results").textContent = `${money.wins} / ${money.losses}`;
+            $("money-earned").textContent = "¥" + numberFormat.format(money.earned);
+            $("money-rate").textContent = "¥" + numberFormat.format(money.per_hour);
+        }
         renderKpis(data);
         renderChart(data);
         renderRecords(data);

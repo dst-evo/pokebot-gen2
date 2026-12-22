@@ -96,6 +96,15 @@ def soft_reset_to_overworld() -> Generator:
     # actually shifts when the title screen is left.
     yield from wait_frames(random.randint(60, 360))
 
+    yield from continue_saved_game()
+
+    # See `wait_for_unique_rng_state()`.
+    yield from wait_frames(random.randint(0, MAX_RANDOM_OVERWORLD_DELAY))
+    yield from wait_for_unique_rng_state()
+
+
+def continue_saved_game() -> Generator:
+    """Continue from the title screen, including after the Hall of Fame's automatic reset."""
     frame = 0
     while not game_has_started():
         frame += 1
@@ -112,13 +121,11 @@ def soft_reset_to_overworld() -> Generator:
     frame = 0
     while not (get_battle_mode() == 0 and not is_script_running() and player_is_standing_still()):
         frame += 1
+        if frame > MAX_FRAMES_UNTIL_SAVE_IS_LOADED:
+            raise BotModeError("Could not return to the overworld after continuing.")
         mash_button("A", frame)
         yield
     yield from wait_frames(5)
-
-    # See `wait_for_unique_rng_state()`.
-    yield from wait_frames(random.randint(0, MAX_RANDOM_OVERWORLD_DELAY))
-    yield from wait_for_unique_rng_state()
 
 
 def get_rng_state() -> int:

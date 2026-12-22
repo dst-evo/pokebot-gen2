@@ -101,6 +101,10 @@ def find_box_with_space() -> int | None:
 
 
 def _backup_before_box_change() -> None:
+    backup_battery_save("box-change")
+
+
+def backup_battery_save(label: str) -> None:
     """A labelled battery copy survives the normal rotation of automatic save backups."""
     profile = context.profile.path
     try:
@@ -108,12 +112,12 @@ def _backup_before_box_change() -> None:
         if len(data) < 32768:
             raise OSError("The battery save is incomplete.")
         stamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
-        with open_backup(profile / "saves", stamp, "_before-box-change.sav") as backup:
+        with open_backup(profile / "saves", stamp, f"_before-{label}.sav") as backup:
             backup.write(data)
         if Path(backup.name).read_bytes() != data:
             raise OSError("The backup could not be verified.")
     except OSError as error:
-        raise BotModeError(f"Could not back up the save before changing boxes. {error}") from error
+        raise BotModeError(f"Could not back up the save before {label}. {error}") from error
 
 
 def ensure_box_space(return_to: tuple[MapKey, Coordinates] | None = None, *, before_reset: bool = False) -> Generator:

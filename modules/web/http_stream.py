@@ -318,7 +318,8 @@ def run_watcher():
                         and context.state_cache.opponent.value is not None
                     ):
                         previous_game_state["opponent"] = context.state_cache.opponent.frame
-                        data = context.state_cache.opponent.value[0]
+                        party = context.state_cache.opponent.value
+                        data = party[party.active_index]
                         if data is not None:
                             data = data.to_dict()
                         send_message(DataSubscription.Opponent, data=data, event_type="Opponent")

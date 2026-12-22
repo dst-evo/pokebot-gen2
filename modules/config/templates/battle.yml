@@ -21,6 +21,10 @@ save_after_catching: false
 switch_box_before_resets: false
 
 # Battling
+# Hunting modes only. Fight trainers encountered along the way or stop in Manual.
+trainer_battles: stop # stop, fight
+# When to use healing items from the bag in trainer battles. `except_rematches` saves them during rematch rounds.
+trainer_healing_items: except_rematches # always, except_rematches, never
 hp_threshold: 20
 lead_cannot_battle_action: flee # `stop`, `flee`, `rotate`
 faint_action: flee # `stop`, `flee`, `rotate`

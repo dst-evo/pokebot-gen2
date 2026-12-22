@@ -18,6 +18,7 @@ from modules.config.schemas_v1 import (
     HTTP,
     NewGame,
     ProfileMetadata,
+    MoneyMaker,
     Rematch,
 )
 from modules.runtime import get_base_path
@@ -34,6 +35,7 @@ CONFIG_ATTRS = {
     "logging",
     "http",
     "new_game",
+    "money_maker",
     "rematch",
 }
 
@@ -63,6 +65,7 @@ class Config:
         self.metadata: ProfileMetadata | None = None
         self.http: HTTP = HTTP()
         self.new_game: NewGame = NewGame()
+        self.money_maker: MoneyMaker = MoneyMaker()
         self.rematch: Rematch = Rematch()
         self.load(strict=strict)
 

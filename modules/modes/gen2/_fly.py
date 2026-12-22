@@ -179,31 +179,54 @@ def fly_to(flypoint: Flypoint) -> Generator[None, None, bool]:
     return False
 
 
+def select_field_move(move: str, party_index: int) -> Generator[None, None, bool]:
+    """Select a field move from the party menu in Crystal."""
+    yield from tap_and_wait("Start", 20)
+    if not (yield from select_menu_entry("POKéMON")):
+        return False
+    for _ in range(60):
+        if find_text_on_screen("Choose a") is not None:
+            break
+        yield from wait_frames(5)
+    yield from wait_frames(10)
+    for _ in range(12):
+        cursor = read_symbol("wMenuCursorY", size=1)[0] - 1
+        if cursor == party_index:
+            break
+        yield from tap_and_wait("Down" if cursor < party_index else "Up", 6)
+    yield from tap_and_wait("A", 10)
+    # The submenu (FLY, STATS, SWITCH, ...) is drawn before it takes input, so select the move
+    # until the submenu is gone.
+    for _ in range(4):
+        yield from wait_frames(20)
+        if find_text_on_screen(move) is None:
+            break
+        yield from select_menu_entry(move, max_attempts=10)
+    else:
+        return False
+    return True
+
+
+def surf() -> Generator[None, None, bool]:
+    user = next((m.index for m in get_party() if not m.is_egg and not m.has_fainted and 57 in m.moves), None)
+    if user is None or not read_symbol("wJohtoBadges", size=1)[0] & (1 << 3):
+        return False
+    yield from wait_until_player_can_move()
+    if not (yield from select_field_move("SURF", user)):
+        yield from close_menus()
+        return False
+    for _ in range(600):
+        if read_symbol("wPlayerState", size=1)[0] in (4, 8):
+            yield from wait_until_player_can_move()
+            return True
+        yield from tap_and_wait("A", 5)
+    return False
+
+
 def _take_off(flypoint: Flypoint, party_index: int) -> Generator[None, None, bool]:
     """:return: Whether the player is on the fly point's map. If not, a menu may still be open."""
     try:
-        yield from tap_and_wait("Start", 20)
-        if not (yield from select_menu_entry("POKéMON")):
-            return False
-        for _ in range(60):
-            if find_text_on_screen("Choose a") is not None:
-                break
-            yield from wait_frames(5)
-        yield from wait_frames(10)
-        for _ in range(12):
-            cursor = read_symbol("wMenuCursorY", size=1)[0] - 1
-            if cursor == party_index:
-                break
-            yield from tap_and_wait("Down" if cursor < party_index else "Up", 6)
-        yield from tap_and_wait("A", 10)
-        # The submenu (FLY, STATS, SWITCH, ...) is drawn before it takes input, so select FLY
-        # until the submenu is gone.
-        for _ in range(4):
-            yield from wait_frames(20)
-            if find_text_on_screen("FLY") is None:
-                break
-            yield from select_menu_entry("FLY", max_attempts=10)
-        else:
+        if not (yield from select_field_move("FLY", party_index)):
             return False
         # The fly map: wait for it to show up, then step through the fly points.
         yield from wait_frames(60)

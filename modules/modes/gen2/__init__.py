@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 def get_gen2_bot_modes() -> list[Type["BotMode"]]:
     from .fishing import Gen2FishingMode
     from .headbutt import Gen2HeadbuttMode
+    from .money_maker import MoneyMakerMode
     from .rock_smash import Gen2RockSmashMode
     from .soft_resets import Gen2SoftResetsMode
     from .spin import Gen2SpinMode
@@ -31,12 +32,13 @@ def get_gen2_bot_modes() -> list[Type["BotMode"]]:
         Gen2FishingMode,
         Gen2HeadbuttMode,
         Gen2RockSmashMode,
+        MoneyMakerMode,
         Gen2StartTheGameMode,
     ]
 
 
 # Modes that only Crystal has (they follow its story.)
-CRYSTAL_ONLY_BOT_MODES = ("Start the Game",)
+CRYSTAL_ONLY_BOT_MODES = ("Start the Game", "Money Maker")
 
 
 def get_gen1_bot_modes() -> list[Type["BotMode"]]:

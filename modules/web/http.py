@@ -395,6 +395,10 @@ def http_server(host: str, port: int) -> web.AppRunner:
 
         if context.state_cache.game_state.value != GameState.BATTLE:
             result = None
+        elif context.rom.is_gb:
+            from modules.pokemon_party import gb_opponent_info
+
+            result = await _run_via_work_queue(gb_opponent_info)
         else:
             cached_opponent = context.state_cache.opponent
             if cached_opponent.value is not None:
@@ -687,8 +691,13 @@ def http_server(host: str, port: int) -> web.AppRunner:
             "encounter_rate_at_1x": context.stats.encounter_rate_at_1x,
             "bot_mode": context.bot_mode,
         }
-        # With a stats database that several games share, show this bot's own game unless asked otherwise.
-        game = request.query.get("game") or getattr(context.stats, "game", None) or None
+        # Only show this session's earnings for the running game. The mode publishes
+        # its last known balance, so this thread never reads emulator memory.
+        active_game = getattr(context.stats, "game", None)
+        game = request.query.get("game") or active_game or None
+        mode = context.bot_mode_instance
+        if game == active_game and context.bot_mode == "Money Maker" and hasattr(mode, "money_stats"):
+            bot_info["money_maker"] = mode.money_stats()
         # Reading the database blocks, so keep it off the event loop (it also serves the video stream.)
         return web.json_response(await asyncio.to_thread(dashboard_data.snapshot, bot_info, game))
 

@@ -107,6 +107,8 @@ class Gen1FishingMode(BotMode):
             encounter.type = ENCOUNTER_TYPES[self._rod]
         return None
 
+    is_hunting_mode = True
+
     def run(self) -> Generator:
         assert_game_has_started(self.name())
         if read_symbol("wPartyCount", size=1)[0] == 0:

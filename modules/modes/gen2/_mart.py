@@ -24,6 +24,7 @@ from modules.context import context
 from modules.map_gb import Coordinates, Direction, GbMap, PathNode, TileType, get_gb_map
 from modules.memory import read_symbol
 from ._catch import get_balls
+from ._items import HYPER_POTION, REVIVE, inventory
 from ._menus import (
     answer_yes_no,
     find_text_on_screen,
@@ -120,7 +121,34 @@ def buy_poke_balls(quantity: int, **navigation_options) -> Generator[None, None,
     yield from navigate_to(find_mart_destination, "a Poké Mart", avoid_encounters=True, **navigation_options)
     yield from face_direction(Direction.Left)
 
-    before = count_poke_balls()
+    purchases = yield from buy_items({POKE_BALL: quantity})
+    return purchases.get(POKE_BALL, 0)
+
+
+MART_ITEMS = {
+    POKE_BALL: (POKE_BALL_NAME, POKE_BALL_PRICE),
+    HYPER_POTION: ("HYPER POTION", 1200),
+    REVIVE: ("REVIVE", 1500),
+}
+
+
+def buy_items(shopping_list: dict[int, int], *, reserve: int = 0) -> Generator[None, None, dict[int, int]]:
+    """Buy from the clerk the player is facing, checking each item's actual bag increase."""
+    purchases = {}
+    for item, requested in shopping_list.items():
+        name, price = MART_ITEMS[item]
+        count = count_poke_balls if item == POKE_BALL else lambda: inventory().get(item, 0)
+        before = count()
+        quantity = min(requested, MAX_ITEM_STACK - before, (read_money() - reserve) // price)
+        if quantity <= 0:
+            continue
+        yield from _buy_entry(name, quantity)
+        purchases[item] = count() - before
+        console.print(f"[cyan]Bought {purchases[item]} × {name}.[/]")
+    return purchases
+
+
+def _buy_entry(name: str, quantity: int) -> Generator:
     yield from start_talking("the Poké Mart clerk")
 
     # Whether the purchase has been made or turned down. From then on, every menu is left.
@@ -149,8 +177,8 @@ def buy_poke_balls(quantity: int, **navigation_options) -> Generator[None, None,
             idle_frames = 0
             if done:
                 yield from press_and_wait("B", 6)
-            elif find_text_on_screen(POKE_BALL_NAME) is not None:
-                if not (yield from select_menu_entry(POKE_BALL_NAME, max_attempts=10)):
+            elif find_text_on_screen(name) is not None:
+                if not (yield from select_menu_entry(name, max_attempts=10)):
                     done = True
                     continue
                 # 'How many?' is typed out letter by letter while the list's cursor is still
@@ -160,7 +188,7 @@ def buy_poke_balls(quantity: int, **navigation_options) -> Generator[None, None,
                         break
                     yield
             elif find_text_on_screen("CANCEL") is not None:
-                # Scrolled to the end of the list: this mart does not sell Poké Balls.
+                # Scrolled to the end of the list: this mart does not sell this item.
                 done = True
             else:
                 yield from tap_and_wait("Down", 6)
@@ -182,10 +210,3 @@ def buy_poke_balls(quantity: int, **navigation_options) -> Generator[None, None,
         else:
             idle_frames = 0
         yield
-
-    bought = count_poke_balls() - before
-    if bought > 0:
-        console.print(f"[cyan]Bought {bought} Poké Balls.[/]")
-    else:
-        console.print("[yellow]Could not buy any Poké Balls at the Poké Mart.[/]")
-    return bought

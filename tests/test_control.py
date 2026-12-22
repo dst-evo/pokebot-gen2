@@ -267,6 +267,9 @@ class TestRunOptions(unittest.TestCase):
         (self.profiles / "red").mkdir()
         (self.profiles / "red" / "metadata.yml").write_text("version: 1\nrom:\n  game_code: APA\n")
         (self.profiles / "testing" / "metadata.yml").write_text("version: 1\nrom:\n  game_code: BYT\n")
+        self.assertIn("Money Maker", self.options.bot_modes("testing"))
+        self.assertNotIn("Money Maker", self.options.bot_modes("gold"))
+        self.assertNotIn("Money Maker", self.options.bot_modes("red"))
         self.assertIn("Start the Game", self.options.bot_modes("testing"))
         self.assertNotIn("Start the Game", self.options.bot_modes("gold"))
         self.assertNotIn("Start the Game", self.options.bot_modes("red"))
@@ -330,8 +333,21 @@ class TestControlApp(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status, 200)
         data = await response.json()
         self.assertEqual(data["profile"], "testing")
-        self.assertEqual(len(data["files"]), 11)
+        self.assertEqual(len(data["files"]), 12)
+        self.assertIn("money_maker.yml", {entry["name"] for entry in data["files"]})
         self.assertEqual(data["services"][0]["name"], "pokebot")
+
+    async def test_money_maker_settings(self):
+        url = "/settings/money_maker"
+        before = await (await self.client.get(url)).json()
+        self.assertEqual(before["values"]["keep_money"], 20000)
+        response = await self.client.post(url, json={"values": {"max_runs": 10, "keep_money": 5000}})
+        self.assertEqual(response.status, 200)
+        after = await (await self.client.get(url)).json()
+        self.assertEqual(after["values"]["max_runs"], 10)
+        self.assertEqual(after["values"]["keep_money"], 5000)
+        bad = await self.client.post(url, json={"values": {"target_money": 1000000}})
+        self.assertEqual(bad.status, 400)
 
     async def test_another_profiles_settings(self):
         status = await (await self.client.get("/status", params={"profile": "other"})).json()

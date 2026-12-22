@@ -103,7 +103,8 @@ that is reached from Route 45 or through Dark Cave.
 - **No Poké Mart reachable**, or a Mart visit that buys nothing: no more ball shopping until the mode is started
   again.
 - **No Pokémon Center reachable:** the round is turned off for this run.
-- Any other trainer battle still switches the bot to Manual mode. Only the round fights trainers.
+- The round doesn't use healing items from the bag unless `trainer_healing_items: always` is set in `battle.yml`.
+- Outside the round, hunting modes follow `trainer_battles` in `battle.yml`. The default is to pause in Manual.
 
 ## The clock and phone service
 

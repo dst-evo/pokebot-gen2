@@ -15,6 +15,7 @@ picked once a save is loaded.
 | Fishing         | ✅ | ✅ |
 | Headbutt        | ✅ | ❌ (no Headbutt trees in Gen 1) |
 | Rock Smash      | ✅ | ❌ (no Rock Smash in Gen 1) |
+| Money Maker     | Crystal only | ❌ |
 | Start the Game  | Crystal only | ❌ |
 
 ## What every mode does
@@ -39,7 +40,12 @@ picked once a save is loaded.
   to a roaming battle, so the scripted Suicune at Tin Tower is excluded. With auto-catch on, the bot throws
   a ball on the first turn. If an ordinary roamer flees, the bot logs the escape and continues hunting.
   Shiny encounters keep their usual priority and stop in Manual on escape.
-- **Trainer battles** stop in Manual outside Start the Game and active rematch rounds.
+- **Trainer battles** pause in Manual by default. With `trainer_battles: fight` in `battle.yml`, Spin,
+  Training, Fishing and Headbutt fight trainers they meet. The bot estimates damage, uses healing items
+  below `hp_threshold`, and switches for stronger matchups. A loss costs money. After a loss the bot
+  heals and tries to walk back. Start the Game and active rematch rounds always fight.
+  `trainer_healing_items` decides when items from the bag are used: `except_rematches` (default) saves them
+  during rematch rounds, `always` uses them there too, and `never` keeps them in every trainer battle.
 - **After a catch**, if `save_after_catching` is on and the save cannot be confirmed, the bot pauses in Manual
   and tries to create a `CatchRecovery` state. Save manually before continuing. If the state also failed,
   keep the emulator open.
@@ -86,7 +92,7 @@ walks back to the spot where the mode was started. If the party blacks out, it w
 puts the player.
 
 Shinies, verified roamers and custom filter matches still use the catch settings. Choose a path to the
-Pokémon Center away from trainers. Outside an active rematch round, trainer battles pause in Manual.
+Pokémon Center away from trainers. By default, trainer battles outside a rematch round pause in Manual.
 
 These [`battle.yml`](Configuration%20-%20Overview.md) settings apply:
 
@@ -186,6 +192,34 @@ Violet City entrance of Dark Cave, or Slowpoke Well B1F.
 
 Each round, the bot smashes the rock (a battle follows 40% of the time) and then soft resets to get the rock back,
 with the same RNG handling as Soft Resets. It stops if no Pokémon appears after 30 rocks in a row.
+
+## Money Maker (Crystal)
+
+Start at the Indigo Plateau Pokémon Center or just outside it. Bring a party that can beat all five
+trainers, preferably level 50 or higher. For the return trip you need Surf, Fly, the Fog and Storm Badges,
+and a previous visit to Indigo Plateau.
+
+**The Hall of Fame saves the game automatically.** Money Maker makes and verifies a backup of the battery
+save in the profile's `saves` folder before it starts. Losing costs half your money. The mode heals at
+the Center, stocks up, handles the rival if present, and uses medicine between rooms. After Lance, it
+continues the saved game, surfs east from New Bark Town to Route 27 and flies back. You can also start
+in a League room, New Bark Town or on Route 27. A restart begins a new session with fresh counters.
+
+Set limits on the dashboard's Settings page or in `money_maker.yml`. The Live page shows runs, wins,
+losses, net earnings after shopping and losses, and the net rate per real hour.
+
+| Setting | Default | Effect |
+| --- | ---: | --- |
+| `target_money` | 0 | Stop at this balance, up to 999,999. |
+| `max_runs` | 0 | Stop after this many attempts, including losses. |
+| `max_losses_in_a_row` | 3 | Stop after repeated losses. A League win resets the streak. |
+| `heal_below_percent` | 50 | Heal below this HP percentage between rooms. |
+| `healing_items` | 10 | Number of Hyper Potions to carry. |
+| `revives` | 5 | Number of Revives to carry. |
+| `keep_money` | 20000 | Minimum balance to keep when shopping. |
+
+A stop limit of 0 disables that limit. During battles, `hp_threshold` and `new_move` in `battle.yml`
+still apply. For uninterrupted runs, choose how to handle new moves before starting.
 
 ## 🎬 Start the Game (Crystal)
 

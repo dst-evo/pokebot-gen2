@@ -1481,7 +1481,7 @@ def get_species_by_national_dex(national_dex_number: int) -> Species:
 
 def get_opponent() -> Pokemon | None:
     """
-    :return: The first Pokémon of the opponent's party, or None if there is no active opponent.
+    :return: The active Pokémon of the opponent's party, or None if there is no active opponent.
     """
     from modules.pokemon_party import get_opponent_party
 
@@ -1489,7 +1489,7 @@ def get_opponent() -> Pokemon | None:
     if opponent_party is None:
         return None
     else:
-        return opponent_party[0]
+        return opponent_party[opponent_party.active_index]
 
 
 def pokemon_has_usable_damaging_move(pokemon: Pokemon) -> bool:

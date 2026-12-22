@@ -23,6 +23,8 @@ class Battle(BaseConfig):
     faint_action: Literal["stop", "flee", "rotate"] = "flee"
     new_move: Literal["stop", "cancel", "learn_best"] = "stop"
     stop_evolution: bool = True
+    trainer_battles: Literal["stop", "fight"] = "stop"
+    trainer_healing_items: Literal["always", "except_rematches", "never"] = "except_rematches"
     training_strategy: Literal["lead", "lowest_level"] = "lead"
     switch_strategy: Literal["first_available", "lowest_level"] = "first_available"
     banned_moves: list[str] = [
@@ -93,6 +95,19 @@ class Clock(BaseConfig):
 
     filename: ClassVar = "clock.yml"
     gen2_time_of_day: Literal["real", "morning", "day", "night"] = "real"
+
+
+class MoneyMaker(BaseConfig):
+    """Limits for one Crystal Money Maker session."""
+
+    filename: ClassVar = "money_maker.yml"
+    target_money: Annotated[int, Field(ge=0, le=999999)] = 0
+    max_runs: NonNegativeInt = 0
+    heal_below_percent: Annotated[int, Field(ge=0, le=100)] = 50
+    healing_items: Annotated[int, Field(ge=0, le=99)] = 10
+    revives: Annotated[int, Field(ge=0, le=99)] = 5
+    keep_money: Annotated[int, Field(ge=0, le=999999)] = 20000
+    max_losses_in_a_row: NonNegativeInt = 3
 
 
 class Rematch(BaseConfig):

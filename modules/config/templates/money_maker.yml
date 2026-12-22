@@ -1,0 +1,12 @@
+# Money Maker (Crystal). The Hall of Fame saves the game automatically.
+# Set any stop limit to 0 to disable it. A loss counts as a run.
+target_money: 0
+max_runs: 0
+max_losses_in_a_row: 3
+
+# Use medicine below this HP percentage between Elite Four rooms.
+heal_below_percent: 50
+# Restock Hyper Potions and Revives at Indigo Plateau without spending the reserve.
+healing_items: 10
+revives: 5
+keep_money: 20000

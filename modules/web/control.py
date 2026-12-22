@@ -62,6 +62,8 @@ SETTING_GROUPS: dict[str, tuple[str, dict[str, str]]] = {
         "battle.yml",
         {
             "hp_threshold": "number",
+            "trainer_battles": "text",
+            "trainer_healing_items": "text",
             "training_strategy": "text",
             "weaken_before_catching": "bool",
             "switch_to_weaken": "bool",
@@ -74,6 +76,18 @@ SETTING_GROUPS: dict[str, tuple[str, dict[str, str]]] = {
         },
     ),
     "clock": ("clock.yml", {"gen2_time_of_day": "text"}),
+    "money_maker": (
+        "money_maker.yml",
+        {
+            "target_money": "number",
+            "max_runs": "number",
+            "heal_below_percent": "number",
+            "healing_items": "number",
+            "revives": "number",
+            "keep_money": "number",
+            "max_losses_in_a_row": "number",
+        },
+    ),
     "rematch": (
         "rematch.yml",
         {"enable": "bool", "poke_balls_minimum": "number", "poke_balls_target": "number", "max_walk_steps": "number"},
@@ -540,7 +554,7 @@ GOLD_SILVER_GAME_CODES = ("AAU", "AAX")
 GEN1_ONLY_MODE_FILES = ("catch_and_check.py", "fishing_gen1.py")
 GEN2_ONLY_MODE_FILES = ("fishing.py", "headbutt.py", "rock_smash.py")
 # Modes that follow Crystal's story (see `CRYSTAL_ONLY_BOT_MODES` in `modules/modes/gen2/__init__.py`.)
-CRYSTAL_ONLY_MODE_FILES = ("start_the_game.py",)
+CRYSTAL_ONLY_MODE_FILES = ("start_the_game.py", "money_maker.py")
 
 
 def active_profile(profiles_path: Path) -> str | None:

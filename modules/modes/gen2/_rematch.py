@@ -632,9 +632,10 @@ class RematchRound:
 
 class UsesRematchRound:
     """
-    Mixin for hunting modes that do rematch rounds. It lets the battle listener fight trainer
-    battles only while a round runs, so that any other trainer battle still stops the bot.
+    Hunting modes can opt into incidental trainer fights. Active rounds always fight.
     """
+
+    is_hunting_mode = True
 
     @property
     def rematch_round(self) -> RematchRound:

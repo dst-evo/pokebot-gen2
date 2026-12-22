@@ -106,9 +106,18 @@ def _is_item_list_open() -> bool:
 
 def _throw_ball(list_position: int) -> Generator[None, None, bool]:
     """Opens the pack (ITEM in Gen 1), selects the ball at `list_position` and throws it."""
+    return (yield from select_pack_item(list_position, GEN2_BALL_POCKET, in_battle=True))
+
+
+def select_pack_item(list_position: int, pocket: int, *, in_battle: bool) -> Generator[None, None, bool]:
+    """Open the pack and select an entry by its absolute list position."""
+    if not in_battle:
+        yield from tap_and_wait("Start", 20)
+        if not (yield from select_menu_entry("ITEM" if context.rom.is_gen1 else "PACK")):
+            return False
     for _ in range(5):
         # A press can go unnoticed right after the menu appears, so this is tried again.
-        if get_battle_menu_cursor() is not None:
+        if in_battle and get_battle_menu_cursor() is not None:
             yield from _select_battle_menu_option("PACK")
         for _ in range(20):
             if _is_item_list_open():
@@ -124,7 +133,7 @@ def _throw_ball(list_position: int) -> Generator[None, None, bool]:
     if not context.rom.is_gen1:
         # The pack opens in the pocket that was used last.
         for _ in range(8):
-            if read_symbol("wCurPocket", size=1)[0] == GEN2_BALL_POCKET:
+            if read_symbol("wCurPocket", size=1)[0] == pocket:
                 break
             yield from tap_and_wait("Right", 10)
         else:
@@ -141,7 +150,10 @@ def _throw_ball(list_position: int) -> Generator[None, None, bool]:
 
     for _ in range(5):
         yield from tap_and_wait("A", 15)
-        if context.rom.is_gen1:
+        if context.rom.is_gen1 and not in_battle:
+            if find_text_on_screen("TOSS") is not None:
+                return (yield from select_menu_entry("USE"))
+        elif context.rom.is_gen1:
             # Gen 1 uses the item right away, which closes the list.
             if not _is_item_list_open():
                 return True

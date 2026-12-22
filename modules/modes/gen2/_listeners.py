@@ -53,7 +53,18 @@ def is_battle_intro_text_visible() -> bool:
 
 
 def bot_mode_fights_trainers(bot_mode: BotMode | None) -> bool:
-    return bot_mode is not None and getattr(bot_mode, "fights_trainer_battles", False)
+    return bot_mode is not None and (
+        getattr(bot_mode, "fights_trainer_battles", False)
+        or (getattr(bot_mode, "is_hunting_mode", False) and context.config.battle.trainer_battles == "fight")
+    )
+
+
+def may_use_healing_items(bot_mode: BotMode | None) -> bool:
+    setting = context.config.battle.trainer_healing_items
+    if setting == "except_rematches":
+        rematch_round = getattr(bot_mode, "rematch_round", None)
+        return rematch_round is None or not rematch_round.running
+    return setting == "always"
 
 
 class Gen2BattleListener(BotListener):
@@ -170,23 +181,26 @@ class Gen2BattleListener(BotListener):
         context.set_manual_mode()
 
     def _handle_trainer_battle(self, bot_mode: BotMode) -> None:
-        """
-        Modes that set `fights_trainer_battles` (such as 'Start the Game', which has to beat the
-        rival) get trainer battles fought with the lead Pokémon. For all others, the bot switches
-        to manual mode.
-        """
         if bot_mode_fights_trainers(bot_mode):
-            from ._battle import fight_wild_battle
+            from ._trainer_battle import fight_trainer_battle
 
             console.print("[cyan]Trainer battle, fighting it.[/]")
             self._fighting_trainer = True
-            context.controller_stack.append(fight_wild_battle())
+            # Modes that require battles (including rematches) own their loss handling.
+            recover = not getattr(bot_mode, "fights_trainer_battles", False)
+            context.controller_stack.append(
+                fight_trainer_battle(recover=recover, use_items=may_use_healing_items(bot_mode))
+            )
         else:
             self._stop_for_trainer_battle()
 
     def _resume_battle(self, battle_mode: int) -> None:
-        if battle_mode != BATTLE_MODE_WILD and not bot_mode_fights_trainers(context.bot_mode_instance):
-            self._stop_for_trainer_battle()
+        if battle_mode == BATTLE_MODE_TRAINER:
+            self._handled_start_of_battle = True
+            self._battle_owner = context.bot_mode
+            self._trainer_announced = True
+            self._handle_trainer_battle(context.bot_mode_instance)
+            self._dispatch(plugin_battle_started(None))
         elif self._resume_handler is None or self._resume_handler not in context.controller_stack:
             # Changing the bot mode drops the handler, in which case it is started again.
             from ._battle import resume_wild_battle

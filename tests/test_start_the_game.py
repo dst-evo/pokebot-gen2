@@ -196,7 +196,7 @@ class TestTrainerBattles(unittest.TestCase):
         mode = mock.Mock(spec=BotMode)
         mode.fights_trainer_battles = True
         self.run_frames(mode)
-        self.assertEqual(self.handler_names(), ["fight_wild_battle"])
+        self.assertEqual(self.handler_names(), ["fight_trainer_battle"])
         self.context.set_manual_mode.assert_not_called()
 
     def test_other_modes_stop(self):
@@ -208,7 +208,7 @@ class TestTrainerBattles(unittest.TestCase):
         self.context.bot_mode_instance = Gen2StartTheGameMode()
         with mock.patch.object(_listeners, "get_battle_menu_cursor", lambda: None):
             self.run_frames(self.context.bot_mode_instance, Gen2BattleListener.FRAMES_UNTIL_RESUME + 2)
-        self.assertEqual(self.handler_names(), ["resume_wild_battle"])
+        self.assertEqual(self.handler_names(), ["fight_trainer_battle"])
         self.context.set_manual_mode.assert_not_called()
 
     def test_start_the_game_fights_trainers_and_flees_from_wild_pokemon(self):

@@ -140,6 +140,21 @@
                         <input class="input" id="battle-hp_threshold" type="number" min="0" max="100" step="1">
                     </div>
                     <div class="field">
+                        <label for="battle-trainer_battles">Trainers while hunting</label>
+                        <select class="input" id="battle-trainer_battles">
+                            <option value="stop">Stop in Manual</option>
+                            <option value="fight">Fight and continue hunting</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="battle-trainer_healing_items">Healing items in trainer battles</label>
+                        <select class="input" id="battle-trainer_healing_items">
+                            <option value="except_rematches">Use, but not in rematch rounds</option>
+                            <option value="always">Always use</option>
+                            <option value="never">Never use</option>
+                        </select>
+                    </div>
+                    <div class="field">
                         <label for="battle-training_strategy">Train in wild battles</label>
                         <select class="input" id="battle-training_strategy">
                             <option value="lead">Lead Pokémon</option>
@@ -226,6 +241,48 @@
                     <span class="path" id="clock-path"></span>
                 </div>
                 <div class="message" id="clock-message"></div>
+            </section>
+
+            <section class="card">
+                <h2>Money Maker</h2>
+                <p class="muted" style="margin-top: 0">Crystal only. Start at Indigo Plateau with Surf and Fly.
+                    The Hall of Fame saves automatically. A loss costs half your money. Set a stop limit to 0
+                    to disable it. Runs include losses.</p>
+                <div class="fields">
+                    <div class="field">
+                        <label for="money_maker-target_money">Stop at this balance</label>
+                        <input class="input" id="money_maker-target_money" type="number" min="0" max="999999" step="1">
+                    </div>
+                    <div class="field">
+                        <label for="money_maker-max_runs">Maximum runs</label>
+                        <input class="input" id="money_maker-max_runs" type="number" min="0" step="1">
+                    </div>
+                    <div class="field">
+                        <label for="money_maker-max_losses_in_a_row">Consecutive loss limit</label>
+                        <input class="input" id="money_maker-max_losses_in_a_row" type="number" min="0" step="1">
+                    </div>
+                    <div class="field">
+                        <label for="money_maker-heal_below_percent">Heal between rooms below (% HP)</label>
+                        <input class="input" id="money_maker-heal_below_percent" type="number" min="0" max="100" step="1">
+                    </div>
+                    <div class="field">
+                        <label for="money_maker-healing_items">Hyper Potions to hold</label>
+                        <input class="input" id="money_maker-healing_items" type="number" min="0" max="99" step="1">
+                    </div>
+                    <div class="field">
+                        <label for="money_maker-revives">Revives to hold</label>
+                        <input class="input" id="money_maker-revives" type="number" min="0" max="99" step="1">
+                    </div>
+                    <div class="field">
+                        <label for="money_maker-keep_money">Shopping reserve</label>
+                        <input class="input" id="money_maker-keep_money" type="number" min="0" max="999999" step="1">
+                    </div>
+                </div>
+                <div class="actions">
+                    <button class="action primary" id="money_maker-save" type="button" disabled>Save</button>
+                    <span class="path" id="money_maker-path"></span>
+                </div>
+                <div class="message" id="money_maker-message"></div>
             </section>
 
             <section class="card">
@@ -765,6 +822,7 @@
         makeForm("discord", {restart: "bot"});
         makeForm("battle", {restart: "bot"});
         makeForm("clock", {restart: "bot"});
+        makeForm("money_maker", {restart: "bot"});
         makeForm("rematch", {restart: "bot"});
         makeForm("logging", {restart: "bot"});
         $("block-add").addEventListener("click", addToBlockList);

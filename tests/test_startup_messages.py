@@ -65,8 +65,8 @@ class TestModesNeedALoadedSave(unittest.TestCase):
             for mode in [*get_gen2_bot_modes(), *get_gen1_bot_modes()]
             if mode.name() not in ("Soft Resets", "Catch and Check Stats", "Start the Game")
         }
-        # Spin, Training, Fishing, Headbutt and Rock Smash; Gen 1 has its own Fishing.
-        self.assertEqual(len(modes), 6)
+        # Spin, Training, Fishing, Headbutt Rock Smash and Money Maker; Gen 1 has its own Fishing.
+        self.assertEqual(len(modes), 7)
         # The check comes first, before the mode reads the party (which is still empty.)
         with mock.patch.object(_util, "game_has_started", return_value=False):
             for mode in modes:
