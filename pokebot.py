@@ -311,7 +311,6 @@ if __name__ == "__main__":
     context.emulation_speed = emulation_speed
     context.debug = startup_settings.debug and not startup_settings.headless
     context.bot_mode = bot_mode
-    context.resume_story_once = bot_mode == "Start the Game" and last_run is not None and last_run.bot_mode == bot_mode
     context.remember_last_run = True
     context.save_last_run()
     context.gui = gui

@@ -36,7 +36,20 @@ from ._save import close_menus, save_game
 from ._soft_reset import mash_button, soft_reset_to_overworld
 from ._stats_screen import check_gift_on_stats_screen
 from ._storage import get_party_count
-from ._story_save import SRAM_SIZE, STARTER_MARKER, STORY_MARKER, check_progress, checkpoint, PROTECTED
+from ._story_save import (
+    NEW_GAME_MARKER,
+    PLAYER_DATA_SIZE,
+    PROTECTED,
+    SRAM_SIZE,
+    STARTER_MARKER,
+    STORY_MARKER,
+    UNREADABLE_STATE,
+    check_progress,
+    checkpoint,
+    is_before_new_game,
+    is_own_new_game,
+    player_identity,
+)
 from ._util import get_battle_mode, is_script_running, tap_and_wait, wait_frames
 from .soft_resets import read_gift_pokemon_when_complete
 from .spin import Gen2SpinMode
@@ -83,6 +96,8 @@ MAX_FRAMES_UNTIL_STARTER = 60 * 60
 # How long the intro and title screen may take before the main menu shows.
 MAX_FRAMES_UNTIL_MAIN_MENU = 60 * 60
 SAVE_ATTEMPTS = 5
+# NEW GAME picks the player ID a few frames after it is chosen, long before the first question.
+FRAMES_UNTIL_PLAYER_ID = 30
 
 
 def get_scene(symbol: str) -> int:
@@ -182,25 +197,34 @@ class Gen2StartTheGameMode(BotMode):
             raise BotModeError("'Start the Game' only knows the story of Pokémon Crystal.")
         replace = context.replace_save_once
         context.replace_save_once = False
-        was_running = context.resume_story_once
-        context.resume_story_once = False
         if replace:
-            self._soft_reset_marker().unlink(missing_ok=True)
-            (context.profile.path / STORY_MARKER).unlink(missing_ok=True)
+            for marker in (STARTER_MARKER, STORY_MARKER, NEW_GAME_MARKER):
+                (context.profile.path / marker).unlink(missing_ok=True)
         else:
-            if context.emulator.initial_save_size not in (0, SRAM_SIZE, SRAM_SIZE + 48):
-                raise BotModeError(PROTECTED)
-            started = game_has_started()
-            if started:
-                self._check_game_is_at_the_start()
-            player = read_symbol("wPlayerID", size=2) if started else None
-            try:
-                self._resume_starter = check_progress(
-                    context.profile.path, context.emulator.read_save_data(), player, was_running
-                )
-            except (OSError, UnicodeError) as error:
-                raise BotModeError(PROTECTED) from error
+            self._check_nothing_is_lost()
         self._prepared = True
+
+    def _check_nothing_is_lost(self) -> None:
+        """Raises unless the mode can carry on the game that is running, or start one without replacing any."""
+        profile = context.profile.path
+        if context.emulator.initial_save_size not in (0, SRAM_SIZE, SRAM_SIZE + 48):
+            raise BotModeError(PROTECTED)
+        started = game_has_started()
+        if started:
+            self._check_game_is_at_the_start()
+        player_data = read_symbol("wGameData", size=PLAYER_DATA_SIZE)
+        player = bytes(player_data[:2]) if started else None
+        try:
+            is_own_game = is_own_new_game(profile, player_data)
+            self._resume_starter = check_progress(profile, context.emulator.read_save_data(), player, is_own_game)
+            in_introduction = not started and not is_before_new_game(player_data)
+            if in_introduction and not is_own_game and not self._resume_starter:
+                raise BotModeError(PROTECTED)
+        except (OSError, UnicodeError, BotModeError) as error:
+            unreadable = not started and context.emulator.state_load_failed
+            raise BotModeError(UNREADABLE_STATE if unreadable else PROTECTED) from error
+        if not started and not self._resume_starter and context.emulator.state_load_failed:
+            raise BotModeError(UNREADABLE_STATE)
 
     @staticmethod
     def _remember_progress() -> str:
@@ -370,6 +394,9 @@ class Gen2StartTheGameMode(BotMode):
             self._soft_reset_marker().unlink(missing_ok=True)
             if not (yield from select_menu_entry("NEW GAME")):
                 raise BotModeError("Could not select NEW GAME in the main menu.")
+            yield from wait_frames(FRAMES_UNTIL_PLAYER_ID)
+            identity = player_identity(read_symbol("wGameData", size=PLAYER_DATA_SIZE))
+            (context.profile.path / NEW_GAME_MARKER).write_text(identity, encoding="utf-8")
         # The gender, the clock, Prof. Oak's speech and the player's name, until the player
         # wakes up in their room (or, when continuing, the summary of the saved game.)
         yield from play_through_script()

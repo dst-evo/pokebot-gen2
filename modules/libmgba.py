@@ -187,15 +187,24 @@ class LibmgbaEmulator:
         # Whenever the emulator closes, it stores the current state in `current_state.ss1`.
         # Load this file if it exists, to continue exactly where we left off.
         self._current_state_path = profile.path / "current_state.ss1"
+        self.state_load_failed = False
         if not is_test_run and load_current_state and self._current_state_path.exists():
-            with open(self._current_state_path, "rb") as state_file:
-                try:
-                    self.load_save_state(state_file.read())
-                except SaveStateError as error:
-                    console.print(
-                        f"[yellow]Could not continue from `current_state.ss1`: {error} "
-                        "Starting the game from the beginning (the save game is loaded as usual.)[/]"
-                    )
+            content = self._current_state_path.read_bytes()
+            try:
+                self.load_save_state(content)
+            except SaveStateError as error:
+                self.state_load_failed = True
+                # The file is replaced when the bot stops, but another mGBA version may be able to read it.
+                # Not in `states/`, where the dashboard would offer it as the newest save state.
+                directory = profile.path / "backups" / "unreadable_states"
+                directory.parent.mkdir(exist_ok=True)
+                with open_backup(directory, time.strftime("%Y-%m-%d_%H-%M-%S"), ".ss1") as backup:
+                    backup.write(content)
+                console.print(
+                    f"[yellow]Could not continue from `current_state.ss1`: {error} "
+                    "Starting the game from the beginning (the save game is loaded as usual.) "
+                    f"The file was kept as `backups/unreadable_states/{Path(backup.name).name}`.[/]"
+                )
 
         self._memory: mgba.gba.GBAMemory | mgba.gb.GBMemory = self._core.memory
         self._is_gb: bool = isinstance(self._core, mgba.gb.GB)

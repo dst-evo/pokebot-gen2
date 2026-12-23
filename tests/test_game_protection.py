@@ -10,6 +10,9 @@ from modules.modes import BotModeError
 from modules.modes.gen2 import _battle, _catch, _save, _story_save, start_the_game
 from modules.modes.gen2.start_the_game import Gen2StartTheGameMode
 
+# `wGameData` of a game with the player ID "AB" and the secret ID $0102.
+PLAYER_DATA = b"AB" + bytes(0x3CD) + b"\x01\x02" + bytes(0xB7A - 0x3D1)
+
 
 class TestNewGameGuard(unittest.TestCase):
     def setUp(self):
@@ -18,17 +21,18 @@ class TestNewGameGuard(unittest.TestCase):
         self.profile = Path(work.name)
         self.battery = bytearray(32768)
         self.battery[0x2009:0x200B] = b"AB"
-        emulator = mock.Mock(initial_save_size=32816)
+        emulator = mock.Mock(initial_save_size=32816, state_load_failed=False)
         emulator.read_save_data.return_value = self.battery
         self.ctx = SimpleNamespace(
             rom=SimpleNamespace(is_crystal=True),
             profile=SimpleNamespace(path=self.profile),
             emulator=emulator,
             replace_save_once=False,
-            resume_story_once=False,
         )
         self.enterContext(mock.patch.object(start_the_game, "context", self.ctx))
         self.started = self.enterContext(mock.patch.object(start_the_game, "game_has_started", return_value=False))
+        # What the player data in WRAM holds on the title screen.
+        self.memory = self.enterContext(mock.patch.object(start_the_game, "read_symbol", return_value=bytes(0xB7A)))
 
     def test_blank_batteries_can_start(self):
         for data in (b"", bytes(32768), b"\xff" * 32768, bytes(32768) + b"x" * 48):
@@ -47,7 +51,7 @@ class TestNewGameGuard(unittest.TestCase):
         for data in (booted, unsaved_game):
             self.ctx.emulator.read_save_data.return_value = bytes(data)
             self.assertFalse(self.resume(False))
-            self.assertFalse(self.resume(True, was_running=True))
+            self.assertFalse(self.resume(True, own_game=True))
             # A game that somebody else started is still not replaced.
             with self.assertRaises(BotModeError):
                 self.resume(True)
@@ -62,21 +66,81 @@ class TestNewGameGuard(unittest.TestCase):
                 self.resume(False)
 
     def test_a_state_from_before_the_game_started_can_be_replaced(self):
-        def state(map_group: int, size: int = 0x11800) -> bytes:
+        def state(player_data: bytes = b"", version: int = 3, size: int = 0x11800) -> bytes:
             content = bytearray(size)
-            content[1:4] = b"\x00\x40\x00"
-            content[0x4400 + 0x1CB5] = map_group
+            content[0:4] = bytes((version, 0x00, 0x40, 0x00))
+            content[0x587B : 0x587B + len(player_data)] = player_data
             return bytes(content)
 
         self.ctx.emulator.read_save_data.return_value = b"\xff" * 32768
         path = self.profile / "current_state.ss1"
-        path.write_bytes(state(map_group=0))
-        self.assertFalse(self.resume(False))
-        damaged_picture = b"\x89PNG\r\n\x1a\n"
-        for content in (state(map_group=24), state(map_group=0, size=0x11000), bytes(0x11800), damaged_picture, b""):
+        # The title screen, and the first moments after power-on, before Crystal has cleared the memory.
+        for content in (state(), state(b"\x00\xff" * 0x5BD)):
             path.write_bytes(content)
-            with self.assertRaises(BotModeError):
+            self.assertFalse(self.resume(False))
+        refused = {
+            "in the introduction, with a player ID but no map": state(b"\xfb\xc8"),
+            "on a map": state(bytes(0x83A) + b"\x18"),
+            "newer version": state(version=4),
+            "invalid version": state(version=255),
+            "older version": state(version=2),
+            "wrong size": state(size=0x11000),
+            "no version": bytes(0x11800),
+            "damaged picture": b"\x89PNG\r\n\x1a\n",
+            "empty": b"",
+        }
+        for reason, content in refused.items():
+            path.write_bytes(content)
+            with self.subTest(reason), self.assertRaises(BotModeError):
                 self.resume(False)
+
+    def test_a_state_that_could_not_be_loaded_blocks_a_new_game(self):
+        self.ctx.emulator.read_save_data.return_value = b"\xff" * 32768
+        self.ctx.emulator.state_load_failed = True
+        for own_game in (False, True):
+            with self.assertRaisesRegex(BotModeError, "could not be loaded"):
+                self.resume(False, own_game=own_game)
+
+    def test_only_the_bots_own_introduction_is_restarted(self):
+        self.ctx.emulator.read_save_data.return_value = b"\xff" * 32768
+        (self.profile / "current_state.ss1").write_bytes(b"the introduction")
+        self.memory.return_value = PLAYER_DATA
+        marker = self.profile / _story_save.NEW_GAME_MARKER
+        # No record, another player ID, another secret ID, and a damaged record.
+        for record in (None, "41430102", "41420103", ""):
+            if record is not None:
+                marker.write_text(record)
+            with self.subTest(record), self.assertRaises(BotModeError):
+                Gen2StartTheGameMode().on_start()
+        marker.write_text("41420102")
+        Gen2StartTheGameMode().on_start()
+
+    def test_the_mode_chosen_for_the_next_start_does_not_authorise_anything(self):
+        from modules.last_run import save_last_run
+
+        # What the dashboard writes when a mode is picked while the bot is off.
+        save_last_run(self.profile, "Start the Game", 1)
+        self.ctx.emulator.read_save_data.return_value = b"\xff" * 32768
+        self.memory.return_value = PLAYER_DATA
+        for started in (False, True):
+            self.started.return_value = started
+            with (
+                mock.patch.object(Gen2StartTheGameMode, "_check_game_is_at_the_start"),
+                self.assertRaises(BotModeError),
+            ):
+                Gen2StartTheGameMode().on_start()
+
+    def test_choosing_new_game_records_the_player(self):
+        self.memory.return_value = PLAYER_DATA
+        with (
+            mock.patch.object(start_the_game, "find_text_on_screen", return_value=(1, 2)),
+            mock.patch.object(start_the_game, "get_cursor_row_for_column", return_value=2),
+            mock.patch.object(start_the_game, "wait_frames", side_effect=result),
+            mock.patch.object(start_the_game, "play_through_script", side_effect=result),
+            mock.patch.object(start_the_game, "select_menu_entry", side_effect=lambda entry: result(True)),
+        ):
+            list(Gen2StartTheGameMode()._start_or_continue_game())
+        self.assertTrue(_story_save.is_own_new_game(self.profile, PLAYER_DATA))
 
     def test_progress_and_uncertain_files_stop_before_any_input(self):
         for data in (self.battery, b"\xff" * 2048, bytes(32768)):
@@ -111,7 +175,7 @@ class TestNewGameGuard(unittest.TestCase):
         self.started.return_value = True
         with (
             mock.patch.object(Gen2StartTheGameMode, "_check_game_is_at_the_start"),
-            mock.patch.object(start_the_game, "read_symbol", return_value=b"AB"),
+            mock.patch.object(start_the_game, "read_symbol", side_effect=lambda name, size: PLAYER_DATA[:size]),
         ):
             Gen2StartTheGameMode().on_start()
             self.battery[0x2010] ^= 1
@@ -121,16 +185,15 @@ class TestNewGameGuard(unittest.TestCase):
         with self.assertRaises(BotModeError):
             Gen2StartTheGameMode().on_start()
 
-    def resume(self, started: bool, was_running: bool = False) -> bool:
+    def resume(self, started: bool, own_game: bool = False) -> bool:
         self.started.return_value = started
-        self.ctx.resume_story_once = was_running
+        marker = self.profile / _story_save.NEW_GAME_MARKER
+        marker.write_text("41420102" if own_game else "00000000")
+        # The bot's own game can be in the introduction, too, before `game_has_started()`.
+        self.memory.return_value = PLAYER_DATA if started or own_game else bytes(0xB7A)
         mode = Gen2StartTheGameMode()
-        with (
-            mock.patch.object(Gen2StartTheGameMode, "_check_game_is_at_the_start"),
-            mock.patch.object(start_the_game, "read_symbol", return_value=b"AB"),
-        ):
+        with mock.patch.object(Gen2StartTheGameMode, "_check_game_is_at_the_start"):
             mode.on_start()
-        self.assertFalse(self.ctx.resume_story_once)
         return mode._resume_starter
 
     def test_a_starter_hunt_from_an_older_version_continues(self):
@@ -150,41 +213,41 @@ class TestNewGameGuard(unittest.TestCase):
         with self.assertRaises(BotModeError):
             self.resume(False)
 
-    def test_a_story_without_a_marker_only_continues_if_the_bot_was_playing_it(self):
+    def test_a_story_without_a_marker_only_continues_if_the_bot_started_it(self):
         (self.profile / "current_state.ss1").write_bytes(b"state")
         for data in (self.battery, bytes(32768)):
             self.ctx.emulator.read_save_data.return_value = data
             with self.assertRaises(BotModeError):
                 self.resume(True)
-            self.assertFalse(self.resume(True, was_running=True))
+            self.assertFalse(self.resume(True, own_game=True))
         # Stopped during the intro of a new game.
-        self.assertFalse(self.resume(False, was_running=True))
+        self.assertFalse(self.resume(False, own_game=True))
         # A save of another player, or an outdated marker, is still uncertain progress.
         self.ctx.emulator.read_save_data.return_value = self.battery
         with self.assertRaises(BotModeError):
-            self.resume(False, was_running=True)
+            self.resume(False, own_game=True)
         self.battery[0x2009:0x200B] = b"XY"
         with self.assertRaises(BotModeError):
-            self.resume(True, was_running=True)
+            self.resume(True, own_game=True)
         self.battery[0x2009:0x200B] = b"AB"
         (self.profile / _story_save.STORY_MARKER).write_text("outdated")
         with self.assertRaises(BotModeError):
-            self.resume(True, was_running=True)
+            self.resume(True, own_game=True)
 
     def test_a_save_after_a_catch_refreshes_the_restart_checkpoint(self):
-        with mock.patch.object(start_the_game, "read_symbol", return_value=b"AB"):
+        with mock.patch.object(start_the_game, "read_symbol", side_effect=lambda name, size: PLAYER_DATA[:size]):
             Gen2StartTheGameMode().on_game_saved()
         self.assertFalse(self.resume(True))
 
-    def test_another_mode_withdraws_the_startup_permissions(self):
+    def test_another_mode_withdraws_the_permission_to_replace_a_save(self):
         from modules.context import BotContext
 
         ctx = BotContext("Start the Game")
-        ctx.replace_save_once = ctx.resume_story_once = True
+        ctx.replace_save_once = True
         ctx.bot_mode = "Start the Game"
-        self.assertTrue(ctx.replace_save_once and ctx.resume_story_once)
+        self.assertTrue(ctx.replace_save_once)
         ctx.bot_mode = "Spin"
-        self.assertFalse(ctx.replace_save_once or ctx.resume_story_once)
+        self.assertFalse(ctx.replace_save_once)
 
     def test_main_menu_continues_a_hunt_and_never_falls_back_to_a_new_game(self):
         def choose(resume_starter, entries):
@@ -221,7 +284,7 @@ class TestNewGameGuard(unittest.TestCase):
         self.started.return_value = True
         with (
             mock.patch.object(Gen2StartTheGameMode, "_check_game_is_at_the_start"),
-            mock.patch.object(start_the_game, "read_symbol", return_value=b"AB"),
+            mock.patch.object(start_the_game, "read_symbol", side_effect=lambda name, size: PLAYER_DATA[:size]),
             mock.patch.object(start_the_game, "play_through_script", side_effect=result),
             mock.patch.object(start_the_game, "save_game", return_value=result(True)),
         ):

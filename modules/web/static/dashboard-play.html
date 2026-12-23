@@ -423,12 +423,16 @@
                 : "The bot can't be reached, and neither can the control helper, so nothing can be changed.";
     }
 
-    let playingMode = null;         // the mode the bot was last seen in or switched to, unless that is Manual
+    // The mode the bot was last seen in, was switched to, or starts with once it can be reached. Null for Manual.
+    let playingMode = null;
+    let wasReachable = false;       // whether the bot answered the last time
+    let modeChanges = 0;            // counts the changes made here, to drop answers from before them
 
     /** Shows the bot's message when it goes back to Manual, such as when a mode refuses to start. */
     function renderStopReason() {
         if (emulator.bot_mode !== "Manual") {
-            if (!playingMode) clearMessage("control-message");
+            // Also when the mode was picked while the bot was off: it has started with it now.
+            if (emulator.bot_mode !== playingMode || !wasReachable) clearMessage("control-message");
             playingMode = emulator.bot_mode;
             return;
         }
@@ -436,29 +440,43 @@
         // can't be told apart from the bot stopping, so the text doesn't claim to know who did it.
         if (playingMode && !emulator.hand_back && emulator.current_message) {
             showMessage("control-message", "warn", `The bot went from ${playingMode} to Manual. Its last message: ${emulator.current_message}`);
+        } else if (!wasReachable) {
+            clearMessage("control-message");
         }
         playingMode = null;
     }
 
     async function refreshEmulator() {
+        const changesBefore = modeChanges;
         let playError = null;
+        let answer = null;
         try {
-            emulator = settings.bot_api ? await botRequest("emulator") : null;
+            answer = settings.bot_api ? await botRequest("emulator") : null;
         } catch (error) {
-            emulator = null;
             playError = error;
         }
+        const newRunOptions = !answer && settings.control
+            ? await controlRequest("status").then(status => status.run_options).catch(() => null) : null;
+        // The change asks again when it is done.
+        if (modeChanges !== changesBefore) return;
+        emulator = answer;
         if (emulator) {
             runOptions = null;
             if (!liveModes) liveModes = await botRequest("bot_modes").catch(() => null);
+            // Again, since a mode can also be picked while the list of modes is on its way.
+            if (modeChanges !== changesBefore) return;
             // Mode and speed are in the status bar; here: who has the buttons.
             // Like the status bar's dot: yellow while the bot waits (in Manual mode, for you).
             renderStopReason();
+            wasReachable = true;
             setStatus(emulator.bot_mode === "Manual" ? "idle" : "live",
                 emulator.bot_mode === "Manual" ? "You have control" : "Watching the bot");
         } else {
             liveModes = null;
-            runOptions = settings.control ? await controlRequest("status").then(status => status.run_options).catch(() => null) : null;
+            wasReachable = false;
+            runOptions = newRunOptions;
+            // Not for Manual: a bot that is starting may have refused the mode already, before it answers here.
+            if (runOptions?.mode && runOptions.mode !== "Manual") playingMode = runOptions.mode;
             if (settings.bot_api) {
                 // The status bar already says what is wrong with the bot; here: what that means for playing.
                 setStatus("error", "Can't play now", botProblem(playError).long);
@@ -470,6 +488,7 @@
     }
 
     async function changeEmulator(changes) {
+        modeChanges++;
         try {
             if (emulator || changes.take_control || changes.hand_back) {
                 const newMode = changes.hand_back ? emulator?.hand_back?.bot_mode : changes.bot_mode;
@@ -482,11 +501,14 @@
                     mode: changes.bot_mode ?? $("bot-mode").value,
                     speed: String(changes.emulation_speed ?? $("bot-speed").value),
                 });
+                // Now, not on the next look at the bot: it may have started and refused the mode by then.
+                if (changes.bot_mode) playingMode = changes.bot_mode === "Manual" ? null : changes.bot_mode;
                 showMessage("control-message", "ok", "Saved: the bot starts with these next time.");
             }
         } catch (error) {
             showMessage("control-message", "error", error.message);
         }
+        modeChanges++;
         await refreshEmulator();
         refreshStatusBar();
     }

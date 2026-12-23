@@ -139,6 +139,26 @@ class TestEmulatorLoadsStateFiles(unittest.TestCase):
         with self.assertRaises(SaveStateError):
             self.emulator.load_save_state(b"\x00" * 64)
 
+    def test_a_current_state_that_cannot_be_loaded_is_kept_and_reported(self):
+        from modules import libmgba
+        from modules.web.save_states import latest_save_states
+
+        self.assertFalse(self.emulator.state_load_failed)
+        newer_version = bytearray(self.emulator.get_save_state())
+        newer_version[0] += 1
+        (self.work / "current_state.ss1").write_bytes(newer_version)
+        with (
+            mock.patch.object(libmgba, "sounddevice", FAKE_SOUNDDEVICE),
+            mock.patch.object(libmgba.atexit, "register"),
+        ):
+            emulator = libmgba.LibmgbaEmulator(self.emulator._profile, lambda: None)
+        self.addCleanup(emulator._profile_lock.close)
+        self.assertTrue(emulator.state_load_failed)
+        (kept,) = (self.work / "backups" / "unreadable_states").iterdir()
+        self.assertEqual(kept.read_bytes(), newer_version)
+        # The dashboard must not offer it as the newest save state.
+        self.assertIsNone(latest_save_states(self.work)["latest"])
+
 
 if __name__ == "__main__":
     unittest.main()

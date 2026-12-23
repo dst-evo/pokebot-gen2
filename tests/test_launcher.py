@@ -6,7 +6,6 @@ Run with: python -m unittest tests.test_launcher
 """
 
 import io
-import json
 import runpy
 import shutil
 import sys
@@ -146,19 +145,6 @@ class TestLauncher(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.launch("red", *story, "--replace-save")
         self.emulator.assert_not_called()
-
-    def test_only_a_run_that_stopped_in_start_the_game_is_known_to_be_its_own(self):
-        self.save.write_bytes(bytes(32768))
-        for last_mode, arguments, expected in (
-            ("Start the Game", ("--resume",), True),
-            ("Start the Game", ("--bot-mode", "Start the Game"), True),
-            ("Start the Game", ("--bot-mode", "Spin"), False),
-            ("Manual", ("--bot-mode", "Start the Game"), False),
-        ):
-            (self.profile_path / "last_run.json").write_text(json.dumps({"bot_mode": last_mode, "emulation_speed": 1}))
-            with self.subTest(last_mode, arguments=arguments):
-                self.launch("red", *arguments)
-                self.assertIs(self.context.resume_story_once, expected)
 
 
 class TestExtractUpdate(unittest.TestCase):

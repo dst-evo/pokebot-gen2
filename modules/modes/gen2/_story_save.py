@@ -10,6 +10,10 @@ from modules.save_state_file import SaveStateError, emulator_state
 
 STARTER_MARKER = "start_the_game_soft_resets.txt"
 STORY_MARKER = "start_the_game_progress.txt"
+# The identity (see `player_identity()`) of the last game for which the bot itself chose NEW GAME.
+# This is the proof that a game is the bot's own until STORY_MARKER is written after the introduction.
+# `last_run.json` is not: the dashboard also writes the mode there that somebody picked for the next start.
+NEW_GAME_MARKER = "start_the_game_new_game.txt"
 # What the bot wrote to STARTER_MARKER before it recorded checkpoints: this, and the starter's name.
 LEGACY_STARTER_MARKER = "Soft resetting for a shiny "
 SRAM_SIZE = 32768
@@ -24,12 +28,20 @@ GAME_DATA = (
     (0x32C0, 0x3E3C),  # sHallOfFame
     (0x4000, 0x8000),  # the other PC boxes
 )
-# mGBA's raw Game Boy save state: its size, its version (after the first byte), and where
-# `wMapGroup` (WRAM bank 1, $DCB5) is in it. That is 0 until a game is loaded or started.
+# `wGameData` to `wGameDataEnd` (WRAM bank 1, $D47B to $DFF5): the player's data while a game runs.
+PLAYER_DATA_SIZE = 0xB7A
+# Where `wSecretID` ($D84A) is in it. `wPlayerID` is at the start.
+SECRET_ID = 0x3CF
+# mGBA's raw Game Boy save state: its size, how the version that is known here starts, and where
+# `wGameData` is in it.
 STATE_SIZE = 0x11800
-STATE_VERSION = b"\x00\x40\x00"
-STATE_MAP_GROUP = 0x4400 + 0x1CB5
+STATE_VERSION = b"\x03\x00\x40\x00"
+STATE_PLAYER_DATA = 0x4400 + 0x147B
 PROTECTED = "Existing or uncertain game progress. Use a fresh profile for Start the Game, or continue in Manual."
+UNREADABLE_STATE = (
+    "This profile's current_state.ss1 could not be loaded, so there may be progress in it. "
+    "A copy is in the profile's backups/unreadable_states folder. Use a fresh profile for Start the Game, or continue in Manual."
+)
 
 
 def has_unexpected_battery_size(profile: Path) -> bool:
@@ -43,7 +55,7 @@ def backup_before_new_game(profile: Path) -> Path:
     directory.mkdir(exist_ok=True)
     stamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
     destination = Path(tempfile.mkdtemp(prefix=f"before_new_game_{stamp}_", dir=directory))
-    for name in ("current_save.sav", "current_state.ss1", STORY_MARKER, STARTER_MARKER):
+    for name in ("current_save.sav", "current_state.ss1", STORY_MARKER, STARTER_MARKER, NEW_GAME_MARKER):
         source = profile / name
         if source.exists():
             contents = source.read_bytes()
@@ -65,13 +77,38 @@ def is_blank(data: bytes) -> bool:
     return game_data in (bytes(len(game_data)), b"\xff" * len(game_data))
 
 
+def is_before_new_game(player_data: bytes) -> bool:
+    """
+    :param player_data: `wGameData`, `PLAYER_DATA_SIZE` bytes.
+    :return: Whether no game has been loaded or started. The map alone does not tell: it is not set
+             until the end of the introduction, but NEW GAME sets a player ID and the money first.
+    """
+    # Zero on the title screen. Until Crystal clears the memory after power-on, mGBA's pattern of 0 and 255.
+    return len(player_data) == PLAYER_DATA_SIZE and set(player_data) <= {0x00, 0xFF}
+
+
+def player_identity(player_data: bytes) -> str:
+    """:return: The random player ID and secret ID that NEW GAME picks, to recognise that game by."""
+    return (bytes(player_data[:2]) + bytes(player_data[SECRET_ID : SECRET_ID + 2])).hex()
+
+
+def is_own_new_game(profile: Path, player_data: bytes) -> bool:
+    """:return: Whether this is the game for which the bot itself chose NEW GAME."""
+    marker = profile / NEW_GAME_MARKER
+    if is_before_new_game(player_data) or not marker.is_file():
+        return False
+    return marker.read_text(encoding="utf-8") == player_identity(player_data)
+
+
 def state_has_no_game(path: Path) -> bool:
     """:return: Whether this save state is certain to be from before a game was loaded or started."""
     try:
         state = emulator_state(path.read_bytes())
     except SaveStateError:
         return False
-    return len(state) == STATE_SIZE and state[1:4] == STATE_VERSION and state[STATE_MAP_GROUP] == 0
+    if len(state) != STATE_SIZE or not state.startswith(STATE_VERSION):
+        return False
+    return is_before_new_game(state[STATE_PLAYER_DATA : STATE_PLAYER_DATA + PLAYER_DATA_SIZE])
 
 
 def checkpoint(data: bytes, player: bytes) -> str:
@@ -79,12 +116,12 @@ def checkpoint(data: bytes, player: bytes) -> str:
     return f"{player.hex()} {hashlib.sha256(data[0x2009:0x2B83]).hexdigest()}"
 
 
-def check_progress(profile: Path, battery: bytes, player: bytes | None, was_running: bool = False) -> bool:
+def check_progress(profile: Path, battery: bytes, player: bytes | None, is_own_game: bool = False) -> bool:
     """
     :param player: The player ID of the game that is running, or None on the title screen.
-    :param was_running: Whether the bot was in Start the Game when it last stopped. Then a game
-                        without a progress marker is its own: it stopped before the first
-                        checkpoint, or it is from a version that did not write any.
+    :param is_own_game: Whether the game that is running is the bot's own (see `is_own_new_game()`.)
+                        Then it may be without a progress marker, which is only written after the
+                        introduction.
     :return: True only for a verified restart of this profile's starter hunt.
     """
     marker = profile / STARTER_MARKER
@@ -100,7 +137,7 @@ def check_progress(profile: Path, battery: bytes, player: bytes | None, was_runn
         elif legacy_hunt:
             known = saved_player == player
         else:
-            known = was_running and (is_blank(battery) or saved_player == player)
+            known = is_own_game and (is_blank(battery) or saved_player == player)
         if not known:
             raise BotModeError(PROTECTED)
         if starter_hunt is None:
@@ -114,6 +151,6 @@ def check_progress(profile: Path, battery: bytes, player: bytes | None, was_runn
     elif is_blank(battery) and not progress.exists():
         # The bot writes this state whenever it stops, on the title screen of a fresh profile, too.
         state = profile / "current_state.ss1"
-        if was_running or not state.exists() or state_has_no_game(state):
+        if is_own_game or not state.exists() or state_has_no_game(state):
             return False
     raise BotModeError(PROTECTED)
