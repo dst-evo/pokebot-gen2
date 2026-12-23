@@ -68,6 +68,38 @@ class TestReadingTheScreen(unittest.TestCase):
             self.assertFalse(is_stats_screen_of("CYNDAQUIL"))
 
 
+class TestSelectingStats(unittest.TestCase):
+    """The submenu can miss an A press (it shows its cursor before it reads the buttons.)"""
+
+    def select(self, missed_presses: int) -> tuple[bool, int]:
+        presses = 0
+
+        def select_menu_entry(_text):
+            nonlocal presses
+            presses += 1
+            return True
+            yield
+
+        def submenu_is_open(_text, *_args):
+            return (6, 8) if presses <= missed_presses else None
+
+        with (
+            mock.patch.object(_stats_screen, "select_menu_entry", select_menu_entry),
+            mock.patch.object(_stats_screen, "find_text_on_screen", submenu_is_open),
+            mock.patch.object(_stats_screen, "is_stats_screen_of", lambda _name: presses > missed_presses),
+        ):
+            return run(_stats_screen._select_stats("CYNDAQUIL")), presses
+
+    def test_presses_a_once_if_the_submenu_closes(self):
+        self.assertEqual(self.select(missed_presses=0), (True, 1))
+
+    def test_presses_a_again_if_the_press_was_missed(self):
+        self.assertEqual(self.select(missed_presses=2), (True, 3))
+
+    def test_gives_up_if_the_submenu_never_closes(self):
+        self.assertEqual(self.select(missed_presses=100), (False, _stats_screen.STATS_ATTEMPTS))
+
+
 class TestSoftResetsLookAtTheGift(unittest.TestCase):
     def check_gift(self, is_gen1: bool, in_box: bool, is_egg: bool) -> list:
         gift = SimpleNamespace(is_shiny=False, is_egg=is_egg)

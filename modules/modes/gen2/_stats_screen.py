@@ -32,8 +32,13 @@ SHINY_ICON_POSITION = (19, 0)
 MAX_FRAMES_UNTIL_PLAYER_CAN_MOVE = 60 * 60
 # How long each menu may take to show up.
 MAX_FRAMES_PER_MENU = 120
-# How long the bot keeps looking at the stats screen, like a player taking it in.
-FRAMES_TO_LOOK_AT_STATS_SCREEN = 60
+# How often to press A on STATS, and how long the submenu may take to close after each press.
+STATS_ATTEMPTS = 5
+FRAMES_UNTIL_SUBMENU_CLOSES = 20
+# The screen stays blank this long after the name is in the tilemap, while the picture is loaded.
+FRAMES_UNTIL_STATS_SCREEN_IS_VISIBLE = 30
+# How long the bot then keeps looking at the stats screen, like a player taking it in.
+FRAMES_TO_LOOK_AT_STATS_SCREEN = 30
 
 
 def is_shiny_icon_visible() -> bool:
@@ -91,6 +96,22 @@ def wait_until_player_can_move_after_gift() -> Generator[None, None, bool]:
     return False
 
 
+def _select_stats(nickname: str) -> Generator[None, None, bool]:
+    """
+    Selects STATS in the party menu's submenu. The submenu shows its cursor a few frames before it
+    reads the buttons, so a press can go unnoticed; as long as the submenu is open, A is pressed again.
+
+    :return: Whether the stats screen opened.
+    """
+    for _ in range(STATS_ATTEMPTS):
+        if not (yield from select_menu_entry("STATS")):
+            return False
+        yield from _wait_until(lambda: find_text_on_screen("STATS") is None, FRAMES_UNTIL_SUBMENU_CLOSES)
+        if find_text_on_screen("STATS") is None:
+            return (yield from _wait_until(lambda: is_stats_screen_of(nickname), MAX_FRAMES_PER_MENU))
+    return False
+
+
 def look_at_stats_screen(party_index: int) -> Generator[None, None, bool | None]:
     """
     Finishes the gift's script, then opens the stats screen of a party Pokémon and looks at it. The
@@ -126,14 +147,10 @@ def look_at_stats_screen(party_index: int) -> Generator[None, None, bool | None]
             return None
 
         yield from tap_and_wait("A", 10)
-        if not (yield from select_menu_entry("STATS")):
-            return None
-
-        nickname = _party_nickname(party_index)
-        if not (yield from _wait_until(lambda: is_stats_screen_of(nickname), MAX_FRAMES_PER_MENU)):
+        if not (yield from _select_stats(_party_nickname(party_index))):
             return None
         # Let the picture and the rest of the page be drawn, and take a look.
-        yield from wait_frames(FRAMES_TO_LOOK_AT_STATS_SCREEN)
+        yield from wait_frames(FRAMES_UNTIL_STATS_SCREEN_IS_VISIBLE + FRAMES_TO_LOOK_AT_STATS_SCREEN)
         return is_shiny_icon_visible()
     finally:
         context.emulator.reset_held_buttons()
