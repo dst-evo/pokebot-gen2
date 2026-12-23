@@ -61,6 +61,9 @@ class TestBotHttpServer(unittest.IsolatedAsyncioTestCase):
         from modules.web.http import http_server
 
         self._directory = tempfile.TemporaryDirectory()
+        # Cleanups run last in, first out: a test's own cleanups close its database before this,
+        # because Windows can't delete an open file.
+        self.addCleanup(self._directory.cleanup)
         profile_path = Path(self._directory.name) / "test-profile"
         profile_path.mkdir()
         create_stats_database(profile_path)
@@ -86,7 +89,6 @@ class TestBotHttpServer(unittest.IsolatedAsyncioTestCase):
         await self.client.close()
         for patch in reversed(self._patches):
             patch.stop()
-        self._directory.cleanup()
 
     async def test_old_page_address_redirects_to_page(self):
         response = await self.client.get("/static/dashboard.html?game=Yellow", allow_redirects=False)
@@ -115,6 +117,32 @@ class TestBotHttpServer(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(data["bot"]["encounter_rate"], 120)
         self.assertEqual(data["bot"]["bot_mode"], "Soft Resets")
         self.assertTrue(data["recent"][0]["is_shiny"])
+
+    async def test_stats_include_all_shinies_and_the_log_can_be_limited_to_the_running_game(self):
+        from modules.context import context
+        from modules.stats import StatsDatabase
+        from modules.web import http
+
+        async def run_directly(callback):
+            return callback()
+
+        rom = SimpleNamespace(game_code="BYT", short_game_name="Crystal")
+        database = StatsDatabase(SimpleNamespace(path=context.profile.path, rom=rom))
+        self.addCleanup(database._connection.close)
+        with (
+            mock.patch.object(context, "stats", database, create=True),
+            mock.patch.object(http, "_run_via_work_queue", run_directly),
+        ):
+            stats = await (await self.client.get("/stats")).json()
+            everything = await (await self.client.get("/encounter_log")).json()
+            database.game = "Yellow"
+            own = await (await self.client.get("/encounter_log?current_game=true")).json()
+
+        self.assertEqual(stats["totals"]["total_encounters"], 3)
+        self.assertIsNotNone(stats["shiny_totals"]["first_phase_start"])
+        self.assertIn("species", stats["shiny_totals"])
+        self.assertEqual(len(everything), 3)
+        self.assertEqual(own, [])
 
     async def test_status(self):
         response = await self.client.get("/dashboard_status")

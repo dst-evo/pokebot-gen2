@@ -3,12 +3,19 @@ import {connect} from "./connection.js";
 import pokemonSprite from "./component/pokemon-sprite.js";
 import config from "./config.js";
 
+const ROWS_PER_PAGE = 7;
+const LOG_ROWS = 10;
+const LONG_LOCATION = 20;
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
 const $ = id => document.getElementById(id);
-const format = new Intl.NumberFormat("en-US", {maximumFractionDigits: 1});
+const number = new Intl.NumberFormat("en-US", {maximumFractionDigits: 1});
+const percent = new Intl.NumberFormat("en-US", {style: "percent", maximumFractionDigits: 1});
+const clock = new Intl.DateTimeFormat("en-GB", {timeStyle: "medium"});
 const hidden = new Set(Array.isArray(config.hide) ? config.hide : []);
 const pageSeconds = Math.max(3, Number(config.pageSeconds) || 10);
-const start = Date.now();
-const cycle = () => Math.floor((Date.now() - start) / (1000 * pageSeconds));
 let view;
 
 function element(tag, className, ...children) {
@@ -18,152 +25,162 @@ function element(tag, className, ...children) {
     return node;
 }
 
-const span = (text, cls) => element("span", cls, text);
-const label = text => span(text, "label");
-const heading = (title, note) => element("h2", "", title, span(note || ""));
-const level = mon => mon.level ? "Lv. " + mon.level : "";
-const monName = mon => span(mon.shiny ? "✦ " + mon.name : mon.name, mon.shiny ? "name shiny" : "name");
+const span = (text, className) => element("span", className, text);
+const show = (value, format = number) => value === null ? "–" : format.format(value);
+const heading = title => element("h2", "", title);
+const plural = (n, unit) => n + " " + unit + (n === 1 ? "" : "s");
 
-// Update only the panel that changed. In particular the clock and rate must not restart
-// an encounter's entrance animation or reload sprites in every row.
+function duration(ms) {
+    if (ms === null) return "–";
+    const minutes = Math.floor(Math.max(0, ms) / MINUTE);
+    if (minutes < 60) return minutes + " min";
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) return hours + " hr " + minutes % 60 + " min";
+    return plural(Math.floor(hours / 24), "day") + ", " + hours % 24 + " hr";
+}
+
+function shortDuration(ms) {
+    if (ms === null) return "–";
+    if (ms < HOUR) return Math.max(0, Math.floor(ms / MINUTE)) + " min";
+    if (ms < 2 * DAY) return Math.floor(ms / HOUR) + " hr";
+    return number.format(Math.floor(ms / DAY * 10) / 10) + " d";
+}
+
+// Update only the panel that changed, so the clock doesn't reload the sprites in every row.
 const rendered = new Map();
 function panel(id, data, build) {
     const node = $(id);
-    node.hidden = hidden.has(id) || !data || data.length === 0;
-    if (node.hidden) {
-        rendered.delete(id);
-        return;
-    }
+    node.hidden = hidden.has(id);
+    if (node.hidden) return;
     const key = JSON.stringify(data);
     if (rendered.get(id) === key) return;
     node.replaceChildren(...build(data));
     rendered.set(id, key);
 }
 
+function table(columns, rows) {
+    return element("table", "",
+        element("thead", "", element("tr", "", ...columns.map(c => element("th", "", c)))),
+        element("tbody", "", ...rows.map(({className = "", cells}) =>
+            element("tr", className, ...cells.map(cell => cell instanceof Element && cell.tagName === "TD"
+                ? cell : element("td", "", cell))))));
+}
+
 function party(members) {
-    return members.map(mon => {
-        const stat = element("div", "member", pokemonSprite(mon), span(mon.egg ? "Egg" : level(mon)));
-        if (mon.maxHp && mon.hp !== null) {
-            const meter = element("meter");
-            meter.max = mon.maxHp;
-            meter.low = mon.maxHp * 0.2;
-            meter.high = mon.maxHp * 0.5;
-            meter.optimum = mon.maxHp;
-            meter.value = mon.hp;
-            meter.setAttribute("aria-label", mon.name + " HP");
-            stat.append(meter);
-        }
-        stat.classList.toggle("shiny", !!mon.shiny);
-        return stat;
-    });
+    return members.map(mon => element("div", "member", pokemonSprite(mon),
+        ...(mon.level ? [span("L" + mon.level, "level")] : [])));
 }
 
-function totals(stats) {
-    return [["This phase", stats.phase], ["Encounters", stats.all], ["Per hour", stats.rate], ["Shinies", stats.shinies]]
-        .filter(([, value]) => value !== null)
-        .map(([title, value]) => element("div", "", label(title), element("strong", "", format.format(value))));
+function encounterPage(rows) {
+    const pages = Math.max(1, Math.ceil(rows.length / ROWS_PER_PAGE));
+    const page = Math.floor(Date.now() / (1000 * pageSeconds)) % pages;
+    return rows.slice(page * ROWS_PER_PAGE, (page + 1) * ROWS_PER_PAGE);
 }
 
-function current(mon) {
-    const info = element("div", "focus", label("Opponent"), monName(mon), span(level(mon)));
-    const labels = ["Atk", "Def", "Speed", "Special"];
-    const values = (mon.dvs || []).map((n, i) =>
-        element("div", "dv", label(labels[i]), element("strong", "", String(n))));
-    return [pokemonSprite(mon, config.animate !== false), info, ...values];
+function encounters(rows) {
+    const twoLines = (value, detail) => element("td", "", value, element("small", "", detail));
+    const columns = ["", "Probability", "Phase encounters", "Total encounters", "✦ Shinies", "✦ Needed"];
+    return [table(columns, rows.map(row => ({cells: [
+        pokemonSprite(row),
+        row.rate === null ? "–" : number.format(row.rate) + "%",
+        twoLines(number.format(row.phase), row.share === null ? "" : percent.format(row.share)),
+        twoLines(number.format(row.total), row.average ? "✦ 1/" + number.format(row.average) : ""),
+        twoLines(number.format(row.shinies), row.missed ? "(" + row.missed + " missed)" : ""),
+        show(row.needed),
+    ]})))];
 }
 
-function recent(rows, shiny = false) {
-    const log = rows.slice(0, shiny ? 3 : 5).map(mon =>
-        element("li", "", pokemonSprite(mon), monName(mon), span(level(mon)),
-            span(shiny && mon.phase !== null ? format.format(mon.phase) : mon.location, "detail")));
-    return [heading(shiny ? "✦ Shiny log" : "Recent encounters", shiny ? "Phase" : "Location"), element("ul", "", ...log)];
+function shinies(rows) {
+    return [heading("Last shinies"),
+        table(["Ago", "", "Phase", "Total"], rows.map(mon => ({
+            className: mon.missed ? "missed" : "",
+            cells: [mon.ago, pokemonSprite(mon), show(mon.phase), show(mon.total)],
+        })))];
 }
 
-function routePage(tables) {
-    const pages = tables.flatMap(table => {
-        const chunks = [];
-        for (let i = 0; i < table.rows.length; i += 7) {
-            chunks.push({...table, rows: table.rows.slice(i, i + 7)});
-        }
-        return chunks;
-    });
-    if (!pages.length) return null;
-    const page = cycle() % pages.length;
-    return {...pages[page], counter: pages.length > 1 ? (page + 1) + " / " + pages.length : ""};
+// The same marks as on the dashboard: green for a DV that a shiny could have.
+function dvCells({dvs, dvMatches}) {
+    if (!dvs) return Array(5).fill("–");
+    return dvs.map((dv, i) => span(String(dv), dvMatches[i] ? "dv hit" : "dv"));
 }
 
-function routeTable({title, columns, rows, focus, counter}) {
-    const head = element("tr", "", element("th", "", "Species"),
-        ...columns.map((c, i) => element("th", i === focus ? "now" : "", c)));
-    const body = rows.map(row => element("tr", "",
-        element("td", "", pokemonSprite(row), span(row.name)),
-        ...row.rates.map((rate, i) => element("td", i === focus ? "now" : "", rate ? format.format(rate) + "%" : "–"))));
-    const note = title === "Fishing" ? "Per bite" : "Base rates";
-    return [heading(title, [note, counter].filter(Boolean).join("  ·  ")),
-        element("table", "", element("thead", "", head), element("tbody", "", ...body))];
+function lastEncounters(rows) {
+    return [heading("Last encounters"),
+        table(["", "HP", "Atk", "Def", "Spd", "Spc", "Sum"], rows.map(mon => ({
+            className: mon.shiny ? "shiny" : "",
+            cells: [pokemonSprite(mon), ...dvCells(mon), show(mon.dvSum ?? null)],
+        })))];
 }
 
-function checklist({names, total}) {
-    return [heading("Missing from Pokédex", format.format(total)),
-        element("div", "targets", ...names.map(name => pokemonSprite({name})))];
+function stat(label, ...value) {
+    return element("div", "stat", span(label), element("strong", "", ...value));
 }
 
-function badges(rows) {
-    const icons = rows.map(badge => {
-        const img = element("img", badge.earned ? "" : "locked");
-        img.src = "/static/sprites/badges/" + badge.name + ".png";
-        img.alt = badge.name + (badge.earned ? " earned" : " missing");
-        return img;
-    });
-    return [heading("Gym badges", rows.filter(b => b.earned).length + " / " + rows.length),
-        element("div", "badges", ...icons)];
+function withSprite(record, prefix = "") {
+    if (!record) return ["–"];
+    return [...(record.name ? [pokemonSprite({name: record.name})] : []), prefix + number.format(record.value)];
 }
 
-function daycare(mons) {
-    const rows = mons.map(mon => element("div", "", pokemonSprite(mon), monName(mon)));
-    return [heading("Day Care", mons.some(m => m.egg) ? "Egg ready" : ""), element("div", "parents", ...rows)];
+function phase(data) {
+    return [heading("Phase"), element("div", "stats",
+        stat("Time", data.time),
+        stat("Encounters", show(data.encounters)),
+        stat("Probability", show(data.probability, percent)),
+        stat("Streak", ...withSprite(data.streak, "× ")),
+        stat("Best DVs", ...withSprite(data.best)),
+        stat("Worst DVs", ...withSprite(data.worst)))];
 }
 
-function rotate() {
+function lifetime(data) {
+    return [heading("Lifetime"), element("div", "stats",
+        stat("Dex", data.dex + (data.dexSize ? "/" + data.dexSize : "")),
+        stat("Shinies", show(data.shinies)),
+        stat("Total", show(data.encounters)),
+        stat("Per hour", show(data.rate)),
+        stat("Odds", data.average === null ? "–" : "1/" + number.format(data.average)),
+        stat("Best DVs", ...withSprite(data.best)),
+        stat("Longest", show(data.longest?.value ?? null)),
+        stat("Shortest", show(data.shortest?.value ?? null)))];
+}
+
+// Everything that depends on the current time. Runs once a second and after new data.
+function tick() {
+    const now = Date.now();
+    $("clock").textContent = clock.format(now);
     if (!view) return;
-    panel("routes", routePage(view.routes), routeTable);
-    const targets = view.checklist;
-    const from = targets.length ? 7 * (cycle() % Math.ceil(targets.length / 7)) : 0;
-    panel("checklist", targets.length && {names: targets.slice(from, from + 7), total: targets.length}, checklist);
+    const since = start => start === null ? null : now - start;
+    $("hunting").hidden = hidden.has("hunting") || view.huntStart === null;
+    $("hunt-time").textContent = duration(since(view.huntStart));
+    panel("encounter-list", encounterPage(view.encounters), encounters);
+    panel("shinies", view.shinies.slice(0, LOG_ROWS)
+        .map(mon => ({...mon, ago: shortDuration(since(mon.time))})), shinies);
+    panel("phase", view.phase && {...view.phase, time: duration(since(view.phase.start))},
+        data => data ? phase(data) : [heading("Phase")]);
 }
 
 function render(data) {
-    view = adapt(data, config);
-    $("game").textContent = view.game || "Pokébot";
-    $("location").textContent = view.location;
-    $("period").textContent = view.period;
-    $("mode").textContent = view.mode || "Connecting…";
-    $("status").classList.toggle("offline", !view.mode);
-    $("play-time").textContent = view.time ? "Play time  " + view.time : "";
-    panel("party", view.party, party);
-    panel("totals", view.totals, totals);
-    panel("current", view.current, current);
-    panel("encounters", view.log, rows => recent(rows));
-    panel("shinies", view.shinies, rows => recent(rows, true));
-    panel("badges", view.badges, badges);
-    panel("daycare", view.daycare, daycare);
-    rotate();
+    view = adapt(data);
+    // Keep the last map and time of day while they are unknown, such as during a reset.
+    if (view.period !== null) $("period").textContent = view.period;
+    if (view.location) {
+        $("location").textContent = view.location;
+        $("location").classList.toggle("long", view.location.length > LONG_LOCATION);
+    }
+    $("party").hidden = !view.party.length;
+    if (view.party.length) panel("party", view.party, party);
+    panel("log", view.log.slice(0, LOG_ROWS), lastEncounters);
+    panel("lifetime", view.lifetime, value => value ? lifetime(value) : [heading("Lifetime")]);
+    tick();
 }
 
 function resize() {
     $("stage").style.transform = "translate(-50%, -50%) scale(" + Math.min(innerWidth / 1920, innerHeight / 1080) + ")";
 }
 
-const clock = new Intl.DateTimeFormat("en-GB", {timeStyle: "medium"});
-function updateTime() {
-    $("clock").textContent = clock.format(Date.now());
-    rotate();
-}
-
-$("clock").hidden = hidden.has("clock");
+$("time").hidden = hidden.has("clock");
+$("encounters").hidden = hidden.has("encounters");
 window.addEventListener("resize", resize);
 resize();
-updateTime();
-setInterval(updateTime, 1000);
 render({});
+setInterval(tick, 1000);
 connect(render);

@@ -8,13 +8,12 @@
 2. In OBS, add the game capture to the scene and crop it to the 160 × 144 game screen.
 3. Above it, add a **Browser Source** with the URL `http://127.0.0.1:8888/stream-overlay`. If the bot
    uses another port, change `8888` to match. Keep the Browser Source background transparent.
-4. Set the source size and position the game under the transparent window. Both positions below are
-   measured from the top left of the overlay.
+4. Set the source size and position the game under the transparent window in the top left corner.
 
 | Browser Source | Game size | Left | Top |
 |---|---|---|---|
-| 1920 × 1080 | 960 × 864 | 32 | 108 |
-| 1280 × 720 | 640 × 576 | 21 | 72 |
+| 1920 × 1080 | 960 × 864 | 0 | 0 |
+| 1280 × 720 | 640 × 576 | 0 | 0 |
 
 The overlay scales with the Browser Source. It reads the game over HTTP and reconnects after a bot
 restart. Leave the source open. If OBS first opened the page before the bot started, refresh the source.
@@ -22,16 +21,31 @@ The WebSocket settings below are only for screenshots and replays.
 
 ### What viewers see
 
-- The top bar shows the game, current map and local clock. **Play time** comes from the save.
-- Party members appear below the game. During battle, the opponent panel shows the four DVs from
-  0 to 15. The logs show up to five recent encounters and three shinies with their phase counts.
-- The route panel cycles through grass or caves, surf and fishing. Each percentage is the species'
-  share of encounters for that column before Repel. Fishing percentages assume a bite. The highlighted
-  column in Gen 2 is the current time of day.
-- **Missing from Pokédex** lists species on this map that you have yet to catch. It includes all listed
-  times of day and encounter methods.
-- Gen 1 shows the Kanto badges and one Day Care Pokémon. Gen 2 adds the Johto badges, a second
-  Day Care slot and an egg when one is ready. Panels with no data hide automatically.
+- **On the game:** the party with its levels.
+- **Encounter list:** the current map between the local time in 24 hours with the time of day (Gen 2) and
+  the time since the profile's first phase started (including breaks). Below it are the species you can meet
+  with the current method and time of day. The list follows the last encounter, so fishing shows the table of
+  that rod. Probabilities are before Repel, and for fishing they assume a bite. Each row also has the
+  encounters in this phase and in total, the shinies, and the shinies still needed before the next badge.
+  That number comes from the [guide](Encounter%20Dashboard.md) for Crystal, and is a dash if there is none. Hunts
+  without a table, such as soft resets, list the species of this phase.
+- **Last shinies:** how long ago, the encounters in that phase and the total encounters at that
+  point. Shinies that got away are greyed out.
+- **Last encounters:** the DVs of the last ten Pokémon and their sum (0 to 75). As on the dashboard, a DV
+  that a shiny could have is green.
+- **Shared statistics:** if several games share a database, the encounter list's method and **Last encounters**
+  come from the running game. The totals, shinies and lifetime statistics include all games.
+- **Lifetime:** species obtained as a shiny (**Dex**), encounters (**Total**), encounters per shiny
+  (**Odds**), the best DV sum, and the encounters in the **Longest** and **Shortest** phase.
+- **Phase:** the time, encounters and probability of a shiny by now, the longest streak of one species,
+  and the best and worst DV sum.
+
+### Pokémon font
+
+The overlay uses [PKMN RBYGSC](https://www.dafont.com/pkmn-rbygsc.font) by David Fens. It is free for
+personal use only, so it isn't included. Download it and either install it on the computer that runs OBS or
+put `PKMN RBYGSC.ttf` in `modules/web/static/stream-overlay/`. Then refresh the Browser Source. Without it,
+the overlay uses a standard font. The letters are sharpest at 1920 × 1080.
 
 ### Personal settings
 
@@ -39,12 +53,9 @@ The defaults work out of the box. For custom settings, copy
 [`config.dist.js`](../../modules/web/static/stream-overlay/config.dist.js) to `config.js` in the same
 folder. Edit the copy and refresh the Browser Source.
 
-- `targets` limits the checklist to a fixed hunt across all maps. Use exact species names, for example
-  `["Pinsir", "Scyther"]`. Caught species disappear. Use `[]` for local species.
-- `pageSeconds` controls how long each route table or checklist page stays visible. The default is 10
-  seconds and the minimum is 3.
-- `hide` lists panels to hide, for example `["clock", "daycare"]`. The template lists all panel names.
-- Set `animate` to `false` for a still opponent sprite.
+- `pageSeconds` controls how long each page stays visible when a map has more than seven species. The
+  default is 10 seconds and the minimum is 3.
+- `hide` lists parts to hide, for example `["clock", "party"]`. The template lists all names.
 
 ## Screenshots and replays
 

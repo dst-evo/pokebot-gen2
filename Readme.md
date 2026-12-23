@@ -326,7 +326,7 @@ the [wiki](wiki/Readme.md).
 |------------------|-------|
 | Discord webhooks | ✅ Shiny notifications with a DV table |
 | HTTP API         | ✅ Party, opponent, player, player avatar, Pokédex, items, PC boxes, event flags, map, map encounters and the event stream work. See [HTTP Server](wiki/pages/Configuration%20-%20HTTP%20Server.md). |
-| Stream overlay   | ✅ Gen 1 and 2 [OBS Browser Source](wiki/pages/Configuration%20-%20OBS.md#stream-overlay) with live DVs, encounter tables and a Pokédex checklist |
+| Stream overlay   | ✅ Gen 1 and 2 [OBS Browser Source](wiki/pages/Configuration%20-%20OBS.md#stream-overlay) with the encounter list, last shinies, DVs, phase and lifetime statistics |
 | Plugins          | ✅ Battle start, encounter and outcome events. Evolution, egg, pickup and whiteout events aren't called yet. See [Plugins](wiki/pages/Customisation%20-%20Plugins.md). |
 | Time Capsule trades | ✅ Yellow, Red and Blue to Crystal. Gold and Silver use the same code but haven't been tested end to end. |
 

@@ -10,39 +10,27 @@
 </head>
 <body>
 <main id="stage">
-    <header>
-        <div class="ball" aria-hidden="true"></div>
-        <div id="game"></div>
-        <span id="location"></span>
-        <span id="period"></span>
-        <time id="clock"></time>
-    </header>
-    <!-- Keep the entire 160 × 144 game visible at an integer 6× scale in OBS. -->
-    <div id="capture" aria-hidden="true"></div>
-    <section id="party" aria-label="Party" hidden></section>
-    <aside>
-        <div id="status">
-            <span class="signal"></span>
-            <span id="mode"></span>
-            <span id="play-time"></span>
-        </div>
-        <section id="totals" class="panel" aria-label="Hunt totals" hidden></section>
-        <section id="current" class="panel" aria-label="Current opponent" hidden></section>
-        <div class="split">
-            <div class="column">
-                <section id="routes" class="panel" hidden></section>
-                <section id="checklist" class="panel" hidden></section>
+    <!-- The 160 × 144 game sits below this transparent window in OBS, at an integer 6× scale. -->
+    <div id="game">
+        <section id="party" aria-label="Party" hidden></section>
+    </div>
+    <section id="encounters" class="panel" aria-label="Encounters on this map">
+        <header>
+            <div id="time">
+                <svg viewBox="0 0 32 32" role="img" aria-label="Switzerland">
+                    <path fill="#da291c" d="M0 0h32v32H0z"/><path fill="#fff" d="M13 6h6v7h7v6h-7v7h-6v-7H6v-6h7z"/>
+                </svg>
+                <time id="clock"></time><span id="period"></span>
             </div>
-            <div class="column">
-                <section id="encounters" class="panel" hidden></section>
-                <section id="shinies" class="panel" hidden></section>
-            </div>
-        </div>
-        <div class="split footer">
-            <section id="badges" class="panel" hidden></section>
-            <section id="daycare" class="panel" hidden></section>
-        </div>
-    </aside>
+            <h1 id="location">Connecting...</h1>
+            <div id="hunting" hidden><span>Time since start</span><strong id="hunt-time"></strong></div>
+        </header>
+        <div id="encounter-list"></div>
+    </section>
+    <section id="shinies" class="panel" aria-label="Last shinies"></section>
+    <section id="log" class="panel" aria-label="Last encounters"></section>
+    <section id="lifetime" class="panel" aria-label="Lifetime"></section>
+    <section id="phase" class="panel" aria-label="Phase"></section>
 </main>
 </body>
 </html>

@@ -604,6 +604,13 @@ def http_server(host: str, port: int) -> web.AppRunner:
         ---
         get:
           description: Returns a detailed list of the recent 10 Pokémon encounters.
+          parameters:
+            - in: query
+              name: current_game
+              required: false
+              schema:
+                type: boolean
+              description: Only list the running game's encounters, in a stats database that several games share.
           responses:
             200:
               content:
@@ -612,14 +619,18 @@ def http_server(host: str, port: int) -> web.AppRunner:
             - stats
         """
 
-        return web.json_response([pokemon.to_dict() for pokemon in context.stats.get_encounter_log()])
+        current_game_only = request.query.get("current_game") == "true"
+        encounters = await asyncio.to_thread(context.stats.get_encounter_log, current_game_only=current_game_only)
+        return web.json_response([encounter.to_dict() for encounter in encounters])
 
     @route.get("/shiny_log")
     async def http_get_shiny_log(request: web.Request):
         """
         ---
         get:
-          description: Returns a detailed list of all shiny Pokémon encounters.
+          description: >
+            Returns a detailed list of the recent 10 shiny Pokémon encounters. The counts of all shinies are
+            in `shiny_totals` of `/stats`.
           responses:
             200:
               content:
@@ -651,7 +662,7 @@ def http_server(host: str, port: int) -> web.AppRunner:
         """
         ---
         get:
-          description: Returns returns current phase and total statistics.
+          description: Returns current phase and total statistics.
           responses:
             200:
               content:
@@ -660,7 +671,7 @@ def http_server(host: str, port: int) -> web.AppRunner:
             - stats
         """
 
-        return web.json_response(await _run_via_work_queue(lambda: context.stats.get_global_stats().to_dict()))
+        return web.json_response(await _run_via_work_queue(lambda: context.stats.get_stats_snapshot()))
 
     dashboard_data = None
 

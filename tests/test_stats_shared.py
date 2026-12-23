@@ -153,6 +153,104 @@ class TestSharedStatsDatabase(unittest.TestCase):
             self.log(database, _crystal_pokemon(19, b"\x00\x00"))  # Rattata, to trigger a write
             self.assertEqual(database._encounter_summaries[16].total_encounters, 6)
 
+    def test_encounter_log_can_leave_out_the_other_game(self):
+        crystal = self.open_database(self.crystal_profile)
+        yellow = self.open_database(self.yellow_profile, shared_with="crystal")
+        own = self.log(crystal, _crystal_pokemon(16, b"\x12\x34"))
+        self.log(yellow, _yellow_pokemon(0x24, b"\x12\x34"))
+
+        self.assertEqual(len(crystal.get_encounter_log()), 2)
+        log = crystal.get_encounter_log(current_game_only=True)
+        self.assertEqual([encounter.encounter_id for encounter in log], [own.encounter_id])
+
+    def log_shiny_phase(self, database, pokemon, outcome):
+        from modules.context import context
+
+        info = self.encounter(pokemon)
+        logging_config = self._logging.model_copy(update={"log_encounters": True})
+        with mock.patch.object(context.config, "logging", logging_config):
+            encounter = database.log_encounter(info, finish_phase=True)
+            if outcome is not None:
+                database.log_end_of_battle(outcome, info)
+            database.reset_shiny_phase(encounter)
+
+    def test_shiny_totals_cover_every_phase_of_both_games(self):
+        from modules.battle_state import BattleOutcome
+
+        crystal = self.open_database(self.crystal_profile)
+        yellow = self.open_database(self.yellow_profile, shared_with="crystal")
+        self.assertEqual(crystal.get_shiny_totals(), {"first_phase_start": None, "species": {}})
+
+        # The oldest phase is a missed Tangela, and eleven caught species follow.
+        self.log_shiny_phase(crystal, _crystal_pokemon(114, SHINY_DV_BYTES), BattleOutcome.OpponentFled)
+        start = self.time
+        for species_id in range(152, 163):
+            self.log_shiny_phase(crystal, _crystal_pokemon(species_id, SHINY_DV_BYTES), BattleOutcome.Caught)
+        self.log_shiny_phase(yellow, _yellow_pokemon(0x24, SHINY_DV_BYTES), BattleOutcome.Caught)  # Pidgey
+        # This battle is still running.
+        self.log_shiny_phase(crystal, _crystal_pokemon(19, SHINY_DV_BYTES), None)
+
+        totals = crystal.get_shiny_totals()
+        self.assertEqual(len(crystal.get_shiny_log()), 10)
+        self.assertEqual(datetime.fromisoformat(totals["first_phase_start"]), start)
+        self.assertEqual(totals["species"]["Tangela"], {"index": 114, "obtained": 0, "missed": 1})
+        self.assertEqual(totals["species"]["Pidgey"], {"index": 16, "obtained": 1, "missed": 0})
+        self.assertEqual(totals["species"]["Rattata"], {"index": 19, "obtained": 0, "missed": 0})
+        self.assertEqual(sum(entry["obtained"] > 0 for entry in totals["species"].values()), 12)
+
+    def assert_shinies_and_encounters(self, stats, shinies, encounters):
+        species = stats["shiny_totals"]["species"].values()
+        self.assertEqual(sum(entry["obtained"] for entry in species), shinies)
+        self.assertEqual(stats["totals"]["shiny_encounters"], shinies)
+        self.assertEqual(stats["totals"]["total_encounters"], encounters)
+
+    def test_stats_include_what_the_other_game_wrote_since(self):
+        from modules.battle_state import BattleOutcome
+
+        crystal = self.open_database(self.crystal_profile)
+        yellow = self.open_database(self.yellow_profile, shared_with="crystal")
+        self.log(crystal, _crystal_pokemon(16, bytes(2)))
+        self.assert_shinies_and_encounters(crystal.get_stats_snapshot(), 0, 1)
+
+        self.log_shiny_phase(yellow, _yellow_pokemon(0x24, SHINY_DV_BYTES), BattleOutcome.Caught)
+        stats = crystal.get_stats_snapshot()
+        self.assert_shinies_and_encounters(stats, 1, 2)
+        self.assertEqual(stats["longest_phase"], {"value": 1, "species_name": "Pidgey"})
+        self.assertEqual(stats["current_phase"]["encounters"], 1)
+
+        # Reading leaves no transaction open, so both games can go on writing.
+        self.log(yellow, _yellow_pokemon(0x24, bytes(2)))
+        self.log(crystal, _crystal_pokemon(16, bytes(2)))
+        self.assert_shinies_and_encounters(crystal.get_stats_snapshot(), 1, 4)
+        self.assertEqual(crystal.current_shiny_phase.encounters, 2)
+
+    def test_stats_ignore_what_the_other_game_writes_while_they_are_read(self):
+        from modules.battle_state import BattleOutcome
+
+        crystal = self.open_database(self.crystal_profile)
+        # With a write-ahead log, a reader doesn't block the other game's commit.
+        crystal._connection.execute("PRAGMA journal_mode=WAL")
+        yellow = self.open_database(self.yellow_profile, shared_with="crystal")
+        self.log(crystal, _crystal_pokemon(16, bytes(2)))
+        read_shiny_totals = crystal.get_shiny_totals
+
+        def write_then_read():
+            self.log_shiny_phase(yellow, _yellow_pokemon(0x24, SHINY_DV_BYTES), BattleOutcome.Caught)
+            return read_shiny_totals()
+
+        with mock.patch.object(crystal, "get_shiny_totals", write_then_read):
+            self.assert_shinies_and_encounters(crystal.get_stats_snapshot(), 0, 1)
+        self.assert_shinies_and_encounters(crystal.get_stats_snapshot(), 1, 2)
+
+    def test_a_failed_read_of_the_stats_ends_its_transaction(self):
+        crystal = self.open_database(self.crystal_profile)
+        with mock.patch.object(crystal, "get_shiny_totals", side_effect=sqlite3.OperationalError("disk I/O error")):
+            with self.assertRaises(sqlite3.OperationalError):
+                crystal.get_stats_snapshot()
+        self.assertFalse(crystal._connection.in_transaction)
+        self.log(crystal, _crystal_pokemon(16, bytes(2)))
+        self.assert_shinies_and_encounters(crystal.get_stats_snapshot(), 0, 1)
+
     def test_each_game_keeps_its_own_shiny_phase(self):
         crystal = self.open_database(self.crystal_profile)
         yellow = self.open_database(self.yellow_profile, shared_with="crystal")

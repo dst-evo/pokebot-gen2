@@ -1,16 +1,9 @@
 // Copy this file to config.js beside it for personal settings. No copy is needed to get started.
 export default {
-    // Leave empty to show species missing from the Pokédex on this map across all methods.
-    // Use exact species names such as ["Scyther", "Pinsir", "Eevee"] for a fixed hunt.
-    targets: [],
-
-    // Rotate the route tables and the list of missing species at this interval.
+    // Seconds per page when a map has more species than fit in the encounter list.
     pageSeconds: 10,
 
-    // Any combination of "party", "totals", "current", "encounters", "shinies",
-    // "routes", "checklist", "badges", "daycare" and "clock".
+    // Any combination of "clock", "hunting", "party", "encounters", "shinies", "log",
+    // "lifetime" and "phase".
     hide: [],
-
-    // Set to false to keep the current encounter sprite still.
-    animate: true,
 };

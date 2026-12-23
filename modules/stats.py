@@ -41,6 +41,10 @@ def pokemon_from_stored_data(data: bytes) -> "Pokemon":
     return Pokemon(data)
 
 
+# Shinies of these types are the player's right away. Every other one has to be caught.
+_OBTAINED_WITHOUT_BATTLE = (EncounterType.Gift.value, EncounterType.Hatched.value, EncounterType.Egg.value)
+
+
 def _summary_key(pokemon: "Pokemon") -> int:
     """
     The key of a Pokémon's entry in the encounter summaries. Unown have one entry per letter,
@@ -976,8 +980,64 @@ class StatsDatabase:
             self._shortest_shiny_phase,
         )
 
-    def get_encounter_log(self) -> list[Encounter]:
+    def get_stats_snapshot(self) -> dict:
+        """
+        The global stats together with the shiny totals, both as of the same moment. In a shared
+        database, this includes what the other game has written since this one's last encounter.
+
+        Like everything that writes to the database, this must run in the main thread.
+        """
+        with self._lock:
+            self._connection.execute("BEGIN")
+        try:
+            # The first read inside a transaction fixes what all of its reads see.
+            self._reload_if_changed()
+            return {**self.get_global_stats().to_dict(), "shiny_totals": self.get_shiny_totals()}
+        finally:
+            # There is nothing to undo, and a rollback could disturb reads by the HTTP server's threads.
+            self._connection.commit()
+
+    def get_encounter_log(self, *, current_game_only: bool = False) -> list[Encounter]:
+        """The 10 newest logged encounters, in a shared database optionally only this game's."""
+        if current_game_only:
+            return list(self.query_encounters("game = ?", [self.game]))
         return list(self.query_encounters())
+
+    def get_shiny_totals(self) -> dict:
+        """
+        When the first phase started, and how many shinies of each species were obtained or missed.
+        Unlike `get_shiny_log()`, this covers every completed phase (of all games in the database.)
+
+        A shiny without an outcome is in neither count, because its battle is still running.
+        """
+        first_phase = self._connection.execute(
+            "SELECT start_time FROM shiny_phases ORDER BY datetime(start_time) LIMIT 1"
+        ).fetchone()
+        rows = self._connection.execute("""
+            SELECT encounters.species_id, encounters.type, encounters.outcome, COUNT(*)
+            FROM shiny_phases
+            JOIN encounters ON encounters.encounter_id = shiny_phases.shiny_encounter_id
+                AND encounters.shiny_phase_id = shiny_phases.shiny_phase_id
+            WHERE shiny_phases.end_time IS NOT NULL
+            GROUP BY encounters.species_id, encounters.type, encounters.outcome
+            """)
+
+        species = {}
+        for species_id, encounter_type, outcome, number in rows:
+            # Unown can be stored with one ID per letter.
+            index = 201 if 20100 <= species_id < 20200 else species_id
+            name = get_species_by_index(index).name
+            entry = species.get(name, {"index": index, "obtained": 0, "missed": 0})
+            if outcome == BattleOutcome.Caught.value or encounter_type in _OBTAINED_WITHOUT_BATTLE:
+                entry = {**entry, "obtained": entry["obtained"] + number}
+            elif outcome:
+                entry = {**entry, "missed": entry["missed"] + number}
+            species[name] = entry
+
+        return {
+            "first_phase_start": datetime.fromisoformat(first_phase[0]).isoformat() if first_phase else None,
+            "species": species,
+        }
 
     def get_shiny_phase_by_shiny(self, shiny_pokemon: Pokemon) -> ShinyPhase | None:
         return self._query_single_shiny_phase("encounters.personality_value = ?", (shiny_pokemon.personality_value,))
@@ -1091,15 +1151,23 @@ class StatsDatabase:
                     self._handle_sqlite_error(exception)
                     raise
 
+        self._reload_if_changed()
+
+    def _reload_if_changed(self) -> None:
+        """
+        Reloads what this class keeps in memory if another connection has written to the database.
+        Call it inside a transaction, so that nothing can change while it reads.
+        """
         data_version = self._get_data_version()
         if data_version == self._data_version:
             return
-        self._data_version = data_version
         self.current_shiny_phase = self._get_current_shiny_phase()
         self._encounter_summaries = self._get_encounter_summaries()
         self._next_encounter_id = max(self._next_encounter_id, self._get_next_encounter_id())
         self._shortest_shiny_phase = self._get_shortest_shiny_phase()
         self._longest_shiny_phase = self._get_longest_shiny_phase()
+        # Last, so that a failed reload is tried again.
+        self._data_version = data_version
 
     def _ensure_unused_encounter_id(self, encounter: Encounter) -> None:
         # Not every encounter is stored, so the next ID in memory can be behind what another bot

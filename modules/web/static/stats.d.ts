@@ -134,6 +134,10 @@ export type GlobalStats = {
     longest_phase: SpeciesRecord;
     shortest_phase: SpeciesRecord;
     pickup_items: { [k: string]: number; };
+    shiny_totals: {
+        first_phase_start: string | null;
+        species: { [k: string]: { index: number; obtained: number; missed: number; }; };
+    };
 };
 
 

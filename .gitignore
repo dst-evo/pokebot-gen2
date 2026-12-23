@@ -22,3 +22,6 @@ plugins/*
 !plugins/.gitkeep
 tests/last_frame_timeout.png
 modules/web/static/stream-overlay/config.js
+
+# Personal-use font for the stream overlay
+modules/web/static/stream-overlay/*.ttf
