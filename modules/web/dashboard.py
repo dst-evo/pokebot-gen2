@@ -49,6 +49,10 @@ HISTORY_HOURS = 24
 LOAD_CHUNK_SIZE = 5000
 # The history page's hourly series covers at most this many days (the rest is summed up by day.)
 HISTORY_HOURLY_DAYS = 120
+# The history page's phase length distribution: this many encounters per bar, and this many bars
+# before the last one, which takes all longer phases (about 5% of them, if luck is average.)
+PHASE_LENGTH_BIN_SIZE = 2000
+PHASE_LENGTH_BINS = 12
 
 HIDDEN_POWER_TYPES = [
     "Fighting",
@@ -136,6 +140,31 @@ def _record(row: _EncounterRow | None) -> dict | None:
 def _chance_of_shiny_within(encounters: int) -> float:
     """Chance that at least one shiny shows up within this many encounters."""
     return 1 - ((SHINY_ODDS - 1) / SHINY_ODDS) ** encounters
+
+
+def _phase_length_distribution(lengths: list[int]) -> list[dict]:
+    """
+    How many finished phases ended within each range of encounters, and the share of phases expected
+    to end there at the shiny odds. The last range has no end (`to` is None.)
+    """
+    counts = [0] * (PHASE_LENGTH_BINS + 1)
+    for length in lengths:
+        counts[min(max(length - 1, 0) // PHASE_LENGTH_BIN_SIZE, PHASE_LENGTH_BINS)] += 1
+
+    distribution = []
+    for index, count in enumerate(counts):
+        before = index * PHASE_LENGTH_BIN_SIZE
+        end = before + PHASE_LENGTH_BIN_SIZE if index < PHASE_LENGTH_BINS else None
+        chance_by_end = _chance_of_shiny_within(end) if end is not None else 1
+        distribution.append(
+            {
+                "from": before + 1,
+                "to": end,
+                "count": count,
+                "expected": chance_by_end - _chance_of_shiny_within(before),
+            }
+        )
+    return distribution
 
 
 def _poisson_at_least(count: int, expected: float) -> float:
@@ -1321,6 +1350,7 @@ class DashboardData(ShiniesMixin):
         return {
             "list": phases,
             "summary": summary,
+            "length_distribution": _phase_length_distribution(finished),
             # Half of all phases end within this many encounters.
             "expected_median": math.log(0.5) / math.log((SHINY_ODDS - 1) / SHINY_ODDS),
         }

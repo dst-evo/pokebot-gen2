@@ -60,15 +60,16 @@
 
     <section class="grid two">
         <div class="card">
-            <h2>Shiny phase lengths</h2>
+            <h2>Shiny phase length distribution</h2>
             <div class="chart" id="phases-chart">
-                <svg id="phases-svg" role="img" aria-label="Encounters per shiny phase"></svg>
+                <svg id="phases-svg" role="img" aria-label="Finished shiny phases by number of encounters"></svg>
                 <div class="tooltip" id="phases-tooltip"></div>
             </div>
             <div class="legend">
-                <span><span class="swatch"></span>Encounters in the phase (last bar: current phase)</span>
-                <span><span class="swatch line"></span><span id="phases-median-label">Expected: half of all phases end within this</span></span>
+                <span><span class="swatch"></span>Finished phases that took this many encounters</span>
+                <span><span class="swatch line"></span>Expected at 1 in 8,192</span>
             </div>
+            <div class="note" id="phases-note"></div>
         </div>
         <div class="card">
             <h2>Activity by weekday and hour</h2>
@@ -255,18 +256,40 @@
             : (hourList.length ? "" : NO_LOGGED_ENCOUNTERS_HTML);
     }
 
+    function phaseLengthBin(distribution, encounters) {
+        return distribution.findIndex(bin => bin.to === null || encounters <= bin.to);
+    }
+
     function renderPhaseChart(data) {
-        const list = data.phases.list.slice(-60);
-        const median = data.phases.expected_median;
-        $("phases-median-label").textContent = `Expected: half of all phases end within ${numberFormat.format(Math.round(median))}`;
-        const bars = list.map(phase => ({
-            value: phase.encounters,
-            axisLabel: null,
-            tip: `<strong>Phase ${phase.shiny_phase_id}: ${numberFormat.format(phase.encounters)} encounters</strong>` +
-                (phase.end_time ? `${escapeHtml(phase.species_name ?? "Shiny")} · ${percentFormat.format(phase.chance_within)} odds used up`
-                    : "Current phase"),
-        }));
-        drawBarChart($("phases-svg"), $("phases-tooltip"), bars, {height: 180, expected: list.map(() => median)});
+        const distribution = data.phases.length_distribution;
+        const finished = data.phases.list.filter(phase => phase.end_time);
+        const open = data.phases.list.filter(phase => !phase.end_time);
+        const expected = distribution.map(bin => bin.expected * finished.length);
+        const bars = distribution.map((bin, i) => {
+            const range = bin.to === null
+                ? `More than ${numberFormat.format(bin.from - 1)}`
+                : `${numberFormat.format(bin.from)}–${numberFormat.format(bin.to)}`;
+            const start = bin.from - 1;
+            return {
+                value: bin.count,
+                axisLabel: bin.to === null ? `${start / 1000}k+` : (i % 3 === 0 ? `${start / 1000}–${bin.to / 1000}k` : null),
+                tip: `<strong>${range} encounters: ${numberFormat.format(bin.count)} ${bin.count === 1 ? "phase" : "phases"}</strong>` +
+                    (finished.length ? `${percentFormat.format(bin.count / finished.length)} of all phases · ` : "") +
+                    `expected ${percentFormat.format(bin.expected)} (${oneDecimal.format(expected[i])})`,
+            };
+        });
+        // Phases are few, so the scale is a multiple of 4: its four grid lines are then whole phases.
+        const maxValue = Math.max(4, Math.ceil(Math.max(...expected, ...distribution.map(bin => bin.count)) / 4) * 4);
+        // Every game has its own current phase. With more than one, there is no single bar to mark.
+        const current = open.length === 1 ? open[0] : null;
+        drawBarChart($("phases-svg"), $("phases-tooltip"), bars, {
+            height: 180,
+            expected,
+            maxValue,
+            markerIndex: current ? phaseLengthBin(distribution, current.encounters) : null,
+            markerLabel: current ? `Current: ${numberFormat.format(current.encounters)}` : null,
+        });
+        $("phases-note").textContent = finished.length ? "" : "No finished phase yet. The bars appear with the first shiny.";
     }
 
     function renderHeatmap(data) {

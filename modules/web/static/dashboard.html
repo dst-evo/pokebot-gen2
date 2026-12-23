@@ -260,11 +260,9 @@
                 const hour = hours[index];
                 const start = new Date(hour.hour_start);
                 const end = new Date(start.getTime() + 3600 * 1000);
-                tooltip.innerHTML = `<strong>${numberFormat.format(hour.count)} encounters</strong>${hourFormat.format(start)}–${hourFormat.format(end)}`;
+                const tip = `<strong>${numberFormat.format(hour.count)} encounters</strong>${hourFormat.format(start)}–${hourFormat.format(end)}`;
                 const barTop = y(hour.count);
-                tooltip.style.left = `${(left + index * slot + slot / 2) / width * 100}%`;
-                tooltip.style.top = `${barTop - 6}px`;
-                tooltip.style.display = "block";
+                showTooltip(tooltip, tip, (left + index * slot + slot / 2) / width, barTop - 6);
                 svg.querySelectorAll(".bar").forEach(bar => bar.classList.toggle("hover", bar.dataset.index === rect.dataset.index));
             });
             rect.addEventListener("mouseleave", () => {

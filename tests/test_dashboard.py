@@ -11,7 +11,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from modules.web.dashboard import DashboardData
+from modules.web.dashboard import DashboardData, _phase_length_distribution
 
 CYNDAQUIL = 155
 
@@ -143,6 +143,8 @@ class TestDashboardData(unittest.TestCase):
         self.assertIsNone(phases["list"][0]["end_time"])
         self.assertIsNone(phases["summary"])
         self.assertAlmostEqual(phases["expected_median"], 5678, delta=1)
+        # The current phase is not finished, so it is not in the distribution yet.
+        self.assertEqual(sum(entry["count"] for entry in phases["length_distribution"]), 0)
 
         odds = data["odds"]
         self.assertEqual(odds["encounters"], 3)
@@ -160,10 +162,22 @@ class TestDashboardData(unittest.TestCase):
 
         data = DashboardData(self.database_path, "test").history()
         self.assertEqual(data["phases"]["summary"]["finished"], 1)
+        self.assertEqual(data["phases"]["length_distribution"][0]["count"], 1)
         self.assertEqual(data["phases"]["list"][0]["species_name"], "Cyndaquil")
         self.assertAlmostEqual(data["phases"]["list"][0]["chance_within"], 1 - (8191 / 8192) ** 3)
         self.assertGreater(data["odds"]["chance_at_least_this_many"], 0)
         self.assertLess(data["odds"]["chance_at_least_this_many"], 0.001)
+
+    def test_phase_length_distribution(self):
+        distribution = _phase_length_distribution([0, 1, 2000, 2001, 24000, 24001, 90000])
+
+        self.assertEqual([entry["count"] for entry in distribution], [3, 1] + [0] * 9 + [1, 2])
+        self.assertEqual((distribution[0]["from"], distribution[0]["to"]), (1, 2000))
+        self.assertEqual((distribution[1]["from"], distribution[1]["to"]), (2001, 4000))
+        self.assertEqual((distribution[-1]["from"], distribution[-1]["to"]), (24001, None))
+        self.assertAlmostEqual(sum(entry["expected"] for entry in distribution), 1)
+        self.assertAlmostEqual(distribution[0]["expected"], 1 - (8191 / 8192) ** 2000)
+        self.assertAlmostEqual(distribution[-1]["expected"], (8191 / 8192) ** 24000)
 
     def test_before_the_bot_created_the_database(self):
         missing = Path(self._directory.name) / "new" / "stats.db"

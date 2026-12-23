@@ -65,8 +65,9 @@ Statistics over everything the bot has logged, refreshed every 30 seconds:
 - finished shiny phases: how many, and their median, shortest and longest length
 - the share of hours with encounters, and the encounter rate while the bot runs
 - encounters per hour (last 48 hours) or per day (last 30 days, or all)
-- the length of every shiny phase, against the 5,678 encounters within which half of all
-  phases end
+- the distribution of shiny phase lengths: how many finished phases took up to 2,000 encounters,
+  2,001 to 4,000, and so on, against what 1/8192 odds would give (a dashed line), with a mark for
+  where the current phase is now
 - a weekday and hour heatmap of when the bot runs, in the browser's time zone
 - DV distributions: each DV, the DV sum, how many DVs away from shiny, and Hidden Power types,
   each against what random DVs would give (a dashed line), which shows at a glance if

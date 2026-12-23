@@ -53,6 +53,31 @@ function niceMax(value) {
     return 10 * magnitude;
 }
 
+const TOOLTIP_SCREEN_MARGIN_PX = 8;
+
+/**
+ * Shows a chart's tooltip, centred above a point of the chart but never past the edge of the screen.
+ *
+ * @param centre  Where the point is across the chart, from 0 (left) to 1 (right)
+ * @param top     The tooltip's lower edge, in pixels from the top of the chart
+ */
+function showTooltip(tooltip, html, centre, top) {
+    tooltip.innerHTML = html;
+    tooltip.style.display = "block";
+    const chart = tooltip.offsetParent.getBoundingClientRect();
+    const halfWidth = tooltip.offsetWidth / 2;
+    const leftmost = TOOLTIP_SCREEN_MARGIN_PX + halfWidth - chart.left;
+    const rightmost = document.documentElement.clientWidth - TOOLTIP_SCREEN_MARGIN_PX - halfWidth - chart.left;
+    tooltip.style.left = `${Math.max(leftmost, Math.min(centre * chart.width, rightmost))}px`;
+    tooltip.style.top = `${top}px`;
+}
+
+// An open tooltip's position only fits the screen it was opened on. Left open while a phone is turned
+// upright, it would make the page wider than the screen.
+window.addEventListener("resize", () => {
+    document.querySelectorAll(".chart .tooltip").forEach(tooltip => tooltip.style.display = "none");
+});
+
 /**
  * Draws a bar chart into an <svg> (and hover tooltips into `tooltip`, a sibling element).
  *
@@ -125,10 +150,8 @@ function drawBarChart(svg, tooltip, bars, options = {}) {
         rect.addEventListener("mouseenter", () => {
             const index = Number(rect.dataset.index);
             const bar = bars[index];
-            tooltip.innerHTML = bar.tip;
-            tooltip.style.left = `${(left + index * slot + slot / 2) / width * 100}%`;
-            tooltip.style.top = `${Math.min(y(bar.value), y(expected ? expected[index] : 0)) - 6}px`;
-            tooltip.style.display = "block";
+            showTooltip(tooltip, bar.tip, (left + index * slot + slot / 2) / width,
+                Math.min(y(bar.value), y(expected ? expected[index] : 0)) - 6);
             svg.querySelectorAll(".bar").forEach(b => b.classList.toggle("hover", b.dataset.index === rect.dataset.index));
         });
         rect.addEventListener("mouseleave", () => {
