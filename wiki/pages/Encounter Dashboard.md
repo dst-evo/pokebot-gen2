@@ -107,33 +107,53 @@ before each badge), summarised from
 It has 10 parts, one per badge (then the Elite Four and Kanto). Each part lists its places in order,
 with the Pokémon to catch there, how each one evolves, the time of day it appears and short notes.
 
-The top card shows the **current step**: the part comes from your badges, and the step is the first
-place in that part with something still to do: a Pokémon not caught yet, shinies the shiny living dex
-still needs, or a story step not done yet (such as getting HM Surf). Evolving doesn't hold a step up:
-once everything in the part is caught, the steps go through what still has to evolve, and then through
-what earlier parts still have left, before the next badge. It lists what is
-left there. It also shows how many
-Pokémon you own against the guide's count for the end of the part, the map you're on and the time
-of day. Places from earlier parts that still have something to do are listed as **left behind**.
+You can read the walkthrough without a running bot. For live progress, enable the
+[HTTP server](Configuration%20-%20HTTP%20Server.md) and load a Gen 2 game. Gold and Silver use
+the Crystal route, so some encounters and story events differ.
 
-It also follows a **shiny living dex**, with one shiny of every Pokémon, so each evolution stage needs its
-own. The top card counts how many you have up to the next badge, a ★ marks the shinies you have now (party,
-PC boxes and Day-Care), and each line says how many shinies it still needs before the next badge. A spare
-shiny counts for a later stage, as it can still evolve.
+Your badges and Elite Four progress determine the **part**. The top card selects the **current step**.
 
-The counts only ask for what is possible at that point, and prefer catching over breeding:
+1. Finish story tasks, catches and breeding in that part, including any required shinies.
+2. Evolve the Pokémon still missing from the Pokédex.
+3. Check **Left behind** for unfinished work in earlier parts. The guide returns to catches first,
+   then evolutions, before suggesting the next badge or declaring the challenge complete.
 
-- The game gives one starter and one Togepi, so each needs one shiny until the Day-Care opens (before
-  badge 3), or none if you kept one that isn't shiny. From then on the count includes the ones to breed for their evolutions.
-- Pokémon from in-game trades are never shiny. Onix, Machop, Voltorb, Doduo and Dodrio count from the part
-  where they can be caught; Aerodactyl can't be caught, so breed it.
-- Babies such as Pichu need one: their evolutions are caught.
+At 205/206, for example, a missing shiny Pidgey sends you from part 10 back to Route 29 in part 1.
+Click the step title or **Back to the current step** to open that section. You can also bookmark a
+part such as `/dashboard/guide#part-3`. **You are here** follows the map you're standing on.
 
-The progress needs the bot's HTTP server (`http.yml`) and a Gen 2 game; Gold and Silver work too,
-but the guide follows Crystal. Without it, the page still shows the guide. The guide's text is
-`modules/web/static/guides/crystal-oak-challenge.json`, and the bot's `/guide` endpoint gives the
-progress. The part on screen is in the address (`/dashboard/guide#part-3`), so it can be bookmarked, and
-Back goes to the part before.
+### Shiny living dex
+
+The **Pokédex (owned)** counter tracks species your game has registered. The **Shiny living dex**
+counter tracks how many required stages you can cover with the shinies you hold now. It reads the
+party, all 14 PC boxes and both Day-Care slots. Eggs count once they hatch. A ★ marks a species
+you hold. The [overlay](Configuration%20-%20OBS.md#what-viewers-see) uses the same **Needed** counts.
+
+Each stage needs a separate shiny. A spare can cover a later stage, even before you evolve it.
+
+| Shinies you hold | More shiny Pidgey needed | Why |
+|---|---:|---|
+| None | 3 | Keep one Pidgey, evolve one into Pidgeotto and one into Pidgeot. |
+| Two Pidgey | 1 | The spare covers Pidgeotto. |
+| Two Pidgeot | 2 | You still need Pidgey and Pidgeotto. |
+| Two Pidgey and a Pidgeot | 0 | Evolve one Pidgey into Pidgeotto. |
+
+The target changes as new ways to catch or breed Pokémon become available.
+
+- **Starter and Togepi.** Before the Day-Care opens in part 3 you get one of each.
+  If you kept a non-shiny one, the guide defers that shiny requirement until breeding opens.
+- **Moon Stone.** In part 3, Wigglytuff, Nidoqueen and Nidoking are alternatives. All three
+  appear while the choice is open, but only one counts towards the total. A spare shiny
+  Jigglypuff covers Wigglytuff. The other two requests disappear, so you can move on to
+  evolving at 109/109. Part 5 brings the other two stones.
+- **Trades and babies.** In-game trades have fixed DVs. Hunt Onix from part 2, Machop from
+  part 4, Voltorb from part 5 and Doduo or Dodrio from part 8. Breed Aerodactyl with Ditto.
+  For Pichu, breed one shiny and catch the Pikachu needed for the later stages.
+- **Optional Pokémon.** Celebi can appear as needed without counting towards the 206 required
+  species or blocking completion.
+
+The [guide data](../../modules/web/static/guides/crystal-oak-challenge.json) defines the route.
+The [guide API](Configuration%20-%20HTTP%20Server.md#guide-progress) supplies the current step and counts.
 
 ## Settings page (`/dashboard/settings`)
 
@@ -266,6 +286,11 @@ Watch the game and play it yourself:
 - **Bot mode and speed**: the one place to change them. While the bot runs, they change right away, and the bot
   carries on with them after a restart. While it doesn't (or its HTTP server can't be reached), they are saved for
   its next start (`profiles/_service.env` and the profile's `last_run.json`).
+- **Why did the bot return to Manual?** Check the warning under **Mode & speed** for the bot's
+  last message. This also works when a mode selected offline refuses to start. For example,
+  [Start the Game](Bot%20Modes.md#can-i-continue-an-existing-run) may have found an unfamiliar
+  save. Choosing Manual here, taking control or loading a state is an intentional handover.
+  A switch made on another device can also appear here.
 
 The buttons, and the mode and speed, need the bot's [HTTP server](Configuration%20-%20HTTP%20Server.md)
 (`http_server.enable: true`, on `127.0.0.1`). The standalone dashboard finds it through the profile's `http.yml`

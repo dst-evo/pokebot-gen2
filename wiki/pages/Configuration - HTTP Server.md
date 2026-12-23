@@ -55,7 +55,8 @@ which the bot doesn't install. Off by default. The dashboard's Play page doesn't
 With the server on, these pages are available:
 
 - Encounter dashboard: [http://127.0.0.1:8888/dashboard](http://127.0.0.1:8888/dashboard),
-  [http://127.0.0.1:8888/dashboard/history](http://127.0.0.1:8888/dashboard/history), `/dashboard/play`,
+  [http://127.0.0.1:8888/dashboard/history](http://127.0.0.1:8888/dashboard/history), `/dashboard/shinies`,
+  `/dashboard/trainer`, [Guide](http://127.0.0.1:8888/dashboard/guide), `/dashboard/play`,
   `/dashboard/settings`
   (read-only here: only the [standalone dashboard](Encounter%20Dashboard.md#settings-page-dashboardsettings) with
   the control helper can change settings) and `/dashboard/about`
@@ -68,17 +69,65 @@ What works in the Game Boy games:
 | Endpoints | State |
 |-----------|-------|
 | `/party`, `/opponent`, `/stream_events` | ✅ Work |
+| `/trainer`, `/guide` | Trainer details and guide progress. The guide follows Gen 2 games. |
+| `/stream-overlay` | [OBS Browser Source](Configuration%20-%20OBS.md#stream-overlay) for either generation |
 | `/stats`, `/encounter_log`, `/shiny_log`, `/encounter_rate`, `/dashboard_data`, `/dashboard_status`, `/dashboard_history`, `/dashboard_frame`, `/dashboard_about` | ✅ Work (from the stats database) |
 | `/emulator`, `/input`, `/fps`, `/bot_modes`, `/custom_state`, `/save_states` | ✅ Work (emulator and bot control) |
 | `/player`, `/pokedex`, `/items`, `/pokemon_storage`, `/daycare`, `/event_flags` | ✅ Work (game data, see below) |
 | `/map`, `/map/{group}/{number}`, `/map_encounters` | ✅ Work (map and encounter data, see below) |
 | `/player_avatar` | ✅ Current map, position, direction and movement in both generations |
 
+### Recent encounters and lifetime statistics
+
+| Request | What it returns |
+|---|---|
+| `GET /encounter_log` | Up to ten recent logged encounters across the database. |
+| `GET /encounter_log?current_game=true` | Up to ten logged encounters from the running game, even when another game logged the most recent encounter. |
+| `GET /shiny_log` | Up to ten recent completed shiny phases across the database. A battle outcome can still be pending. |
+| `GET /stats` | Current phase, per-species summaries, lifetime totals and `shiny_totals` from one snapshot. |
+| `GET /stream_events?topic=WildEncounter` | Live encounters, including those omitted from the database when `log_encounters` is off. Such events have a null `encounter_id`. |
+
+Use `shiny_totals.first_phase_start` for the start of the first phase in the database. It is `null`
+until there is a phase. For lifetime results look up a species in `shiny_totals.species`. For example,
+this excerpt from `/stats` describes two obtained shiny Pidgey and one that got away.
+
+```json
+{
+  "shiny_totals": {
+    "first_phase_start": "2026-12-01T10:00:00+00:00",
+    "species": {
+      "Pidgey": {"index": 16, "obtained": 2, "missed": 1}
+    }
+  }
+}
+```
+
+The index is the National Pokédex number. All Unown letters share one entry. Catches, gifts,
+eggs and hatches count as obtained. A wild battle with no outcome yet counts in neither column.
+See [shared statistics](Customisation%20-%20Statistics%20Database.md#shared-statistics) for the scope of each count.
+
+### Guide progress
+
+Without a Gen 2 ROM, `GET /guide` returns `available: false` and omits `progress`.
+At the Gen 2 title screen, `progress.living_dex` is `null`. Once play begins,
+the [Guide page](Encounter%20Dashboard.md#shiny-living-dex) uses these fields.
+
+| Field under `progress` | Meaning |
+|---|---|
+| `part`, `part_number` | Story progress from badges and the Elite Four. |
+| `step`, `phase` | Section ID and `catch` or `evolve`. Search all parts for the ID since an earlier section can be current. Both fields are `null` when `goal_next` is true. |
+| `sections[step].to_catch` | Remaining catches or breeding tasks, including shiny counts or an open choice. `caught` also checks story flags. `done` includes evolutions. |
+| `behind`, `here` | Unfinished earlier sections and sections matching the current map. |
+| `living_dex.held` | Number of shinies currently held per species, excluding eggs. |
+| `living_dex.needed` | Additional copies that could cover that species or its later stages before the next goal. A missing value is unknown. Zero means covered or currently unnecessary. |
+| `living_dex.missing` | Uncovered stages, including eligible choices and optional targets. |
+| `living_dex.have`, `living_dex.total` | Covered and required stages. Use these for progress. Summing `needed` can count the same evolution more than once. |
+
 ### Game data in the Game Boy games
 
 These endpoints return the same JSON as in Gen 3 wherever the Game Boy games have the same thing. What is different:
 
-- `/player`: `secret_id` is always `null` (there is no secret ID) and `gender` is always `male` outside Crystal.
+- `/player` returns `null` for `secret_id` and reports `male` for `gender` outside Crystal.
   Extra fields: `generation`, `rival_name`, `badges`, `play_time` and, in Gen 2, `moms_money`. Gen 1 has no
   registered item (`registered_item` is `null`).
 - `/player_avatar` returns `null` before the game starts. During play, `map_group_and_number` is a pair

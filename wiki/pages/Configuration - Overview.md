@@ -10,6 +10,9 @@ the profile:
 | `metadata.yml`          | Which ROM the profile uses |
 | `current_save.sav`      | The in-game save |
 | `current_state.ss1`     | The save state the bot loads on start |
+| `last_run.json`         | Mode and speed for the next resumed launch. The dashboard can change them while the bot is offline. |
+| `start_the_game_*.txt`  | Crystal introduction, story and starter hunt checkpoints. Keep these together with the matching save and state. |
+| `backups/`              | Verified [database backups](Customisation%20-%20Statistics%20Database.md#automatic-backups-before-upgrades), [pre-replacement backups](Bot%20Modes.md#intentionally-replacing-a-game) and copies of unreadable states |
 | `stats.db`              | The [statistics database](Customisation%20-%20Statistics%20Database.md) |
 | `saves/`                | Copies of the newest 25 in-game saves |
 | `states/`               | Save states, including the ones made for shinies (never deleted) |

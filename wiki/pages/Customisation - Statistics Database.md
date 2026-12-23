@@ -32,6 +32,24 @@ The [encounter dashboard](Encounter%20Dashboard.md) reads this database (read-on
 at it.
 
 
+## Shared statistics
+
+When Yellow and Crystal share a database, their lifetime encounter and shiny counts include both
+games. The current phase and its per-species counts belong to the running game. A game name
+identifies the game version, so two Crystal profiles sharing one database also share a game name.
+
+For example, let Yellow catch a shiny Magikarp while Crystal is idle. On the next
+[`/stats` request](Configuration%20-%20HTTP%20Server.md#recent-encounters-and-lifetime-statistics),
+Crystal sees the new lifetime counts without having to log another encounter. The bot checks
+SQLite's `data_version` and reads the summaries and shiny totals in one transaction. A catch
+committed during the read appears in the following snapshot.
+
+The [OBS overlay](Configuration%20-%20OBS.md#what-viewers-see) keeps Crystal's last encounter
+method even when Yellow goes fishing. Its lifetime Dex remembers obtained species after you
+evolve or trade them. The [shiny living dex](Encounter%20Dashboard.md#shiny-living-dex) checks
+the active game's party, boxes and Day-Care, so a shared catch in Yellow cannot fill a slot in
+Crystal's collection.
+
 ## Automatic backups before upgrades
 
 When the bot opens an existing database that needs a schema upgrade, it first saves a verified copy

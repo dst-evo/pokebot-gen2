@@ -17,6 +17,8 @@ a fork of. Many pages are still their work, rewritten here for the Game Boy game
 - 🌟 [Shinies in Gen 1 and Gen 2](pages/Shinies%20in%20Gen%201%20and%20Gen%202.md)
 - 🔁 [Time Capsule (trade Gen 1 to Gen 2)](pages/Time%20Capsule.md)
 - 📊 [Encounter Dashboard](pages/Encounter%20Dashboard.md)
+- ⭐ [Shiny living dex and guide progress](pages/Encounter%20Dashboard.md#shiny-living-dex)
+- 📺 [Set up the stream overlay](pages/Configuration%20-%20OBS.md#stream-overlay)
 
 ### Bot Configuration
 

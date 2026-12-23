@@ -15,6 +15,10 @@
 | 1920 × 1080 | 960 × 864 | 0 | 0 |
 | 1280 × 720 | 640 × 576 | 0 | 0 |
 
+If you're updating an older scene, move the game capture to **0, 0**. The new layout puts the
+party and levels over the game. The separate opponent, badge, Day-Care and Pokédex checklist
+panels have been retired.
+
 The overlay scales with the Browser Source. It reads the game over HTTP and reconnects after a bot
 restart. Leave the source open. If OBS first opened the page before the bot started, refresh the source.
 The WebSocket settings below are only for screenshots and replays.
@@ -23,22 +27,30 @@ The WebSocket settings below are only for screenshots and replays.
 
 - **On the game:** the party with its levels.
 - **Encounter list:** the current map between the local time in 24 hours with the time of day (Gen 2) and
-  the time since the profile's first phase started (including breaks). Below it are the species you can meet
+  the time since the database's first phase started (including breaks). Below it are the species you can meet
   with the current method and time of day. The list follows the last encounter, so fishing shows the table of
   that rod. Probabilities are before Repel, and for fishing they assume a bite. Each row also has the
   encounters in this phase and in total, the shinies, and the shinies still needed before the next badge.
-  That number comes from the [guide](Encounter%20Dashboard.md) for Crystal, and is a dash if there is none. Hunts
+  **Needed** comes from the [shiny living dex](Encounter%20Dashboard.md#shiny-living-dex).
+  A dash means no count is available, for example in Gen 1. Zero means no additional copy is
+  needed at this stage. A roamer keeps the previous encounter method. Hunts
   without a table, such as soft resets, list the species of this phase.
 - **Last shinies:** how long ago, the encounters in that phase and the total encounters at that
-  point. Shinies that got away are greyed out.
+  point. Shinies that got away are greyed out once the outcome is known.
 - **Last encounters:** the DVs of the last ten Pokémon and their sum (0 to 75). As on the dashboard, a DV
   that a shiny could have is green.
 - **Shared statistics:** if several games share a database, the encounter list's method and **Last encounters**
   come from the running game. The totals, shinies and lifetime statistics include all games.
+  The Dex counts obtained species within the running generation's Pokédex (151 or 251).
 - **Lifetime:** species obtained as a shiny (**Dex**), encounters (**Total**), encounters per shiny
   (**Odds**), the best DV sum, and the encounters in the **Longest** and **Shortest** phase.
 - **Phase:** the time, encounters and probability of a shiny by now, the longest streak of one species,
   and the best and worst DV sum.
+
+The overlay refreshes its data every ten seconds and also listens for live encounters. With
+`log_encounters` off, an ordinary refresh keeps the live list and the rod or other method you
+were using. Reloading the page or reconnecting can only bring back stored encounters.
+The lifetime counters cover the full history, even when only ten recent shinies are visible.
 
 ### Pokémon font
 
@@ -51,7 +63,8 @@ the overlay uses a standard font. The letters are sharpest at 1920 × 1080.
 
 The defaults work out of the box. For custom settings, copy
 [`config.dist.js`](../../modules/web/static/stream-overlay/config.dist.js) to `config.js` in the same
-folder. Edit the copy and refresh the Browser Source.
+folder. Edit the copy and refresh the Browser Source. Older `targets` and `animate` settings
+no longer have an effect.
 
 - `pageSeconds` controls how long each page stays visible when a map has more than seven species. The
   default is 10 seconds and the minimum is 3.

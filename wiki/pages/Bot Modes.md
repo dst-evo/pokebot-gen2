@@ -307,17 +307,46 @@ still apply. For uninterrupted runs, choose how to handle new moves before start
 
 ## 🎬 Start the Game (Crystal)
 
-**Setup:** a Crystal profile, and the names and starter in [`new_game.yml`](../../modules/config/templates/new_game.yml)
-(copied to `profiles/` on the first start). **Use a fresh profile.** The bot stops in Manual if a battery save, a state or
-uncertain progress could be lost. This applies to the dashboard, desktop and headless launches. A run that was still
-in this mode when the bot stopped carries on, also after updating from a version that kept no progress marker.
+**Use a fresh Crystal profile.** Choose the names and starter in
+[`new_game.yml`](../../modules/config/templates/new_game.yml), copied to `profiles/` on first start.
+Opening the profile once and stopping on the title screen is fine. Crystal writes some data during
+boot and the bot can leave a `current_state.ss1` even before you start a game.
 
-To intentionally replace an existing Crystal game, start the bot once with
-`python pokebot.py MyCrystal --bot-mode "Start the Game" --replace-save`, substituting your profile name.
-This writes a verified copy of the original game files under `profiles/MyCrystal/backups/before_new_game_*/`
-before opening the emulator. The permission applies to that launch only and cannot be combined with
-`--resume`. To restore, stop the bot, set the current save and state aside and copy the backed-up files back
-into that profile. A leftover current state would take priority over a restored battery.
+### Can I continue an existing run?
+
+| Where you stopped | What happens on the next launch |
+|---|---|
+| Before NEW GAME | A blank battery and a recognised pre-game state allow a fresh start. |
+| During the introduction | The bot checks the trainer ID and secret ID it recorded when it selected NEW GAME. Starting the introduction yourself can leave a game the bot cannot verify. |
+| During the early story | The trainer and save must match the bot's checkpoint. A badge or a map outside the opening route stops the mode. |
+| During a starter hunt | The bot looks for a matching saved hunt and uses CONTINUE. A missing CONTINUE stops the run. If a starter was already received, a possible match or an unreadable gift pauses in Manual for inspection. |
+
+Choosing this mode in the dashboard or using `--resume` only sets the launch preference. The same
+progress checks apply on the desktop, in the dashboard and in headless mode. If the bot refuses to
+start, read its message on the [Play page](Encounter%20Dashboard.md#play-page-dashboardplay).
+Continue in Manual to inspect the game, or create a new profile.
+
+If mGBA rejects `current_state.ss1` on startup, the bot keeps a copy in
+`backups/unreadable_states/` before shutdown can replace the original. That copy stays out of the
+Play page's newest-state list. Keep it in case a compatible version of mGBA can open it.
+
+### Intentionally replacing a game
+
+**Only use this command if you want to start over.** Replace `MyCrystal` with the profile name.
+
+```shell
+python pokebot.py MyCrystal --bot-mode "Start the Game" --replace-save
+```
+
+Before opening mGBA the launcher copies and verifies the existing `current_save.sav`, `current_state.ss1`
+and `start_the_game_*.txt` markers under `profiles/MyCrystal/backups/before_new_game_*/`.
+It skips loading the old state. Permission applies to this launch only and cannot be combined with
+`--resume`. A Crystal battery of unexpected size also triggers a backup before mGBA can resize it.
+
+To restore a backup, stop the bot, set aside the newer battery, state and markers, then copy the
+backed-up files back together. A leftover `current_state.ss1` takes priority over a restored battery.
+
+### What the mode does
 
 The bot plays the start of the game until you can catch Pokémon:
 
@@ -340,14 +369,6 @@ The bot plays the start of the game until you can catch Pokémon:
 Wild Pokémon on the way are run from, unless they are shiny or match a custom catch filter: those are caught
 with the Poké Balls once there are any (before that, or with `auto_catch: false`, the bot switches to Manual
 mode). Phone calls and other texts are confirmed.
-
-**Stopping and going on:** The mode records the trainer and save it started. It can continue its own early story
-from a matching state. During a starter hunt it can select CONTINUE on a matching save. If the saved game
-cannot be verified, use Manual. Missing CONTINUE never falls back to starting over.
-
-A resumed starter attempt checks the gift before resetting. A match or an unreadable gift pauses in Manual.
-When restoring from a replacement backup, set aside any newer `start_the_game_*.txt` markers as well.
-An unusual Crystal battery size also triggers a backup before mGBA can resize it.
 
 **How long it takes:** without the shiny starter, the whole run takes about 150,000 frames (about 40 minutes at
 1×). A shiny starter is 1 in 8,192 per reset, and a reset takes about 2,100 frames (35 seconds at 1×), so it takes

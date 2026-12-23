@@ -9,16 +9,19 @@ This file decides what the bot logs and which files it writes.
 ## Logging
 
 `log_encounters` - (`true` or `false`, default `true`)
-Log _every_ encounter to the stats database, not only shinies and custom filter matches. The
+Log _every_ encounter to the stats database. The
 [dashboard](Encounter%20Dashboard.md)'s per-encounter charts, DV records and recent encounters need this. It
 doesn't slow the bot down much, but `stats.db` grows by about 200 bytes per encounter, so about 190 MB per million
-encounters. Turn it off to keep only shinies (and custom filter matches); totals and the shiny phase are counted
-either way. The dashboard's Settings page has a switch for it ("Statistics").
+encounters. Turn it off to keep only shinies, roamers and custom filter matches. Totals and the
+shiny phase still advance. The [stream overlay](Configuration%20-%20OBS.md#what-viewers-see)
+keeps recent live encounters across ordinary refreshes, but cannot recover unlogged history after
+a reload. The dashboard's Settings page has a switch for this under **Statistics**.
 
 `shared_stats_database` - (a profile name, or `""`)
 Write this profile's statistics into another profile's `stats.db` instead of its own. For example, set it to the
 name of your Crystal profile in your Yellow profile's `logging.yml` to see both games in one place (dashboard,
-totals, Pokédex progress). Each encounter records which game it is from, and each game keeps its own shiny phase.
+totals and historical shiny Dex). Each game keeps its own shiny phase. The guide reads the current
+save independently of the [shared database](Customisation%20-%20Statistics%20Database.md#shared-statistics).
 Leave it empty to use the profile's own database.
 
 `desktop_notifications` - (`true` or `false`)

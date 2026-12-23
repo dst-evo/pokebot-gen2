@@ -104,6 +104,7 @@ python pokebot.py [profile] [options]
   -m, --bot-mode MODE       Mode to start in, e.g. "Soft Resets" (default: Manual)
   -s, --emulation-speed N   0 (unthrottled), 1, 2, 3, 4, 8, 16 or 32 (default: 1)
   -r, --resume              Start with the mode and speed this profile last ran with (if known)
+      --replace-save        Allow a named Crystal profile to start over once with -m "Start the Game"
   -hl, --headless           No window, console only
   -nv, --no-video           Start with video output off
   -na, --no-audio           Start with audio off
@@ -113,7 +114,11 @@ python pokebot.py [profile] [options]
   -d, --debug               Add the debug menu and debug tabs
 ```
 
-For example, a headless hunt at 8× speed:
+For a new Crystal game, start with a fresh profile. Read the
+[save protection and recovery instructions](Bot%20Modes.md#-start-the-game-crystal)
+before using `--replace-save`. It cannot be combined with `--resume`.
+
+This example starts a headless hunt at 8× speed.
 
 ```
 python pokebot.py crystal --headless --no-audio --no-video --bot-mode "Soft Resets" --emulation-speed 8
