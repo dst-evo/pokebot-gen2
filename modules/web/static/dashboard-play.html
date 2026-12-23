@@ -53,7 +53,7 @@
         <aside class="stack">
             <section class="card">
                 <h2>Mode &amp; speed</h2>
-                <div class="fields" style="grid-template-columns: 1fr 1fr">
+                <div class="fields" style="grid-template-columns: 2fr 1fr">
                     <div class="field"><label for="bot-mode">Bot mode</label><select class="input" id="bot-mode" disabled></select></div>
                     <div class="field"><label for="bot-speed">Speed</label><select class="input" id="bot-speed" disabled></select></div>
                 </div>
@@ -423,6 +423,23 @@
                 : "The bot can't be reached, and neither can the control helper, so nothing can be changed.";
     }
 
+    let playingMode = null;         // the mode the bot was last seen in or switched to, unless that is Manual
+
+    /** Shows the bot's message when it goes back to Manual, such as when a mode refuses to start. */
+    function renderStopReason() {
+        if (emulator.bot_mode !== "Manual") {
+            if (!playingMode) clearMessage("control-message");
+            playingMode = emulator.bot_mode;
+            return;
+        }
+        // `hand_back` is set by "Take control" and loading a save state. Picking Manual on another device
+        // can't be told apart from the bot stopping, so the text doesn't claim to know who did it.
+        if (playingMode && !emulator.hand_back && emulator.current_message) {
+            showMessage("control-message", "warn", `The bot went from ${playingMode} to Manual. Its last message: ${emulator.current_message}`);
+        }
+        playingMode = null;
+    }
+
     async function refreshEmulator() {
         let playError = null;
         try {
@@ -436,6 +453,7 @@
             if (!liveModes) liveModes = await botRequest("bot_modes").catch(() => null);
             // Mode and speed are in the status bar; here: who has the buttons.
             // Like the status bar's dot: yellow while the bot waits (in Manual mode, for you).
+            renderStopReason();
             setStatus(emulator.bot_mode === "Manual" ? "idle" : "live",
                 emulator.bot_mode === "Manual" ? "You have control" : "Watching the bot");
         } else {
@@ -454,8 +472,11 @@
     async function changeEmulator(changes) {
         try {
             if (emulator || changes.take_control || changes.hand_back) {
+                const newMode = changes.hand_back ? emulator?.hand_back?.bot_mode : changes.bot_mode;
                 await botRequest("emulator", changes);
                 clearMessage("control-message");
+                // Choosing Manual is not the bot stopping by itself.
+                if (newMode) playingMode = newMode === "Manual" ? null : newMode;
             } else if (runOptions) {
                 await controlRequest("run_options", {
                     mode: changes.bot_mode ?? $("bot-mode").value,

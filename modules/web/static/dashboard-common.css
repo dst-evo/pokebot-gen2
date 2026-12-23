@@ -298,7 +298,8 @@ button.action.confirm { background: var(--danger); border-color: var(--danger); 
 /* A main button that can't be used now looks like any other (blue only when there is something to do). */
 button.action.primary:disabled, button.action.confirm:disabled { background: transparent; border-color: var(--border); color: var(--text-secondary); font-weight: 400; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.field { display: grid; gap: 4px; }
+/* minmax(0, ...): a select's longest option must not push it out of its card. */
+.field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; min-width: 0; }
 .field label, .field .label { color: var(--text-secondary); font-size: 12px; }
 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 12px; }
 input.input[type=file] { max-width: 100%; box-sizing: border-box; min-width: 0; }

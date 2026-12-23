@@ -35,6 +35,49 @@ class TestNewGameGuard(unittest.TestCase):
             self.ctx.emulator.read_save_data.return_value = data
             Gen2StartTheGameMode().on_start()
 
+    def test_what_crystal_writes_before_the_first_save_is_not_progress(self):
+        booted = bytearray(b"\xff" * 32768 + b"x" * 48)
+        # Crystal clears its scratch area each time it boots.
+        booted[0x0000:0x0020] = bytes(32)
+        # NEW GAME clears the mail, the Mystery Gift, the lucky number, the box and the GS Ball flag.
+        unsaved_game = booted.copy()
+        for start, end in ((0x0600, 0x071A), (0x0834, 0x0A0B), (0x0BE2, 0x0BE3), (0x0C68, 0x0C6B)):
+            unsaved_game[start:end] = bytes(end - start)
+        unsaved_game[0x2D10] = unsaved_game[0x3E3C] = 0
+        for data in (booted, unsaved_game):
+            self.ctx.emulator.read_save_data.return_value = bytes(data)
+            self.assertFalse(self.resume(False))
+            self.assertFalse(self.resume(True, was_running=True))
+            # A game that somebody else started is still not replaced.
+            with self.assertRaises(BotModeError):
+                self.resume(True)
+
+    def test_any_saved_data_is_progress(self):
+        # Options, player, box, Hall of Fame, the backup save, and the other PC boxes.
+        for offset in (0x2000, 0x2009, 0x2D0F, 0x2D26, 0x32C0, 0x1200, 0x1F0F, 0x4000, 0x7FFF):
+            data = bytearray(b"\xff" * 32768)
+            data[offset] = 1
+            self.ctx.emulator.read_save_data.return_value = bytes(data)
+            with self.subTest(offset=hex(offset)), self.assertRaises(BotModeError):
+                self.resume(False)
+
+    def test_a_state_from_before_the_game_started_can_be_replaced(self):
+        def state(map_group: int, size: int = 0x11800) -> bytes:
+            content = bytearray(size)
+            content[1:4] = b"\x00\x40\x00"
+            content[0x4400 + 0x1CB5] = map_group
+            return bytes(content)
+
+        self.ctx.emulator.read_save_data.return_value = b"\xff" * 32768
+        path = self.profile / "current_state.ss1"
+        path.write_bytes(state(map_group=0))
+        self.assertFalse(self.resume(False))
+        damaged_picture = b"\x89PNG\r\n\x1a\n"
+        for content in (state(map_group=24), state(map_group=0, size=0x11000), bytes(0x11800), damaged_picture, b""):
+            path.write_bytes(content)
+            with self.assertRaises(BotModeError):
+                self.resume(False)
+
     def test_progress_and_uncertain_files_stop_before_any_input(self):
         for data in (self.battery, b"\xff" * 2048, bytes(32768)):
             self.ctx.emulator.read_save_data.return_value = data

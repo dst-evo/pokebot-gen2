@@ -6,12 +6,29 @@ from datetime import datetime
 from pathlib import Path
 
 from modules.modes._interface import BotModeError
+from modules.save_state_file import SaveStateError, emulator_state
 
 STARTER_MARKER = "start_the_game_soft_resets.txt"
 STORY_MARKER = "start_the_game_progress.txt"
 # What the bot wrote to STARTER_MARKER before it recorded checkpoints: this, and the starter's name.
 LEGACY_STARTER_MARKER = "Soft resetting for a shiny "
 SRAM_SIZE = 32768
+# The parts of the battery (as offsets into it, up to and without the end) that hold a player's game,
+# the same in every version of Crystal. The rest is not evidence of one: Crystal clears its scratch
+# area on every boot, and NEW GAME clears the mail, the Mystery Gift, the lucky number, the number of
+# Pokémon in the box and the GS Ball flag long before the player can save.
+GAME_DATA = (
+    (0x1200, 0x1F10),  # sBackupOptions to sBackupCheckValue2
+    (0x2000, 0x2D10),  # sOptions to sCheckValue2
+    (0x2D12, 0x315E),  # the current box, after sBoxCount and the end of the empty list
+    (0x32C0, 0x3E3C),  # sHallOfFame
+    (0x4000, 0x8000),  # the other PC boxes
+)
+# mGBA's raw Game Boy save state: its size, its version (after the first byte), and where
+# `wMapGroup` (WRAM bank 1, $DCB5) is in it. That is 0 until a game is loaded or started.
+STATE_SIZE = 0x11800
+STATE_VERSION = b"\x00\x40\x00"
+STATE_MAP_GROUP = 0x4400 + 0x1CB5
 PROTECTED = "Existing or uncertain game progress. Use a fresh profile for Start the Game, or continue in Manual."
 
 
@@ -38,10 +55,23 @@ def backup_before_new_game(profile: Path) -> Path:
 
 
 def is_blank(data: bytes) -> bool:
+    """:return: Whether no game has ever been saved in this battery (see `GAME_DATA`.)"""
     # mGBA can append an RTC record. A short file is ambiguous even when filled with zeros.
     if not data:
         return True
-    return len(data) in (SRAM_SIZE, SRAM_SIZE + 48) and data[:SRAM_SIZE] in (bytes(SRAM_SIZE), b"\xff" * SRAM_SIZE)
+    if len(data) not in (SRAM_SIZE, SRAM_SIZE + 48):
+        return False
+    game_data = b"".join(data[start:end] for start, end in GAME_DATA)
+    return game_data in (bytes(len(game_data)), b"\xff" * len(game_data))
+
+
+def state_has_no_game(path: Path) -> bool:
+    """:return: Whether this save state is certain to be from before a game was loaded or started."""
+    try:
+        state = emulator_state(path.read_bytes())
+    except SaveStateError:
+        return False
+    return len(state) == STATE_SIZE and state[1:4] == STATE_VERSION and state[STATE_MAP_GROUP] == 0
 
 
 def checkpoint(data: bytes, player: bytes) -> str:
@@ -82,6 +112,8 @@ def check_progress(profile: Path, battery: bytes, player: bytes | None, was_runn
         if has_save and (legacy_hunt or starter_hunt == checkpoint(battery, saved_player)):
             return True
     elif is_blank(battery) and not progress.exists():
-        if was_running or not (profile / "current_state.ss1").exists():
+        # The bot writes this state whenever it stops, on the title screen of a fresh profile, too.
+        state = profile / "current_state.ss1"
+        if was_running or not state.exists() or state_has_no_game(state):
             return False
     raise BotModeError(PROTECTED)
