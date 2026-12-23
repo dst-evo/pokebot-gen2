@@ -16,8 +16,11 @@ from modules.pokemon_gen2 import PokemonGen2
 
 PARTY_SIZE = 6
 MONS_PER_BOX = 20
+PARTY_STRUCT_LENGTH = 0x30
 BOX_STRUCT_LENGTH = 0x20
 NAME_LENGTH = 11
+# Species, original trainer ID and DVs, see `get_identities()`.
+IDENTITY_LENGTH = 5
 
 
 def get_party_count() -> int:
@@ -80,6 +83,27 @@ def assert_space_for_pokemon(in_saved_game: bool = False) -> None:
         f"There is no space for another Pokémon: {where} party is full and box {get_current_box_number()} "
         f"is full ({MONS_PER_BOX}/{MONS_PER_BOX}). Switch to a box with space, save, and start the mode again."
     )
+
+
+def get_identities(data: bytes, capacity: int, struct_length: int) -> list[bytes]:
+    """
+    :param data: A whole Gen 2 party or box: the count, a list of species with an end marker, then the Pokémon.
+    :return: Species, original trainer ID and DVs of each Pokémon. Battles and items do not change these.
+    """
+    count = min(data[0], capacity)
+    first = 1 + capacity + 1
+    mons = [data[first + i * struct_length : first + (i + 1) * struct_length] for i in range(count)]
+    return [mon[0:1] + mon[6:8] + mon[21:23] for mon in mons]
+
+
+def get_party_identities() -> list[bytes]:
+    size = 1 + PARTY_SIZE + 1 + PARTY_SIZE * PARTY_STRUCT_LENGTH
+    return get_identities(bytes(read_symbol("wPartyCount", size=size)), PARTY_SIZE, PARTY_STRUCT_LENGTH)
+
+
+def get_current_box_identities() -> list[bytes]:
+    size = 1 + MONS_PER_BOX + 1 + MONS_PER_BOX * BOX_STRUCT_LENGTH
+    return get_identities(bytes(read_symbol("sBoxCount", size=size)), MONS_PER_BOX, BOX_STRUCT_LENGTH)
 
 
 def active_box_records() -> tuple[bytes, ...]:

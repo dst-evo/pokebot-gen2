@@ -29,10 +29,10 @@
 
   | Game | Generation | Notes |
   |------|:----------:|-------|
-  | Pokémon Crystal 1.0 and 1.1 (US/EU), Crystal (Australia) | 2 | All Gen 2 modes |
+  | Pokémon Crystal 1.0 and 1.1 (US/EU), Crystal (Australia) | 2 | All Gen 2 modes (Celebi only in 1.0 and 1.1) |
   | Pokémon Yellow (US/EU) | 1 | All Gen 1 modes |
   | Pokémon Red and Blue (US/EU) | 1 | All Gen 1 modes |
-  | Pokémon Gold and Silver (US/EU) | 2 | All Gen 2 modes except Money Maker and Start the Game |
+  | Pokémon Gold and Silver (US/EU) | 2 | All Gen 2 modes except Celebi, Money Maker and Start the Game |
 
   The [bot modes](Bot%20Modes.md) page lists the modes for each game.
 

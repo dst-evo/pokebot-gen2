@@ -31,7 +31,14 @@ GEN1_SOURCE_FILES = [
 GEN1_PARTIAL_SYMBOLS = {"MewBaseStats": ("Red", "Blue")}
 # Symbols that only Crystal code paths use (the rematch round checks `rom.is_crystal` first.)
 # Gold and Silver keep the daily rematch and gift flags in a different layout.
-CRYSTAL_ONLY_SYMBOLS = {"wDailyRematchFlags", "wDailyPhoneItemFlags", "wDailyPhoneTimeOfDayFlags"}
+CRYSTAL_ONLY_SYMBOLS = {
+    "wDailyRematchFlags",
+    "wDailyPhoneItemFlags",
+    "wDailyPhoneTimeOfDayFlags",
+    # The GS Ball event of the Celebi mode only exists in Crystal.
+    "sGSBallFlag",
+    "sGSBallFlagBackup",
+}
 SYMBOL_CALL = re.compile(r"\b(?:get_symbol|read_symbol|write_symbol)\(\s*\"([A-Za-z0-9_]+)\"")
 
 

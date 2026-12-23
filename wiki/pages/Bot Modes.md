@@ -19,6 +19,7 @@ picked once a save is loaded.
 | Breeding | ✅ | ❌ |
 | Safari Zone | ❌ | ✅ |
 | Bug-Catching Contest | ✅ | ❌ |
+| Celebi          | Crystal 1.0 and 1.1 (English) | ❌ |
 | Money Maker     | Crystal only | ❌ |
 | Start the Game  | Crystal only | ❌ |
 
@@ -33,7 +34,8 @@ picked once a save is loaded.
   Pokémon if the one in battle faints, and goes on hunting. It switches to Manual mode if it runs out of balls or
   the Pokémon gets away. With `auto_catch: false` in [`battle.yml`](Configuration%20-%20Overview.md) (or **Stop**
   on the dashboard's Settings page) it switches to Manual mode right away, and you catch it yourself. Soft
-  Resets and Rock Smash always switch to Manual mode, since the next reset would lose the Pokémon.
+  Resets and Rock Smash always switch to Manual mode, since the next reset would lose the Pokémon. Celebi also
+  switches to Manual mode after the catch.
 - **Weakening before catching** is on by default. The bot tries False Swipe up to twice in Gen 2 and
   non-damaging sleep moves up to three times. Gen 1 can also use paralysis. It throws immediately against
   roamers, opponents with escape or recoil moves, or when the lead is below `hp_threshold`. A Level Ball
@@ -284,6 +286,39 @@ The existing `clock.yml` setting applies again when the mode ends.
 The bot throws Park Balls without weakening. It ends the contest for a match or a high score,
 waits for judging and checks the original team and the new Pokémon's species and DVs. It saves
 in-game only after confirming the catch. With no catch it stops without saving or resetting.
+
+## Celebi (Crystal)
+
+The GS Ball event that leads to Celebi only ran in Japan, but the English games still contain it. This mode
+switches it on, plays it and hunts a shiny Celebi. It only uses button presses, in-game saves and resets, so
+everything also works on a real Game Boy. It needs English Crystal 1.0 or 1.1. The bot checks the version and
+refuses others.
+
+**Bring:**
+
+- a Spearow at any level and one more healthy Pokémon. Nobody in the party may hold mail.
+- a Pokémon that knows Cut, and the Hive Badge. Fly is optional but saves a lot of walking.
+- Poké Balls other than Master Balls (about 20 or more, Celebi is hard to catch), and a free party or box slot.
+- box 12, 13 or 14 empty and **never used**. An emptied box still holds an old nickname and doesn't work.
+
+Slowpoke Well has to be cleared, or Kurt won't help. Start where the bot can walk or fly to Goldenrod City.
+
+1. **Backup.** The bot saves in-game and copies the battery save into the profile's `saves` folder (its name contains
+   `celebi-glitch`).
+2. **Glitch.** At the PC on the upper floor of the Pokémon Center, it gives boxes 1 to 11 and one empty box names that
+   the game can be tricked into running as a program. It resets while the PC saves to make a damaged copy of a
+   Pokémon, and listing that copy starts the program, which switches on the event. The steps are the same in 1.0 and 1.1.
+3. **Event.** It receives the GS Ball, then releases the copy and restores your box names, active box and party
+   order. If it can't confirm that the original is still in your party, it releases nothing and stops in Manual.
+4. **Kurt.** He needs until the next day. The bot waits for midnight on the game's clock, so `gen2_time_of_day` in
+   `clock.yml` has to be `real`. You can stop the bot and start the mode again the next day.
+5. **Hunt.** The bot saves in front of the shrine in Ilex Forest, inserts the GS Ball and resets until Celebi is shiny.
+
+You can stop at any point. When started again, the mode reads from the game how far the event is and continues there.
+
+An attempt takes about 45 seconds at normal speed, so expect about 80 per hour. A shiny is 1 in 8,192, which is around
+100 hours on average at normal speed. Shinies and custom filter matches follow your normal catch settings, and the
+bot switches to Manual after the catch. **The game hands out the GS Ball only once per save.** Celebi is gone once its battle is over and you save.
 
 ## Money Maker (Crystal)
 

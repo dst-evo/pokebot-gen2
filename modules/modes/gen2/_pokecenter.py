@@ -34,6 +34,7 @@ from ._navigation import (
     navigate_to,
     navigate_to_location,
     player_can_move,
+    start_talking,
     wait_until_player_can_move,
 )
 from ._party import party_is_fully_healed
@@ -190,8 +191,13 @@ def _wait_for_any_text(*texts: str, max_frames: int = 600) -> Generator[None, No
     return False
 
 
-def _switch_box(target_box: int) -> Generator:
-    context.emulator.press_button("A")
+def open_storage_system() -> Generator:
+    """Opens Bill's PC menu (WITHDRAW, DEPOSIT, CHANGE BOX, ...) at the PC the player faces."""
+    if context.rom.is_gen1:
+        context.emulator.press_button("A")
+    else:
+        # A single press can go unnoticed, for example right after saving.
+        yield from start_talking("The PC")
     yield from wait_frames(20)
 
     # PC main menu: "BILL's PC" (or "SOMEONE's PC" before meeting Bill) is the first entry.
@@ -203,11 +209,17 @@ def _switch_box(target_box: int) -> Generator:
     # Bill's PC menu
     if not (yield from _wait_for_any_text("CHANGE BOX")):
         raise BotModeError("Could not open the Pokémon storage system.")
+
+
+def _switch_box(target_box: int) -> Generator:
+    yield from open_storage_system()
     yield from select_menu_entry("CHANGE BOX")
 
     if context.rom.is_gen1:
         yield from _switch_box_gen1(target_box)
     else:
+        # Box list, then SWITCH / NAME / PRINT / QUIT for the chosen box.
+        yield from _choose_box_in_list(target_box)
         yield from _switch_box_gen2(target_box)
 
 
@@ -232,8 +244,7 @@ def _switch_box_gen1(target_box: int) -> Generator:
 
 
 def _switch_box_gen2(target_box: int) -> Generator:
-    # Box list, then SWITCH / NAME / PRINT / QUIT for the chosen box.
-    yield from _choose_box_in_list(target_box)
+    """Selects SWITCH in the menu of the chosen box and waits until the game has saved."""
     if not (yield from _wait_for_any_text("SWITCH")):
         raise BotModeError("The box menu did not open.")
     yield from select_menu_entry("SWITCH")

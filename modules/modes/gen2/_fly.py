@@ -33,6 +33,7 @@ from ._rematch_trainers import FLYPOINTS, Flypoint, has_visited_spawn
 from ._save import close_menus
 from ._util import tap_and_wait, wait_frames
 
+MOVE_CUT = 0x0F
 MOVE_FLY = 0x13
 # Bit of the Storm Badge in `wJohtoBadges`, which Fly needs outside of battle.
 STORM_BADGE_BIT = 5
@@ -179,8 +180,8 @@ def fly_to(flypoint: Flypoint) -> Generator[None, None, bool]:
     return False
 
 
-def select_field_move(move: str, party_index: int) -> Generator[None, None, bool]:
-    """Select a field move from the party menu in Crystal."""
+def open_party_member_menu(party_index: int) -> Generator[None, None, bool]:
+    """START → POKéMON → a party member, in Crystal. Opens the menu with its field moves, STATS and SWITCH."""
     yield from tap_and_wait("Start", 20)
     if not (yield from select_menu_entry("POKéMON")):
         return False
@@ -195,6 +196,17 @@ def select_field_move(move: str, party_index: int) -> Generator[None, None, bool
             break
         yield from tap_and_wait("Down" if cursor < party_index else "Up", 6)
     yield from tap_and_wait("A", 10)
+    for _ in range(60):
+        if find_text_on_screen("SWITCH") is not None:
+            return True
+        yield
+    return False
+
+
+def select_field_move(move: str, party_index: int) -> Generator[None, None, bool]:
+    """Select a field move from the party menu in Crystal."""
+    if not (yield from open_party_member_menu(party_index)):
+        return False
     # The submenu (FLY, STATS, SWITCH, ...) is drawn before it takes input, so select the move
     # until the submenu is gone.
     for _ in range(4):

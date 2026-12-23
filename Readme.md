@@ -25,7 +25,7 @@ Python and runs the games in `libmgba`, the mGBA emulator library. It's built on
 ## ✨ Highlights
 
 - 🎮 **Crystal, Gold, Silver, Yellow, Red and Blue.** Use the Gen 1 games for the Kanto starters and legendaries that Crystal doesn't have.
-- 🔎 **Bot modes** include Bug-Catching Contest, Safari Zone, Breeding, Spin, Training, Soft Resets, Catch and Check Stats, Mew Glitch, Fishing, Headbutt, Rock Smash, Money Maker, Start the Game and Manual.
+- 🔎 **Bot modes** include Bug-Catching Contest, Safari Zone, Breeding, Spin, Training, Soft Resets, Catch and Check Stats, Mew Glitch, Fishing, Headbutt, Rock Smash, Celebi, Money Maker, Start the Game and Manual.
 - 🎲 **Varied soft resets.** Each reset gets a fresh RNG state, so DVs don't repeat.
 - 🕐 **Time-of-day lock.** Hunt morning-only or night-only Pokémon at any hour.
 - 🥅 **Automatic catching.** The bot can weaken a shiny with False Swipe and sleep moves before it throws, handles
@@ -76,6 +76,7 @@ Python and runs the games in `libmgba`, the mGBA emulator library. It's built on
 | **Breeding** | ✅ | ❌ | Save facing the free Day-Care attendant on Route 34 with one parent already deposited. | Checks egg DVs when dropping off the second parent, then collects and hatches the shiny egg. [More](wiki/pages/Bot%20Modes.md#breeding-gen-2) |
 | **Safari Zone** | ❌ | ✅ | Start in Fuchsia City or at the Safari gate. Each visit costs ¥500. Rare shinies often flee. | Hunts in the chosen area, throws only Safari Balls and pays for another visit when needed. [More](wiki/pages/Bot%20Modes.md#safari-zone-gen-1) |
 | **Bug-Catching Contest** | ✅ | ❌ | Stand beside the National Park officer with a healthy lead and room for a catch. | Hunts a shiny or competes for a prize, verifies the team after judging and saves the catch. [More](wiki/pages/Bot%20Modes.md#bug-catching-contest-gen-2) |
+| **Celebi** | Crystal 1.0/1.1 | ❌ | Bring a Spearow, a Pokémon with Cut and Poké Balls. Box 12, 13 or 14 must be empty and never used. | Switches on the GS Ball event with a PC glitch, brings the ball to Kurt, then resets in front of the shrine until Celebi is shiny. No save states. [More](wiki/pages/Bot%20Modes.md#celebi-crystal) |
 | **Money Maker** | Crystal | ❌ | Start at Indigo Plateau with Surf, Fly and a strong party. | Repeats the Elite Four, buys medicine, and returns after wins or losses. The Hall of Fame saves automatically. [More](wiki/pages/Bot%20Modes.md#money-maker-crystal) |
 | **Start the Game** | Crystal | ❌ | **Use a fresh profile.** Replacing a save overwrites the old game. Set names and starter in `new_game.yml`. | Starts a new game, names the player and rival, picks the starter (soft resetting for a shiny), gets the Mystery Egg, trains to level 7, fights the rival, brings the egg to Prof. Elm, skips the catching tutorial, then saves and starts Spin next to Cherrygrove City. [More](wiki/pages/Bot%20Modes.md#-start-the-game-crystal) |
 | **Manual**      | ✅ | ✅ | Play yourself. | Watches and logs encounters. |
@@ -114,7 +115,7 @@ Python and runs the games in `libmgba`, the mGBA emulator library. It's built on
   `new_move` (`stop`, `cancel` or `learn_best`; the default `stop` pauses at every fifth move), `stop_evolution`
   and `banned_moves`. Training defaults to the lead. The optional `lowest_level` training strategy switches once
   at the start of ordinary wild battles. `switch_strategy` controls replacements after a faint or exhausted moves.
-- **Trainer battles** are automated during Start the Game, Money Maker, the Mew Glitch setup and active Crystal
+- **Trainer battles** are automated during Start the Game, Money Maker, Celebi, the Mew Glitch setup and active Crystal
   rematch rounds. Spin, Training, Fishing and Headbutt pause in Manual by default. Set `trainer_battles: fight` in
   `battle.yml` to let them battle with the whole party.
 - **Roaming Raikou and Entei** use the catch settings in English Crystal revisions 0 and 1 and English Gold

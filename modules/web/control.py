@@ -577,7 +577,7 @@ GOLD_SILVER_GAME_CODES = ("AAU", "AAX")
 GEN1_ONLY_MODE_FILES = ("safari.py", "catch_and_check.py", "fishing_gen1.py", "mew_glitch.py")
 GEN2_ONLY_MODE_FILES = ("bug_contest.py", "breeding.py", "fishing.py", "headbutt.py", "rock_smash.py")
 # Modes that follow Crystal's story (see `CRYSTAL_ONLY_BOT_MODES` in `modules/modes/gen2/__init__.py`.)
-CRYSTAL_ONLY_MODE_FILES = ("start_the_game.py", "money_maker.py")
+CRYSTAL_ONLY_MODE_FILES = ("start_the_game.py", "money_maker.py", "celebi.py")
 
 
 def active_profile(profiles_path: Path) -> str | None:
