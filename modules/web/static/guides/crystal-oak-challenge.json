@@ -58,7 +58,8 @@
       "MrPokemonsHouse"
      ],
      "notes": [
-      "Get the PokéGear, pick a starter from Professor Elm, visit Mr. Pokémon and bring the egg back. Then the challenge starts."
+      "Get the PokéGear, pick a starter from Professor Elm, visit Mr. Pokémon and bring the egg back. Then the challenge starts.",
+      "Shiny living dex: you only get one starter, so one shiny for now. Breed two more for its evolutions once you reach the Day-Care (part 3)."
      ],
      "flags": [
       {
@@ -88,7 +89,9 @@
            "name": "Meganium",
            "how": "Lv. 32"
           }
-         ]
+         ],
+         "one_until_part": 3,
+         "taken_flag": "EVENT_GAVE_MYSTERY_EGG_TO_ELM"
         },
         {
          "steps": [
@@ -103,7 +106,9 @@
            "name": "Typhlosion",
            "how": "Lv. 36"
           }
-         ]
+         ],
+         "one_until_part": 3,
+         "taken_flag": "EVENT_GAVE_MYSTERY_EGG_TO_ELM"
         },
         {
          "steps": [
@@ -118,7 +123,9 @@
            "name": "Feraligatr",
            "how": "Lv. 30"
           }
-         ]
+         ],
+         "one_until_part": 3,
+         "taken_flag": "EVENT_GAVE_MYSTERY_EGG_TO_ELM"
         }
        ]
       }
@@ -491,7 +498,8 @@
            "name": "Onix"
           }
          ],
-         "note": "In-game trade for a Bellsprout"
+         "note": "In-game trade for a Bellsprout. Never shiny: catch the shiny one in Union Cave (part 2)",
+         "shiny_from_part": 2
         }
        ]
       }
@@ -572,7 +580,8 @@
       "VioletPokecenter1F"
      ],
      "notes": [
-      "Keep the egg (and later Togepi) in the party so its happiness grows."
+      "Keep the egg (and later Togepi) in the party so its happiness grows.",
+      "Shiny living dex: there is only this one egg, so one shiny for now. Breed a second one at the Day-Care (part 3)."
      ],
      "flags": [
       {
@@ -592,7 +601,9 @@
            "name": "Togetic",
            "how": "Happiness"
           }
-         ]
+         ],
+         "one_until_part": 3,
+         "taken_flag": "EVENT_GOT_TOGEPI_EGG_FROM_ELMS_AIDE"
         }
        ]
       }
@@ -950,7 +961,8 @@
       "DayCare"
      ],
      "notes": [
-      "Catch a second Abra for the trade in Goldenrod. Get Picnicker Gina's number: she gives Leaf Stones."
+      "Catch a second Abra for the trade in Goldenrod. Get Picnicker Gina's number: she gives Leaf Stones.",
+      "Shiny living dex: with the Day-Care open, breed the shinies you can't catch: two more starters and a second Togepi."
      ],
      "groups": [
       {
@@ -1115,7 +1127,8 @@
            "how": "Lv. 28"
           }
          ],
-         "note": "In-game trade for an Abra"
+         "note": "In-game trade for an Abra. Never shiny: catch the shiny ones in Mt. Mortar (part 4)",
+         "shiny_from_part": 4
         },
         {
          "steps": [
@@ -1644,7 +1657,8 @@
            "how": "Lv. 30"
           }
          ],
-         "note": "In-game trade for a Krabby"
+         "note": "In-game trade for a Krabby. Never shiny: catch the shiny ones in the Rocket Hideout (part 5)",
+         "shiny_from_part": 5
         },
         {
          "steps": [
@@ -2087,7 +2101,8 @@
       "MahoganyTown"
      ],
      "notes": [
-      "Catch or beat the red Gyarados, then clear the Rocket Hideout with Lance. You get HM Whirlpool; also take TM Thief (it helps with the last Moon Stone later)."
+      "Catch or beat the red Gyarados, then clear the Rocket Hideout with Lance. You get HM Whirlpool; also take TM Thief (it helps with the last Moon Stone later).",
+      "Shiny living dex: the hideout has your shiny Voltorb (floor traps on B1F) and Electrode (the three in the generator room). Each is there only once, so save before every one and reset until it is shiny."
      ],
      "flags": [
       {
@@ -2382,7 +2397,8 @@
            "name": "Dodrio"
           }
          ],
-         "note": "In-game trade for a female Dragonair"
+         "note": "In-game trade for a female Dragonair. Never shiny: catch the shiny ones on Route 27 (part 8)",
+         "shiny_from_part": 8
         },
         {
          "steps": [
@@ -2394,7 +2410,8 @@
            "name": "Doduo",
            "how": "Breed with Ditto"
           }
-         ]
+         ],
+         "shiny_from_part": 8
         },
         {
          "steps": [
@@ -2452,7 +2469,8 @@
       "Route27*"
      ],
      "notes": [
-      "Cross the waterfall in Tohjo Falls. Ponyta is more common on Route 26."
+      "Cross the waterfall in Tohjo Falls. Ponyta is more common on Route 26.",
+      "Shiny living dex: Doduo lives on Routes 26 and 27, and Dodrio on Route 27. Catch the shiny ones here."
      ],
      "groups": [
       {
@@ -2765,7 +2783,7 @@
            "name": "Aerodactyl"
           }
          ],
-         "note": "In-game trade for a Chansey"
+         "note": "In-game trade for a Chansey. Never shiny: breed the shiny one with Ditto"
         }
        ]
       }

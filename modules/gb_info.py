@@ -254,15 +254,15 @@ def _box_slots(count: int, species: bytes, mons: bytes, nicknames: bytes, struct
     return slots
 
 
-def _gen2_boxes() -> tuple[int, list[dict]]:
+def _gen2_box_symbols() -> tuple[int, list[tuple[str, int]]]:
     """
+    :return: The index of the active box, and for each box the prefix of its symbols and its number of Pokémon.
+
     Crystal/Gold/Silver keep the active box in SRAM bank 1 (`sBox`); the other 13 boxes are in
     banks 2 and 3 (`sBox1`-`sBox14`), where the active box's copy is only updated when switching
     boxes, so it is read from `sBox` instead.
     """
     active_box_index = read_symbol("wCurBox", size=1)[0] & 0x0F
-    names = read_symbol("wBoxNames", size=14 * 9)
-    struct_length = 0x20
     boxes = []
     for box_index in range(14):
         prefix = "sBox" if box_index == active_box_index else f"sBox{box_index + 1}"
@@ -270,6 +270,16 @@ def _gen2_boxes() -> tuple[int, list[dict]]:
         if count > MONS_PER_BOX:
             # Uninitialised SRAM (a box that has never been used on a new save.)
             count = 0
+        boxes.append((prefix, count))
+    return active_box_index, boxes
+
+
+def _gen2_boxes() -> tuple[int, list[dict]]:
+    active_box_index, box_symbols = _gen2_box_symbols()
+    names = read_symbol("wBoxNames", size=14 * 9)
+    struct_length = 0x20
+    boxes = []
+    for box_index, (prefix, count) in enumerate(box_symbols):
         slots = _box_slots(
             count,
             read_symbol(f"{prefix}Species", size=MONS_PER_BOX),
@@ -280,6 +290,33 @@ def _gen2_boxes() -> tuple[int, list[dict]]:
         name = decode_string(names[box_index * 9 : (box_index + 1) * 9]) or f"BOX{box_index + 1}"
         boxes.append({"name": name, "wallpaper_id": None, "slots": slots})
     return active_box_index, boxes
+
+
+def get_shiny_species_held() -> list[str]:
+    """
+    The species name of every shiny in the party, the PC boxes and the Day-Care (Gen 2 only.) Eggs
+    are left out until they hatch.
+    """
+    from modules.pokemon_party import get_party
+
+    pokemon = list(get_party())
+    for prefix, count in _gen2_box_symbols()[1]:
+        if count == 0:
+            continue
+        species = read_symbol(f"{prefix}Species", size=MONS_PER_BOX)
+        mons = read_symbol(f"{prefix}Mons", size=MONS_PER_BOX * 0x20)
+        pokemon.extend(
+            PokemonGen2.from_party_struct(mons[index * 0x20 : (index + 1) * 0x20])
+            for index in range(count)
+            if species[index] != SPECIES_EGG
+        )
+    for flags_symbol, bit, struct_symbol in (
+        ("wDayCareMan", DAYCAREMAN_HAS_MON_F, "wBreedMon1"),
+        ("wDayCareLady", DAYCARELADY_HAS_MON_F, "wBreedMon2"),
+    ):
+        if read_symbol(flags_symbol, size=1)[0] & (1 << bit):
+            pokemon.append(PokemonGen2.from_party_struct(read_symbol(struct_symbol, size=0x20)))
+    return [entry.species_name for entry in pokemon if entry.is_shiny and not entry.is_egg]
 
 
 def _gen1_boxes() -> tuple[int, list[dict]]:

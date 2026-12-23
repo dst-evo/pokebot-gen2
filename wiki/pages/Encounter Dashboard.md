@@ -108,10 +108,26 @@ It has 10 parts, one per badge (then the Elite Four and Kanto). Each part lists 
 with the Pokémon to catch there, how each one evolves, the time of day it appears and short notes.
 
 The top card shows the **current step**: the part comes from your badges, and the step is the first
-place in that part with something still to do: a Pokémon not yet owned in the Pokédex, or a story
-step not done yet (such as getting HM Surf). It lists what is left there. It also shows how many
+place in that part with something still to do: a Pokémon not caught yet, shinies the shiny living dex
+still needs, or a story step not done yet (such as getting HM Surf). Evolving doesn't hold a step up:
+once everything in the part is caught, the steps go through what still has to evolve, and then through
+what earlier parts still have left, before the next badge. It lists what is
+left there. It also shows how many
 Pokémon you own against the guide's count for the end of the part, the map you're on and the time
 of day. Places from earlier parts that still have something to do are listed as **left behind**.
+
+It also follows a **shiny living dex**, with one shiny of every Pokémon, so each evolution stage needs its
+own. The top card counts how many you have up to the next badge, a ★ marks the shinies you have now (party,
+PC boxes and Day-Care), and each line says how many shinies it still needs before the next badge. A spare
+shiny counts for a later stage, as it can still evolve.
+
+The counts only ask for what is possible at that point, and prefer catching over breeding:
+
+- The game gives one starter and one Togepi, so each needs one shiny until the Day-Care opens (before
+  badge 3), or none if you kept one that isn't shiny. From then on the count includes the ones to breed for their evolutions.
+- Pokémon from in-game trades are never shiny. Onix, Machop, Voltorb, Doduo and Dodrio count from the part
+  where they can be caught; Aerodactyl can't be caught, so breed it.
+- Babies such as Pichu need one: their evolutions are caught.
 
 The progress needs the bot's HTTP server (`http.yml`) and a Gen 2 game; Gold and Silver work too,
 but the guide follows Crystal. Without it, the page still shows the guide. The guide's text is

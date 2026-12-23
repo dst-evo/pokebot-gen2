@@ -9,7 +9,16 @@ import re
 import unittest
 from pathlib import Path
 
-from modules.guide import compute_progress, current_part_index, guide_flags, load_guide, map_matches
+from modules.guide import (
+    JOHTO_BADGES,
+    KANTO_BADGES,
+    compute_progress,
+    current_part_index,
+    guide_flags,
+    load_guide,
+    map_matches,
+)
+from modules.living_dex import compute_living_dex
 
 BASE = Path(__file__).parent.parent
 EVENT_FLAGS = BASE / "modules" / "data" / "event_flags" / "crystal.txt"
@@ -117,14 +126,96 @@ class TestProgress(unittest.TestCase):
     def test_step_moves_on_as_pokemon_are_owned(self):
         flags = {"EVENT_GOT_A_POKEMON_FROM_ELM": True, "EVENT_GAVE_MYSTERY_EGG_TO_ELM": True}
         state = {"badges": [], "owned": ["Cyndaquil"], "flags": flags, "map": "Route29"}
-        # One starter of three is enough to pick, but the line must be fully evolved.
-        self.assertEqual(compute_progress(self.guide, state)["step"], "p1-new-bark")
+        # One starter of three is enough, and it doesn't have to evolve before the next step.
+        progress = compute_progress(self.guide, state)
+        self.assertEqual((progress["step"], progress["phase"]), ("p1-route-29", "catch"))
+        self.assertTrue(progress["sections"]["p1-new-bark"]["caught"])
+        self.assertFalse(progress["sections"]["p1-new-bark"]["done"])
         state["owned"] = ["Cyndaquil", "Quilava", "Typhlosion"]
         progress = compute_progress(self.guide, state)
         self.assertTrue(progress["sections"]["p1-new-bark"]["done"])
         self.assertEqual(progress["sections"]["p1-new-bark"]["lines_done"], 1)
-        self.assertEqual(progress["step"], "p1-route-29")
         self.assertEqual(progress["here"], ["p1-route-29"])
+
+    def test_story_steps_hold_a_step_up(self):
+        flags = {"EVENT_GOT_A_POKEMON_FROM_ELM": True, "EVENT_GAVE_MYSTERY_EGG_TO_ELM": False}
+        state = {"badges": [], "owned": ["Cyndaquil"], "flags": flags, "map": None}
+        self.assertEqual(compute_progress(self.guide, state)["step"], "p1-new-bark")
+
+    def test_step_waits_for_the_shinies_that_are_needed(self):
+        flags = {"EVENT_GOT_A_POKEMON_FROM_ELM": True, "EVENT_GAVE_MYSTERY_EGG_TO_ELM": True}
+        owned = ["Cyndaquil", "Pidgey", "Hoppip", "Sentret", "Hoothoot", "Rattata"]
+        shinies = ["Cyndaquil", *["Pidgey"] * 3, *["Hoppip"] * 3, *["Sentret"] * 2, *["Hoothoot"] * 2, "Rattata"]
+        state = {"badges": [], "owned": owned, "flags": flags, "map": None, "shinies": shinies}
+        progress = compute_progress(self.guide, state)
+        self.assertEqual(progress["step"], "p1-route-29")
+        self.assertEqual(progress["sections"]["p1-route-29"]["to_catch"], [{"name": "Rattata", "shinies": 1}])
+        state["shinies"] = [*shinies, "Rattata"]
+        self.assertEqual(compute_progress(self.guide, state)["step"], "p1-route-46")
+
+    def test_a_starter_kept_without_being_shiny_does_not_block(self):
+        flags = {"EVENT_GOT_A_POKEMON_FROM_ELM": True, "EVENT_GAVE_MYSTERY_EGG_TO_ELM": True}
+        state = {"badges": [], "owned": ["Cyndaquil"], "flags": flags, "map": None, "shinies": []}
+        progress = compute_progress(self.guide, state)
+        self.assertEqual(progress["step"], "p1-route-29")
+        self.assertEqual(progress["living_dex"]["needed"]["Cyndaquil"], 0)
+        # Until the egg is delivered there is still time to reset for a shiny one.
+        state["flags"] = flags | {"EVENT_GAVE_MYSTERY_EGG_TO_ELM": False}
+        to_catch = compute_progress(self.guide, state)["sections"]["p1-new-bark"]["to_catch"]
+        self.assertEqual(to_catch, [{"name": "Cyndaquil", "shinies": 1}])
+        # With the Day-Care open, it comes back as something left behind: three to breed.
+        state |= {"flags": flags, "badges": ["Zephyr", "Hive"]}
+        progress = compute_progress(self.guide, state)
+        self.assertIn("p1-new-bark", progress["behind"])
+        self.assertEqual(progress["living_dex"]["needed"]["Cyndaquil"], 3)
+
+    def test_evolving_comes_after_everything_is_caught(self):
+        evolved = {"Pidgeot", "Crobat"}
+        state = {"badges": [], "owned": required_names(self.guide, 1) - evolved, "flags": all_flags_set(self.guide)}
+        state["flags"]["EVENT_BEAT_ELITE_FOUR"] = False
+        progress = compute_progress(self.guide, state)
+        self.assertEqual((progress["step"], progress["phase"]), ("p1-route-29", "evolve"))
+        self.assertFalse(progress["goal_next"])
+
+    def test_one_covered_moon_stone_choice_is_enough(self):
+        badges = ["Zephyr", "Hive"]
+        flags = all_flags_set(self.guide) | {"EVENT_BEAT_ELITE_FOUR": False}
+        evolutions = {"Wigglytuff", "Nidoqueen", "Nidoking"}
+        owned = required_names(self.guide, 3) - evolutions
+        collection = compute_living_dex(self.guide, 3, [], owned, flags)["missing"]
+        shinies = [name for name in collection if name not in evolutions]
+        state = {"badges": badges, "owned": owned, "flags": flags, "map": None}
+        for spare in ("Jigglypuff", "Nidorina", "Nidorino"):
+            with self.subTest(spare):
+                progress = compute_progress(self.guide, state | {"shinies": [*shinies, spare]})
+                self.assertEqual((progress["step"], progress["phase"]), ("p3-stones", "evolve"))
+                dex = progress["living_dex"]
+                self.assertEqual((dex["have"], dex["missing"]), (dex["total"], []))
+                self.assertEqual(set(dex["needed"].values()), {0})
+        with self.subTest("evolved"):
+            evolved = state | {"owned": owned | {"Wigglytuff"}, "shinies": [*shinies, "Wigglytuff"]}
+            self.assertTrue(compute_progress(self.guide, evolved)["goal_next"])
+        with self.subTest("no spare yet: every option is open"):
+            needed = compute_progress(self.guide, state | {"shinies": shinies})["living_dex"]["needed"]
+            self.assertEqual([needed[name] for name in ("Jigglypuff", "Nidoran♀", "Nidoran♂")], [1, 1, 1])
+
+    def test_not_complete_while_something_is_left_behind(self):
+        badges = [*JOHTO_BADGES, *KANTO_BADGES]
+        flags = all_flags_set(self.guide)
+        owned = required_names(self.guide, 10)
+        shinies = compute_living_dex(self.guide, 10, [], owned, flags)["missing"]
+        state = {"badges": badges, "owned": owned, "flags": flags, "map": None}
+        with self.subTest("a shiny Pidgey is missing"):
+            progress = compute_progress(self.guide, state | {"shinies": [n for n in shinies if n != "Pidgey"]})
+            self.assertEqual((progress["part"], progress["step"]), ("part-10", "p1-route-29"))
+            self.assertEqual((progress["phase"], progress["goal_next"]), ("catch", False))
+            self.assertEqual(progress["behind"], ["p1-route-29"])
+        with self.subTest("a Pidgeot is not evolved"):
+            progress = compute_progress(self.guide, state | {"owned": owned - {"Pidgeot"}, "shinies": shinies})
+            self.assertEqual((progress["step"], progress["phase"]), ("p1-route-29", "evolve"))
+        with self.subTest("only the optional Celebi is missing"):
+            progress = compute_progress(self.guide, state | {"shinies": [n for n in shinies if n != "Celebi"]})
+            self.assertEqual((progress["step"], progress["goal_next"], progress["behind"]), (None, True, []))
 
     def test_part_done_points_at_the_badge(self):
         owned = required_names(self.guide, 1)
@@ -151,8 +242,12 @@ class TestProgress(unittest.TestCase):
         state = {"badges": badges, "owned": owned | {"Wigglytuff"}, "flags": flags, "map": None}
         progress = compute_progress(self.guide, state)
         self.assertEqual(progress["behind"], [])
-        self.assertEqual(progress["step"], "p5-tohjo")
-        state["owned"] = owned | {"Wigglytuff", "Nidoking"}
+        self.assertEqual(progress["step"], "p5-union-ruins")
+        # With the rest of the part caught, the Moon Stones are what is left.
+        state["owned"] = owned | {"Wigglytuff", "Natu", "Xatu", "Smeargle", "Lapras", "Mantine"}
+        progress = compute_progress(self.guide, state)
+        self.assertEqual((progress["step"], progress["phase"]), ("p5-tohjo", "evolve"))
+        state["owned"].add("Nidoking")
         self.assertEqual(compute_progress(self.guide, state)["step"], "p5-union-ruins")
 
     def test_optional_lines_do_not_block(self):

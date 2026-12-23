@@ -71,6 +71,8 @@
         .line .mon.missing img { filter: grayscale(1); opacity: .35; }
         .line .mon.ref { font-style: italic; font-weight: 400; color: var(--text-secondary); }
         .line .mon .tick { color: var(--good); font-size: 12px; margin-left: 2px; }
+        .line .mon .shiny { color: var(--shiny); font-size: 12px; margin-left: 2px; }
+        .shiny-need { white-space: nowrap; font-size: 11px; font-weight: 600; border-radius: 4px; padding: 0 6px; background: color-mix(in srgb, var(--shiny) 16%, transparent); color: var(--shiny); }
         .line .how { color: var(--text-secondary); font-size: 12px; white-space: nowrap; }
         .line .how::before { content: "→ "; }
         .line .how::after { content: " →"; }
@@ -115,6 +117,12 @@
                 <div class="progress"><div id="kpi-owned-bar" style="width: 0"></div></div>
                 <div class="sub" id="kpi-owned-sub"></div>
             </div>
+            <div class="kpi" id="kpi-shiny-box" hidden>
+                <div class="label">Shiny living dex</div>
+                <div class="value" id="kpi-shiny">–</div>
+                <div class="progress"><div id="kpi-shiny-bar" style="width: 0"></div></div>
+                <div class="sub">One shiny of each, up to the next badge</div>
+            </div>
             <div class="kpi">
                 <div class="label">Where the player is</div>
                 <div class="value" style="font-size: 18px" id="kpi-map">–</div>
@@ -157,6 +165,16 @@
         return status && status.available ? status.progress : null;
     }
 
+    /** The shiny living dex counts, or null (no save loaded, or a bot that doesn't send them yet.) */
+    function livingDex() {
+        return progress()?.living_dex ?? null;
+    }
+
+    /** The part that the current step is in: an earlier one if only things left behind are left to do. */
+    function stepPartId(p) {
+        return p.step ? findSection(p.step).part.id : p.part;
+    }
+
     function ownedSet() {
         return new Set(status && status.available ? status.state.owned : []);
     }
@@ -190,14 +208,24 @@
         return sprite(name === "Unown" ? "Unown (A)" : name);
     }
 
-    function monChip(name) {
-        return `<span class="mon">${monSprite(name)}${escapeHtml(name)}</span>`;
+    function monChip(name, shinies = 0) {
+        const star = shinies ? ` <span class="shiny-need" title="Shinies still needed before the next badge">★ ${shinies}</span>` : "";
+        return `<span class="mon">${monSprite(name)}${escapeHtml(name)}${star}</span>`;
     }
 
     // --- The "current step" card -----------------------------------------------------------
 
+    function renderShinies() {
+        const dex = livingDex();
+        $("kpi-shiny-box").hidden = !dex;
+        if (!dex) return;
+        $("kpi-shiny").textContent = `${dex.have} / ${dex.total}`;
+        $("kpi-shiny-bar").style.width = `${100 * dex.have / dex.total}%`;
+    }
+
     function renderNow() {
         const p = progress();
+        renderShinies();
         const owned = ownedSet();
         if (!p) {
             $("now-eyebrow").textContent = "Current step";
@@ -218,14 +246,24 @@
         const part = guide.parts.find(x => x.id === p.part);
         $("now-eyebrow").textContent = `Part ${part.number} of ${guide.parts.length} · ${part.title}`;
         if (p.step) {
-            const {section} = findSection(p.step);
-            $("now-title").innerHTML = `<a href="#${escapeHtml(section.id)}" data-part="${escapeHtml(part.id)}">${escapeHtml(section.title)}</a>`;
+            const {section, part: stepPart} = findSection(p.step);
+            const steps = stepPart.sections.filter(s => p.sections[s.id].trackable);
+            const where = stepPart.id === part.id ? "in this part" : `in part ${stepPart.number}`;
+            $("now-title").innerHTML = `<a href="#${escapeHtml(section.id)}" data-part="${escapeHtml(stepPart.id)}">${escapeHtml(section.title)}</a>`;
             const sp = p.sections[section.id];
             const here = sp.here ? ` · <span class="pill here">You are here</span>` : "";
-            $("now-sub").innerHTML = `Step ${part.sections.filter(s => p.sections[s.id].trackable).findIndex(s => s.id === section.id) + 1} of ${part.sections.filter(s => p.sections[s.id].trackable).length} in this part`
-                + (sp.lines_total ? ` · ${sp.lines_done} of ${sp.lines_total} done` : "") + here;
+            const evolving = p.phase === "evolve";
+            // A bot that has not been restarted since an update does not send `to_catch` yet.
+            const catching = !evolving && Boolean(sp.to_catch);
+            const intro = stepPart.id !== part.id ? `Part ${part.number} is finished, but this was left behind. `
+                : evolving ? "Everything in this part is caught: now evolve. " : "";
+            $("now-sub").innerHTML = `${intro}Step ${steps.findIndex(s => s.id === section.id) + 1} of ${steps.length} ${where}`
+                + (sp.lines_total ? ` · ${sp.lines_done} of ${sp.lines_total} fully evolved` : "") + here;
             const todo = [];
-            for (const entry of missingInSection(section, owned)) {
+            for (const entry of catching ? sp.to_catch : []) {
+                todo.push(entry.choice ? `<span class="task">${escapeHtml(entry.choice)}</span>` : monChip(entry.name, entry.shinies));
+            }
+            for (const entry of catching ? [] : missingInSection(section, owned)) {
                 if (typeof entry === "string") todo.push(monChip(entry));
                 else todo.push(`<span class="task">${escapeHtml(entry.choice)}: ${entry.left} left</span>`);
             }
@@ -288,7 +326,7 @@
                 <span class="n">${mark}${part.number}</span><span class="t">${escapeHtml(part.title)}</span></button>`;
         }).join("");
         $("stepper").querySelectorAll("button").forEach(button => button.addEventListener("click", () => {
-            const isCurrent = p && button.dataset.part === p.part;
+            const isCurrent = p && button.dataset.part === stepPartId(p);
             showPart(button.dataset.part, isCurrent);
         }));
     }
@@ -301,15 +339,31 @@
         return when.map(time => `<span class="time${time === now ? " now" : ""}">${TIME_LABEL[time]}</span>`).join("");
     }
 
+    /** How many shinies this line still needs. What another line's Pokémon evolves into is counted there. */
+    function shiniesNeeded(line, dex) {
+        const [first, second] = line.steps;
+        if (!first.ref) return dex.needed[first.name];
+        return second.how.startsWith("Breed") && dex.missing.includes(second.name) ? 1 : 0;
+    }
+
+    function shiniesNeededHtml(line, dex) {
+        const needed = dex ? shiniesNeeded(line, dex) : 0;
+        if (!needed) return "";
+        return `<span class="shiny-need" title="Shinies still needed before the next badge">★ ${needed} needed</span>`;
+    }
+
     function lineHtml(line, owned, chosen) {
+        const dex = livingDex();
         const chain = line.steps.map((step, index) => {
             const has = owned.has(step.name);
             const classes = ["mon", step.ref ? "ref" : (has ? "owned" : "missing")];
             const how = index > 0 ? `<span class="how">${escapeHtml(step.how)}</span>` : "";
             const tick = has && !step.ref ? '<span class="tick" title="Owned">✓</span>' : "";
-            return `${how}<span class="${classes.join(" ")}">${monSprite(step.name)}${escapeHtml(step.name)}${tick}</span>`;
+            const star = dex && dex.held[step.name] && !step.ref ? '<span class="shiny" title="You have a shiny one">★</span>' : "";
+            return `${how}<span class="${classes.join(" ")}">${monSprite(step.name)}${escapeHtml(step.name)}${tick}${star}</span>`;
         }).join("");
         const extra = [
+            shiniesNeededHtml(line, dex),
             timesHtml(line.when),
             line.count ? `<span class="time" title="Catch this many">×${line.count}</span>` : "",
             line.note ? `<span class="note">${escapeHtml(line.note)}</span>` : "",
@@ -327,6 +381,7 @@
         const pills = [];
         if (isCurrent) pills.push('<span class="pill current">▶ Current step</span>');
         if (sp && sp.done) pills.push('<span class="pill done">✓ Done</span>');
+        else if (sp && sp.caught) pills.push('<span class="pill done" title="Some still have to evolve">✓ Caught</span>');
         if (isBehind) pills.push('<span class="pill behind">Left behind</span>');
         if (sp && !sp.trackable && !section.groups) pills.push('<span class="pill info">Info</span>');
         if (sp && sp.here) pills.push('<span class="pill here">You are here</span>');
@@ -368,7 +423,7 @@
         const part = guide.parts.find(x => x.id === viewing) || guide.parts[0];
         const owned = ownedSet();
         const p = progress();
-        const isCurrent = p && p.part === part.id;
+        const isCurrent = p && stepPartId(p) === part.id;
         const goalPill = isCurrent && p.goal_next ? ' <span class="pill current">▶ Next</span>' : "";
         $("part").innerHTML = `
             <div class="part-head">
@@ -385,7 +440,7 @@
         const back = $("back-to-current");
         if (back) back.addEventListener("click", event => {
             event.preventDefault();
-            showPart(p.part, true);
+            showPart(stepPartId(p), true);
             if (p.step) scrollToSection(p.step);
         });
     }
@@ -421,7 +476,7 @@
             if (target.step) setTimeout(() => scrollToSection(target.step), 50);
         } else {
             followCurrent = true;
-            viewing = progress()?.part ?? viewing;
+            viewing = progress() ? stepPartId(progress()) : viewing;
         }
     }
 
@@ -442,17 +497,17 @@
         $("credits").innerHTML = `
             Based on <a href="${escapeHtml(guide.source)}" target="_blank" rel="noopener" style="color: var(--accent)">${escapeHtml(guide.author)}'s Professor Oak Challenge guide</a>, summarised.
             <ul>${guide.rules.map(rule => `<li>${escapeHtml(rule)}</li>`).join("")}</ul>
-            Times of day: ${escapeHtml(times)}. The step is worked out from the badges, the Pokédex's owned Pokémon and a few story flags.`;
+            Times of day: ${escapeHtml(times)}. The step is worked out from the badges, the Pokédex's owned Pokémon, the shinies you have and a few story flags.`;
     }
 
     function render() {
         const p = progress();
-        if (p && (followCurrent || viewing === null)) viewing = p.part;
+        if (p && (followCurrent || viewing === null)) viewing = stepPartId(p);
         if (viewing === null) viewing = localStorage.getItem(VIEW_STORAGE_KEY) || guide.parts[0].id;
         renderNow();
         renderStepper();
         renderPart();
-        if (p && p.step && !scrolledToStep && viewing === p.part) {
+        if (p && p.step && !scrolledToStep && viewing === stepPartId(p)) {
             scrolledToStep = true;
             if (p.sections[p.step]) setTimeout(() => scrollToSection(p.step), 50);
         }

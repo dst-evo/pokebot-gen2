@@ -433,7 +433,11 @@ def http_server(host: str, port: int) -> web.AppRunner:
           description: >
             Where the player is in the dashboard's walkthrough guide (`/dashboard/guide`, Mewlax's
             Professor Oak Challenge for Pokémon Crystal): badges, owned Pokémon, the event flags the
-            guide looks at, the current map, and from those the current part and step. The guide's
+            guide looks at, the current map, and from those the current part and step.
+            `progress.living_dex` is the shiny living dex up to the next badge: `needed` (species
+            name -> how many more shinies of it are of use), `missing` (species wanted by now that
+            have no shiny), `have`, `total` and `held` (the shinies in the party, boxes and
+            Day-Care); null until a save is loaded. The guide's
             text is `/static/guides/crystal-oak-challenge.json`. Gen 2 games only; otherwise
             `available` is false.
           responses:
