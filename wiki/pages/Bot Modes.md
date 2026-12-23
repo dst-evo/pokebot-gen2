@@ -192,13 +192,21 @@ Route 25 Youngster with the level 17 Slowpoke unbeaten. The mode checks both tra
   the values that determine which Pokémon appears and at what level.
 - Bring plenty of balls other than Master Balls and make room in the party or the active PC box.
 
-The bot creates the **BeforeMewGlitch** emulator state just before stepping into the Cooltrainer's view. It opens START
-on that step, uses Teleport, then walks back across Nugget Bridge to beat the Youngster. It checks that Slowpoke left
-the values for a level 7 Mew. If the setup fails after the first state was created, restore **BeforeMewGlitch** to try again.
+The hunt works like on a real Game Boy: the bot only uses the game's own save and never loads an emulator save state.
 
-Returning to Route 24 opens START automatically. The bot creates the **MewMenu** state there. It closes the menu,
-logs each encounter and reloads a checkpoint at the menu after each ordinary Mew. The wait before closing the menu
-varies each time. To resume the hunt, load **MewMenu** and select **Mew Glitch** again. An in-game save loses the glitch.
+1. The bot beats the other trainers on the way, heals the party in Cerulean City if needed and stands one tile outside the
+   Cooltrainer's view. There it **saves in the game. This overwrites your existing in-game save.**
+2. It resets and continues from that save, steps into the Cooltrainer's view, opens START on that step and uses Teleport.
+3. It walks back across Nugget Bridge, beats the Youngster and checks that Slowpoke left the values for a level 7 Mew.
+4. Returning to Route 24 opens START automatically. Closing the menu starts the battle with Mew.
+5. If the Mew is not shiny, the bot logs it and starts again at step 2. A reset loses the glitch, so the setup has to be
+   repeated every time. One attempt takes about two minutes at normal speed.
+
+A lost battle or a failed setup also starts again from the save. After five failures in a row the bot switches to Manual.
+If the bot is stopped during an attempt, select **Mew Glitch** again: it continues from the same save. It only resets if
+the trainer and all Pokémon in the party and the active box match that save, so an unsaved Pokémon is not lost.
+A Pokémon that would learn a fifth move in the Slowpoke battle pauses every attempt unless `new_move` is set to `cancel`
+or `learn_best`.
 
 Gen 1 has no shiny animation. Once Mew's DVs qualify as shiny in Gen 2, the bot follows the normal catch settings.
 Custom catch filters don't apply to this hunt.

@@ -59,13 +59,13 @@ class TestModesNeedALoadedSave(unittest.TestCase):
         from modules.modes import BotModeError
         from modules.modes.gen2 import _util, get_gen1_bot_modes, get_gen2_bot_modes
 
-        # Soft Resets and Catch and Check Stats load the save themselves, and Start the Game starts a new one.
+        # Soft Resets, Catch and Check Stats and Mew Glitch can load the save themselves, and Start the Game starts a new one.
         modes = {
             mode
             for mode in [*get_gen2_bot_modes(), *get_gen1_bot_modes()]
-            if mode.name() not in ("Soft Resets", "Catch and Check Stats", "Start the Game")
+            if mode.name() not in ("Soft Resets", "Catch and Check Stats", "Mew Glitch", "Start the Game")
         }
-        self.assertEqual(len(modes), 11)
+        self.assertEqual(len(modes), 10)
         # The check comes first, before the mode reads the party (which is still empty.)
         with mock.patch.object(_util, "game_has_started", return_value=False):
             for mode in modes:

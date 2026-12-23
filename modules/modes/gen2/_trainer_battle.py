@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from typing import Generator
 
+from modules.battle_state import BattleOutcome
 from modules.context import context
 from modules.memory import read_symbol
 from modules.modes._interface import BotModeError
@@ -165,6 +166,11 @@ def fight_trainer_battle(*, recover: bool = False, use_items: bool = True) -> Ge
                 if any(
                     m and pp & 0x3F and m != battle._get_disabled_move_id() for m, pp in zip(active.moves, active.pp)
                 ):
+                    mode = context.bot_mode_instance
+                    if getattr(mode, "starts_over_after_loss", False):
+                        # The mode resets the game anyway, so the battle need not be played to its end.
+                        mode.on_trainer_battle_ended(BattleOutcome.Lost)
+                        return
                     raise BotModeError(
                         "No effective attacks left. Remaining PP prevents Struggle. Choose a move in Manual."
                     )
