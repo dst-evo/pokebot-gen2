@@ -175,6 +175,7 @@ class NewGame(BaseConfig):
     starter: Literal["Cyndaquil", "Totodile", "Chikorita"] = "Cyndaquil"
     shiny_starter: bool = True
     starter_level: Annotated[int, Field(ge=5, le=100)] = 7
+    trainers_before_hunt: Literal["none", "phone", "all"] = "phone"
     catching_route: Literal["Route 29", "Route 30"] = "Route 29"
     then: Literal["Spin", "Manual"] = "Spin"
 

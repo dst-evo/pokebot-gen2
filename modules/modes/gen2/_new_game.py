@@ -23,6 +23,7 @@ from ._menus import (
     screen_text_contains,
     select_menu_entry,
 )
+from ._mart import is_mart_menu_visible
 from ._navigation import player_can_move
 from ._util import get_battle_mode, press_and_wait, tap_and_wait, wait_frames
 
@@ -172,6 +173,9 @@ def answer_for_question() -> bool:
         return False
     if screen_text_contains("Daylight", "Saving Time"):
         return context.config.new_game.daylight_saving_time
+    # A purchase that was under way when the bot was restarted: '1 POKé BALL(S) will be ¥200.'
+    if screen_text_contains("will be") and screen_text_contains("¥"):
+        return False
     # The catching tutorial on Route 29: 'Would you like me to show you how to catch #MON?'
     if screen_text_contains("catch"):
         return False
@@ -245,6 +249,11 @@ def handle_screen() -> Generator[None, None, bool]:
 
     if is_yes_no_menu_visible():
         yield from answer_yes_no(answer_for_question())
+        return True
+
+    if is_mart_menu_visible():
+        # Only after a restart in the middle of a purchase. The bot starts it again from the counter.
+        yield from press_and_wait("B", 6)
         return True
 
     # 'Are you a boy? Or are you a girl?'

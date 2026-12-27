@@ -8,7 +8,8 @@
 your phone can be fought again every day, and that prize money buys more balls. The rematch round does this for you
 while you hunt, and only as much as you need: it fights for money while you are short of it.
 
-It works with **Spin**, **Training**, **Fishing** and **Headbutt**.
+It works with **Spin**, **Training**, **Fishing** and **Headbutt**. [Start the Game](Bot%20Modes.md#trainers-first)
+collects the first two numbers and turns the round on for its profile.
 
 ## When the bot needs money
 
@@ -88,7 +89,7 @@ reward × the level of the trainer's last Pokémon.
 | Hiker Parry | Route 45 | Friday day | Elite Four, Power Plant | 928 / 1056 / 1216 | — |
 | Picnicker Erin | Route 46 | Saturday night | Elite Four, Power Plant | 320 / 640 / 720 | — |
 
-Before Falkner only Joey can be reached on foot: Alan stands behind Sudowoodo, and Erin is on the part of Route 46
+Before Falkner only Joey and Wade can be reached on foot: Alan stands behind Sudowoodo, and Erin is on the part of Route 46
 that is reached from Route 45 or through Dark Cave.
 
 ## When things go wrong

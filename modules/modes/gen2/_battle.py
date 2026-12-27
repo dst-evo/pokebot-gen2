@@ -306,6 +306,8 @@ def _handle_yes_no_question() -> Generator[None, None, bool]:
 
     if find_text_on_screen("make room") is not None:
         action = context.config.battle.new_move
+        if action == "stop" and getattr(context.bot_mode_instance, "learns_moves_by_itself", False):
+            action = "learn_best"
         if action == "stop":
             context.message = "A Pokémon wants to learn a new move, switching to manual mode (`new_move: stop`.)"
             return False

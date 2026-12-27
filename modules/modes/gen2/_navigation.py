@@ -42,6 +42,16 @@ from ._util import (
 MAX_FAILED_STEPS = 12
 # How long to wait for a text box or script to end before giving up.
 MAX_WAITING_FRAMES = 3600
+# How often to follow a person who is somewhere else once the player gets there.
+MAX_WALKS_TO_OBJECT = 3
+# Crystal's `wObjectStructs` (`constants/map_object_constants.asm`): the people on screen right now.
+OBJECT_STRUCT_SIZE = 40
+NUMBER_OF_OBJECT_STRUCTS = 13
+OBJECT_MAP_OBJECT_INDEX = 0x01
+OBJECT_MAP_X = 0x10
+OBJECT_MAP_Y = 0x11
+# Object coordinates count from 4 tiles outside of the map.
+OBJECT_COORDINATE_OFFSET = 4
 
 
 def player_can_move() -> bool:
@@ -235,6 +245,29 @@ def direction_towards(start: Coordinates, target: Coordinates) -> Direction | No
     return None
 
 
+def get_object_position(map_key: MapKey, coordinates: Coordinates) -> Coordinates:
+    """
+    :param coordinates: The position that the map's `object_event` gives a person.
+    :return: Where that person is now. A trainer who walked up to the player stays there until the map is loaded
+             again. People who are out of sight are where the map puts them.
+    """
+    if not context.rom.is_crystal or get_current_position()[0] != map_key:
+        return coordinates
+    positions = [(x, y) for x, y, _ in get_gb_map(map_key).objects]
+    if coordinates not in positions:
+        return coordinates
+    # The player is the first of the map's objects.
+    object_index = positions.index(coordinates) + 1
+    structs = read_symbol("wObjectStructs", size=OBJECT_STRUCT_SIZE * NUMBER_OF_OBJECT_STRUCTS)
+    for start in range(OBJECT_STRUCT_SIZE, len(structs), OBJECT_STRUCT_SIZE):
+        if structs[start] != 0 and structs[start + OBJECT_MAP_OBJECT_INDEX] == object_index:
+            return (
+                structs[start + OBJECT_MAP_X] - OBJECT_COORDINATE_OFFSET,
+                structs[start + OBJECT_MAP_Y] - OBJECT_COORDINATE_OFFSET,
+            )
+    return coordinates
+
+
 def talk_to_object(map_key: MapKey, coordinates: Coordinates, description: str, **navigation_options) -> Generator:
     """
     Walks to a tile next to a person standing at `coordinates` (an `object_event`'s position, as in
@@ -243,14 +276,20 @@ def talk_to_object(map_key: MapKey, coordinates: Coordinates, description: str, 
 
     :param navigation_options: Passed on to `navigate_to()`, such as `avoid_tiles`.
     """
-    yield from navigate_to(
-        lambda node: is_next_to(node, map_key, coordinates),
-        description,
-        avoid_encounters=True,
-        **navigation_options,
-    )
-    _, position = get_current_position()
-    direction = direction_towards(position, coordinates)
+    direction = None
+    for _ in range(MAX_WALKS_TO_OBJECT):
+        # On the way there, a trainer may see the player and walk up to them.
+        current_coordinates = get_object_position(map_key, coordinates)
+        yield from navigate_to(
+            lambda node, target=current_coordinates: is_next_to(node, map_key, target),
+            description,
+            avoid_encounters=True,
+            **navigation_options,
+        )
+        _, position = get_current_position()
+        direction = direction_towards(position, get_object_position(map_key, coordinates))
+        if direction is not None:
+            break
     if direction is None:
         raise BotModeError(f"Could not get next to {description}.")
     yield from face_direction(direction)

@@ -405,16 +405,18 @@ The bot plays the start of the game until you can catch Pokémon:
 5. Heals and **fights the rival**. Losing is fine, the game goes on either way.
 6. Walks back to New Bark Town, **names the rival** when the police officer in Elm's lab asks for the thief's name,
    **brings the egg to Prof. Elm** and gets the Poké Balls from his aide.
-7. On Route 29, answers NO when the man there offers the **catching tutorial**, then walks to the grass next to
-   Cherrygrove City (`catching_route`: Route 29 or Route 30), **saves** and starts **Spin** there (or switches to
-   Manual with `then: Manual`).
+7. On Route 29, answers NO when the man there offers the **catching tutorial**.
+8. **Beats the first trainers and gets their phone numbers** before any hunting, then buys Poké Balls with the money
+   (see [Trainers first](#trainers-first)).
+9. Walks to the grass next to Cherrygrove City (`catching_route`: Route 29 or Route 30), **saves** and starts **Spin**
+   there with the [rematch round](#-rematch-round-crystal) turned on (or switches to Manual with `then: Manual`).
 
 Wild Pokémon on the way are run from, unless they are shiny or match a custom catch filter: those are caught
 with the Poké Balls once there are any (before that, or with `auto_catch: false`, the bot switches to Manual
 mode). Phone calls and other texts are confirmed.
 
-**How long it takes:** without the shiny starter, the whole run takes about 150,000 frames (about 40 minutes at
-1×). A shiny starter is 1 in 8,192 per reset, and a reset takes about 2,100 frames (35 seconds at 1×), so it takes
+**How long it takes:** without the shiny starter, the whole run takes about 120,000 frames (about 33 minutes at
+1×), and about 20 minutes more with `trainers_before_hunt: all`. A shiny starter is 1 in 8,192 per reset, and a reset takes about 2,100 frames (35 seconds at 1×), so it takes
 thousands of resets on average: start it well ahead of time, or set `shiny_starter: false` for a stream that
 should start right away.
 
@@ -428,6 +430,7 @@ should start right away.
 | `starter`             | `Cyndaquil` | `Cyndaquil`, `Totodile` or `Chikorita`. |
 | `shiny_starter`       | `true`      | Soft reset until the starter is shiny or matches a custom catch filter. |
 | `starter_level`       | `7`         | Train the starter to this level before the rival battle. |
+| `trainers_before_hunt`| `phone`     | Which trainers to beat before the hunt: `phone`, `all` or `none`. See below. |
 | `catching_route`      | `Route 29`  | `Route 29` or `Route 30`, the grass next to Cherrygrove City. |
 | `then`                | `Spin`      | `Spin` or `Manual`, once the bot is in the grass. |
 
@@ -444,6 +447,31 @@ The search ends in the fifth round on average, after about 75 minutes of game ti
 
 The ID decides which trees are good for Headbutt and which numbers win the Lucky Number Show. It has no effect on
 shinies. To turn the search off, leave `trainer_id` empty: `false` or `off` is refused.
+
+### Trainers first
+
+| `trainers_before_hunt` | Trainers | Prize money |
+|---|---|---|
+| `phone` | Joey, Mikey and Don on Route 30, Wade on Route 31. Joey and Wade give their numbers. | ₽208 |
+| `all` | Also the seven in Sprout Tower and the two in Violet City's gym. | ₽1,808 |
+| `none` | Nobody. The hunt starts with Prof. Elm's five Poké Balls. | – |
+
+Once Mom calls on Route 31 and the bot agrees to her saving money, she keeps a quarter of each prize (her savings buy
+the Moon Stone later on). Most of the money for the first Poké Balls is the ₽3,000 you start with, so the bot takes
+care not to black out, which costs half of it:
+
+- The starter is trained to three levels above each trainer's strongest Pokémon, and two levels more after each loss.
+  After three failed attempts the bot goes on without that trainer.
+- It heals when the starter is below half of its HP or has a status problem.
+- It buys an Antidote before Wade, whose Weedle can poison the starter.
+
+Afterwards it buys Poké Balls up to `poke_balls_target` in [`rematch.yml`](Configuration%20-%20Rematch%20Round.md),
+and turns the rematch round on in the profile's own `rematch.yml` (other profiles keep their setting).
+
+Falkner is not fought, so a Professor Oak Challenge stays possible. Until he is beaten, Joey and Wade are the only
+trainers in reach who fight rematches, and they pay just ₽64 and ₽32 each time.
+
+A level-up move never pauses this mode: with `new_move: stop`, it picks moves like `learn_best`.
 
 ## 📞 Rematch round (Crystal)
 

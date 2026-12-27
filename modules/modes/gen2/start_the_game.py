@@ -1,6 +1,6 @@
 """
 'Start the Game': starts a new game of Pokémon Crystal and plays it until the player can catch
-Pokémon, for the start of a stream.
+Pokémon and has earned some money for Poké Balls, for the start of a stream.
 
  1. New game: picks the gender, sets the clock to this computer's time, names the player.
  2. Walks to Prof. Elm's lab (Mom hands over the Pokégear on the way.)
@@ -10,7 +10,10 @@ Pokémon, for the start of a stream.
  6. Fights the rival in Cherrygrove City on the way back.
  7. Names the rival (when the officer asks) and brings the egg to Prof. Elm.
  8. Gets the Poké Balls from Elm's aide and declines the catching tutorial on Route 29.
- 9. Walks into the grass next to Cherrygrove City, saves and hands over to the Spin mode.
+ 9. Beats the trainers that `trainers_before_hunt` asks for, gets the phone numbers of those who
+    fight rematches and buys Poké Balls (see `_trainer_tour.py`.)
+10. Walks into the grass next to Cherrygrove City, saves and hands over to the Spin mode, with the
+    rematch round turned on if step 9 was.
 
 The settings are in `new_game.yml`. Every step is chosen from the game's own progress (event flags
 and map scenes), so the mode can be stopped and started again at any point and carries on from
@@ -29,9 +32,9 @@ from modules.map_gb import Direction, MapKey, NoPathFound, PathNode, find_path, 
 from modules.memory import game_has_started, get_event_flag, read_symbol
 from modules.modes._interface import BattleAction, BotMode, BotModeError
 from ._menus import find_text_on_screen, get_cursor_row_for_column, move_cursor_to_row, select_menu_entry
-from ._navigation import face_direction, navigate_to, player_can_move
+from ._navigation import current_node, face_direction, navigate_to, path_length_to, player_can_move
 from ._new_game import play_through_script
-from ._party import get_lead, lead_needs_healing, party_is_fully_healed
+from ._party import get_lead, party_is_fully_healed
 from ._pokecenter import heal_in_pokemon_center
 from ._save import close_menus, save_game
 from ._soft_reset import mash_button, soft_reset_to_overworld
@@ -57,6 +60,14 @@ from ._trainer_id import (
     choose_new_game_with_trainer_id,
     read_trainer_id,
 )
+from ._trainer_tour import (
+    SPROUT_TOWER_1F,
+    SPROUT_TOWER_2F,
+    SPROUT_TOWER_3F,
+    TrainerTour,
+    lead_is_too_weak_to_fight,
+    turn_on_rematch_round,
+)
 from ._util import get_battle_mode, is_script_running, tap_and_wait, wait_frames
 from .soft_resets import read_gift_pokemon_when_complete
 from .spin import Gen2SpinMode
@@ -67,10 +78,12 @@ NEW_BARK_TOWN: MapKey = (24, 4)
 ELMS_LAB: MapKey = (24, 5)
 PLAYERS_HOUSE_1F: MapKey = (24, 6)
 ROUTE_30: MapKey = (26, 1)
+ROUTE_36: MapKey = (10, 3)
 CHERRYGROVE_CITY: MapKey = (26, 3)
 MR_POKEMONS_HOUSE: MapKey = (26, 10)
-# The New Bark and Cherrygrove map groups: everything this mode walks through, with its houses.
-STORY_MAP_GROUPS = (24, 26)
+# The New Bark, Cherrygrove and Violet map groups and Sprout Tower: everything this mode walks through, with its houses.
+STORY_MAP_GROUPS = (24, 26, 10)
+STORY_DUNGEONS = (SPROUT_TOWER_1F, SPROUT_TOWER_2F, SPROUT_TOWER_3F)
 
 # Map scenes (the order of `scene_script`s in each map's script in pokecrystal's `maps/`.)
 SCENE_PLAYERSHOUSE1F_MEET_MOM = 0
@@ -160,6 +173,8 @@ def grass_directions(spot_map: MapKey, spot: tuple[int, int]) -> list[str]:
 class Gen2StartTheGameMode(BotMode):
     # The rival battle (and any trainer that spots the player on the way) is fought.
     fights_trainer_battles = True
+    # A fifth move does not pause the opening, `new_move: stop` counts as `learn_best` here.
+    learns_moves_by_itself = True
 
     @staticmethod
     def name() -> str:
@@ -176,6 +191,7 @@ class Gen2StartTheGameMode(BotMode):
         self._resume_starter = False
         self._training = False
         self._needs_healing = False
+        self._tour = TrainerTour(train=self._train_for_tour)
 
     # -----------------------------------------------------------------------------------------
     # Battles
@@ -189,13 +205,16 @@ class Gen2StartTheGameMode(BotMode):
             # Runs away, unless it is a shiny (or matches a custom catch filter.)
             return handle_encounter(encounter)
         action = handle_encounter(encounter, enable_auto_battle=True)
-        if action is BattleAction.Fight and lead_needs_healing():
+        if action is BattleAction.Fight and lead_is_too_weak_to_fight():
             return BattleAction.RunAway
         return action
 
     def on_battle_ended(self, outcome) -> None:
-        if self._training and lead_needs_healing():
+        if self._training and lead_is_too_weak_to_fight():
             self._needs_healing = True
+
+    def on_trainer_battle_ended(self, outcome) -> None:
+        self._tour.on_trainer_battle_ended(outcome)
 
     # -----------------------------------------------------------------------------------------
     # Main loop
@@ -275,7 +294,7 @@ class Gen2StartTheGameMode(BotMode):
         yield from soft_reset_to_overworld()
 
     def _next_step(self) -> Generator | None:
-        """:return: What to do next, from how far the story has got. `None` once there are Poké Balls."""
+        """:return: What to do next, from how far the story has got. `None` once the hunt can start."""
         map_key, _ = get_current_position()
         lead = get_lead()
         if lead is None:
@@ -294,11 +313,14 @@ class Gen2StartTheGameMode(BotMode):
             return self._return_egg()
         if get_scene("wElmsLabSceneID") == SCENE_ELMSLAB_AIDE_GIVES_POKE_BALLS:
             return self._get_poke_balls()
+        if context.config.new_game.trainers_before_hunt != "none":
+            return self._tour.next_step()
         return None
 
     def _check_game_is_at_the_start(self) -> None:
         map_key, _ = get_current_position()
-        if read_symbol("wJohtoBadges", size=1)[0] != 0 or map_key[0] not in STORY_MAP_GROUPS:
+        is_story_map = map_key[0] in STORY_MAP_GROUPS or map_key in STORY_DUNGEONS
+        if read_symbol("wJohtoBadges", size=1)[0] != 0 or not is_story_map:
             raise BotModeError("This game is past the start of the story. Use a fresh profile for Start the Game.")
 
     # -----------------------------------------------------------------------------------------
@@ -527,11 +549,25 @@ class Gen2StartTheGameMode(BotMode):
         yield from self._walk_to_map(MR_POKEMONS_HOUSE, "Mr. Pokémon's house")
 
     def _train(self) -> Generator:
-        target_level = context.config.new_game.starter_level
+        spot_map, spot = find_grass_spot(ROUTE_30, CATCHING_ROUTES["Route 30"][1], self._avoid_tiles())
+        yield from self._train_at(spot_map, spot, context.config.new_game.starter_level)
+
+    def _train_for_tour(self, target_level: int) -> Generator:
+        """Trains on the way: next to Cherrygrove City or next to Violet City, whichever is closer."""
+        spots = [find_grass_spot(*CATCHING_ROUTES["Route 30"]), find_grass_spot(ROUTE_36, current_node())]
+        distances = {
+            spot: path_length_to(lambda node, spot=spot: (node.map, node.coordinates) == spot) for spot in spots
+        }
+        reachable = [spot for spot in spots if distances[spot] is not None]
+        if len(reachable) == 0:
+            raise BotModeError("Could not find a way to any grass to train the starter in.")
+        yield from self._train_at(*min(reachable, key=distances.get), target_level)
+
+    def _train_at(self, spot_map: MapKey, spot: tuple[int, int], target_level: int) -> Generator:
         avoid_tiles = self._avoid_tiles()
-        spot_map, spot = find_grass_spot(ROUTE_30, CATCHING_ROUTES["Route 30"][1], avoid_tiles)
         directions = grass_directions(spot_map, spot)
-        console.print(f"[cyan]Training the starter to level {target_level} on Route 30 {spot}.[/]")
+        spot_name = f"the grass on {get_gb_map(spot_map).name}"
+        console.print(f"[cyan]Training the starter to level {target_level} in {spot_name} {spot}.[/]")
 
         def should_stop() -> bool:
             lead = get_lead()
@@ -540,10 +576,10 @@ class Gen2StartTheGameMode(BotMode):
         self._training = True
         try:
             while get_lead() is not None and get_lead().level < target_level:
-                if self._needs_healing or lead_needs_healing():
+                if self._needs_healing or lead_is_too_weak_to_fight():
                     yield from heal_in_pokemon_center(avoid_tiles=avoid_tiles, while_interrupted=play_through_script)
                     self._needs_healing = False
-                yield from self._walk_to(spot_map, {spot}, "the grass on Route 30")
+                yield from self._walk_to(spot_map, {spot}, spot_name)
                 yield from self._walk_in_grass(directions, should_stop)
         finally:
             self._training = False
@@ -579,6 +615,8 @@ class Gen2StartTheGameMode(BotMode):
 
         (context.profile.path / STORY_MARKER).unlink(missing_ok=True)
         self._soft_reset_marker().unlink(missing_ok=True)
+        if context.config.new_game.trainers_before_hunt != "none":
+            turn_on_rematch_round()
         then = context.config.new_game.then
         console.print(f"[bold cyan]The game is ready for catching Pokémon. Switching to {then} mode.[/]")
         context.message = f"Start the Game: done, ready to catch Pokémon on {route_name}."

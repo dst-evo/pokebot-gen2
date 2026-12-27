@@ -67,7 +67,7 @@ while the bot runs. `customcatchfilters.py` needs a restart.
 | `cheats.yml`            | [Cheats](Configuration%20-%20Cheats.md) |
 | `http.yml`              | [HTTP Server](Configuration%20-%20HTTP%20Server.md) |
 | `obs.yml`               | [OBS](Configuration%20-%20OBS.md) |
-| `new_game.yml`          | Used by the [Start the Game mode](Bot%20Modes.md#-start-the-game-crystal) (Crystal): names, gender, trainer ID, starter, shiny starter, training level, where to hunt and what to do then. |
+| `new_game.yml`          | Used by the [Start the Game mode](Bot%20Modes.md#-start-the-game-crystal) (Crystal): names, gender, trainer ID, starter, shiny starter, training level, which trainers to beat first, where to hunt and what to do then. |
 | `battle.yml`            | Catching, trainer battles and [Training](Bot%20Modes.md#%EF%B8%8F-training). See [below](#battleyml). `auto_catch` (default `true`): in a wild battle, throw the best Poké Ball in the bag (Ultra, Great, Poké Ball, then the Gen 2 Apricorn balls; never a Master Ball) at a shiny or a custom filter match until it is caught, then keep going; switches to Manual mode when it runs out of balls. With `false`, the bot switches to Manual mode. `save_after_catching` saves the game from the start menu after each catch. Soft Resets and Rock Smash always switch to Manual mode. The bot reads both again at each shiny, so a change needs no restart. |
 
 ## battle.yml

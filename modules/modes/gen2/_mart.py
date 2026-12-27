@@ -24,7 +24,7 @@ from modules.context import context
 from modules.map_gb import Coordinates, Direction, GbMap, PathNode, TileType, get_gb_map
 from modules.memory import read_symbol
 from ._catch import get_balls
-from ._items import HYPER_POTION, REVIVE, inventory
+from ._items import ANTIDOTE, HYPER_POTION, REVIVE, inventory
 from ._menus import (
     answer_yes_no,
     find_text_on_screen,
@@ -100,6 +100,13 @@ def is_item_list_visible() -> bool:
     return any(column == ITEM_LIST_CURSOR_COLUMN for column, _ in get_cursor_positions())
 
 
+def is_mart_menu_visible() -> bool:
+    """:return: Whether any of the mart's menus is open: BUY/SELL/QUIT, the item list or 'How many?'."""
+    if screen_text_contains("BUY") and screen_text_contains("SELL") and screen_text_contains("QUIT"):
+        return True
+    return screen_text_contains("How many?") or is_item_list_visible()
+
+
 def _quantity_button(current: int, target: int) -> str | None:
     """:return: The button that brings the 'How many?' box closer to `target`, or `None` if it is there."""
     if current < target:
@@ -107,6 +114,12 @@ def _quantity_button(current: int, target: int) -> str | None:
     if current > target:
         return "Left" if current - target >= 10 else "Down"
     return None
+
+
+def walk_to_mart(**navigation_options) -> Generator:
+    """Walks to the closest Poké Mart and faces the clerk."""
+    yield from navigate_to(find_mart_destination, "a Poké Mart", avoid_encounters=True, **navigation_options)
+    yield from face_direction(Direction.Left)
 
 
 def buy_poke_balls(quantity: int, **navigation_options) -> Generator[None, None, int]:
@@ -118,9 +131,7 @@ def buy_poke_balls(quantity: int, **navigation_options) -> Generator[None, None,
     """
     quantity = max(1, min(quantity, MAX_ITEM_STACK))
     console.print(f"[cyan]Walking to the Poké Mart to buy {quantity} Poké Balls.[/]")
-    yield from navigate_to(find_mart_destination, "a Poké Mart", avoid_encounters=True, **navigation_options)
-    yield from face_direction(Direction.Left)
-
+    yield from walk_to_mart(**navigation_options)
     purchases = yield from buy_items({POKE_BALL: quantity})
     return purchases.get(POKE_BALL, 0)
 
@@ -129,6 +140,7 @@ MART_ITEMS = {
     POKE_BALL: (POKE_BALL_NAME, POKE_BALL_PRICE),
     HYPER_POTION: ("HYPER POTION", 1200),
     REVIVE: ("REVIVE", 1500),
+    ANTIDOTE: ("ANTIDOTE", 100),
 }
 
 

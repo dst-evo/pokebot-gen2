@@ -91,6 +91,9 @@ class TestQuestions(unittest.TestCase):
         self.assertFalse(self.answer("Give a nickname to", "the CYNDAQUIL you"))
         self.assertFalse(self.answer("to show you how to", "catch #MON?"))
 
+    def test_a_purchase_interrupted_by_a_restart_is_turned_down(self):
+        self.assertFalse(self.answer("1 POKé BALL(S)", "will be ¥200."))
+
     def test_daylight_saving_time_comes_from_the_settings(self):
         self.assertFalse(self.answer("Is it Daylight", "Saving Time now?"))
         self.assertTrue(self.answer("Is it Daylight", "Saving Time now?", daylight_saving_time=True))
@@ -102,6 +105,10 @@ class TestModeList(unittest.TestCase):
         self.assertNotIn(Gen2StartTheGameMode, get_gb_bot_modes(gold_silver_rom()))
 
 
+def iter_tour():
+    yield
+
+
 class TestNextStep(unittest.TestCase):
     """Which step comes next follows from the game's progress, so the mode can be restarted anywhere."""
 
@@ -111,7 +118,8 @@ class TestNextStep(unittest.TestCase):
         self.scenes = {"wElmsLabSceneID": 0, "wCherrygroveCitySceneID": 0}
         self.events = set()
         self.healed = True
-        fake_context = SimpleNamespace(config=SimpleNamespace(new_game=NewGame()))
+        self.settings = SimpleNamespace(**NewGame().model_dump())
+        fake_context = SimpleNamespace(config=SimpleNamespace(new_game=self.settings))
         for patch in (
             mock.patch.object(start_the_game, "context", fake_context),
             mock.patch.object(start_the_game, "get_current_position", lambda: self.position),
@@ -157,6 +165,9 @@ class TestNextStep(unittest.TestCase):
         self.scenes["wElmsLabSceneID"] = SCENE_ELMSLAB_AIDE_GIVES_POKE_BALLS
         self.assertEqual(self.next_step(), "_get_poke_balls")
         self.scenes["wElmsLabSceneID"] = 2
+        with mock.patch.object(start_the_game.TrainerTour, "next_step", lambda _: iter_tour()):
+            self.assertEqual(self.next_step(), "iter_tour")
+        self.settings.trainers_before_hunt = "none"
         self.assertIsNone(self.next_step())
 
     def test_the_rival_is_avoided_until_the_starter_is_trained(self):
