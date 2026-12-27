@@ -23,6 +23,7 @@ from modules.config.schemas_v1 import (
     BugContest,
     MoneyMaker,
     Rematch,
+    Stream,
 )
 from modules.runtime import get_base_path
 
@@ -43,6 +44,7 @@ CONFIG_ATTRS = {
     "bug_contest",
     "money_maker",
     "rematch",
+    "stream",
 }
 
 
@@ -76,6 +78,7 @@ class Config:
         self.bug_contest: BugContest = BugContest()
         self.money_maker: MoneyMaker = MoneyMaker()
         self.rematch: Rematch = Rematch()
+        self.stream: Stream = Stream()
         self.load(strict=strict)
 
     def load(self, config_dir: str | Path | None = None, strict: bool = True):

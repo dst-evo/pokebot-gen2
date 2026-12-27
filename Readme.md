@@ -17,6 +17,7 @@ Python and runs the games in `libmgba`, the mGBA emulator library. It's built on
 - [How shinies work in Gen 1 and Gen 2](#-how-shinies-work-in-gen-1-and-gen-2)
 - [Encounter dashboard](#-encounter-dashboard)
 - [Getting started](#-getting-started)
+- [Streaming to YouTube and Twitch](#-streaming-to-youtube-and-twitch)
 - [Configuration reference](#%EF%B8%8F-configuration-reference)
 - [Development](#-development)
 - [Feature status](#-feature-status)
@@ -39,6 +40,7 @@ Python and runs the games in `libmgba`, the mGBA emulator library. It's built on
   control back to the bot.
 - 🛠️ **Settings in the browser.** Edit the config files, pick the profile, mode and speed, and restart the bot from
   the dashboard's Settings page. Every config is checked before it's saved, and the old version is backed up.
+- 🔴 **Streams to YouTube and Twitch by itself**, with the stream overlay: no OBS needed, headless too.
 - 💾 **`.pk2` / `.pk1` export** for PKHeX, Discord webhooks and an HTTP API.
 - 🖼️ **Crystal sprites** everywhere: GUI, Discord, dashboard and notifications.
 
@@ -267,6 +269,21 @@ More detail: [Encounter Dashboard](wiki/pages/Encounter%20Dashboard.md) on the w
 
 > Headless on any machine: `python pokebot.py <profile name> --headless --no-audio --no-video`.
 
+## 🔴 Streaming to YouTube and Twitch
+
+The bot can stream to YouTube, Twitch or both at once through [ffmpeg](https://ffmpeg.org/), without OBS.
+
+- It shows the game with the same [stream overlay](wiki/pages/Configuration%20-%20OBS.md#stream-overlay) as in OBS,
+  which a headless Chromium renders. Without the overlay, the game sits on a colour or a picture.
+- The stream keeps its pace whatever the bot does (8× speed, loading a save state), and when you take control on
+  the Play page, viewers see you play.
+- If the connection breaks, the bot connects again. With two destinations, the other one goes on.
+- To check that your computer is fast enough, record into a file first.
+- The stream keys live in files of their own, never in a `.yml` file or the bot's messages.
+- The game's sound is not streamed.
+
+Setup: [Streaming to YouTube and Twitch](wiki/pages/Streaming%20to%20YouTube%20and%20Twitch.md) on the wiki.
+
 ## ⚙️ Configuration reference
 
 Profile settings live in `profiles/*.yml`. These are the ones added or changed for this fork:
@@ -291,9 +308,10 @@ Profile settings live in `profiles/*.yml`. These are the ones added or changed f
 | `money_maker.yml` | `target_money`, `max_runs`, `max_losses_in_a_row`, ... | `0`, `0`, `3`, ... | [Money Maker](wiki/pages/Bot%20Modes.md#money-maker-crystal) stop limits, healing and shopping |
 | `rematch.yml` | `enable`, `poke_balls_target`, ...  | `false`, `50`, ...                | [Rematch round](wiki/pages/Configuration%20-%20Rematch%20Round.md) (Crystal): earn Poké Ball money while hunting |
 | `discord.yml` | (webhooks)                          |                                   | Shiny notifications show a DV table instead of nature and IVs |
+| `stream.yml`  | `enable`, `destinations`, `overlay`, `resolution`, ... | `false`, `youtube`, `true`, `1080p` | The bot's own stream through ffmpeg. See [Streaming to YouTube and Twitch](wiki/pages/Streaming%20to%20YouTube%20and%20Twitch.md). |
 | `_service.env` | `POKEBOT_PROFILE`, `POKEBOT_MODE`, `POKEBOT_SPEED` | profile, mode, speed  | Written by the dashboard's Settings page. A service that runs the bot (for example on a Raspberry Pi) can start it with these. |
 
-The rest of the configuration (key mappings, Discord, OBS, cheats, catch filters, plugins) is described in
+The rest of the configuration (key mappings, Discord, OBS, streaming, cheats, catch filters, plugins) is described in
 the [wiki](wiki/Readme.md).
 
 ## 🧪 Development
@@ -316,6 +334,7 @@ the [wiki](wiki/Readme.md).
 | `test_time_capsule.py`                           | Trades: link cable, save checks, backups and rollback |
 | `test_control.py`                                | Control helper: config validation and backups, run options, service allowlist, and the dashboard-to-helper path |
 | `test_gb_pathfinding.py`                         | Path finding across maps (walls, connections, doors, ledges, grass avoidance) for Training and box switching |
+| `test_stream_output.py`, `test_stream_overlay_pictures.py` | The bot's own stream: the ffmpeg command, stream keys, restarts, the HTTP API, and short runs of the real ffmpeg and Chromium |
 | `test_smoke.py`                                  | Every module imports, and `--help` runs for both entry points |
 
 - **Sprites:** [`utility/generate_crystal_sprites.py`](utility/generate_crystal_sprites.py) regenerates all Pokémon
@@ -328,6 +347,7 @@ the [wiki](wiki/Readme.md).
 | Discord webhooks | ✅ Shiny notifications with a DV table |
 | HTTP API         | ✅ Party, opponent, player, player avatar, Pokédex, items, PC boxes, event flags, map, map encounters and the event stream work. See [HTTP Server](wiki/pages/Configuration%20-%20HTTP%20Server.md). |
 | Stream overlay   | ✅ Gen 1 and 2 [OBS Browser Source](wiki/pages/Configuration%20-%20OBS.md#stream-overlay) with the encounter list, last shinies, DVs, phase and lifetime statistics |
+| Streaming        | ✅ To YouTube and Twitch through ffmpeg, with the stream overlay (`stream.yml`). No game sound. |
 | Plugins          | ✅ Battle start, encounter and outcome events. Evolution, egg, pickup and whiteout events aren't called yet. See [Plugins](wiki/pages/Customisation%20-%20Plugins.md). |
 | Time Capsule trades | ✅ Yellow, Red and Blue to Crystal. Gold and Silver use the same code but haven't been tested end to end. |
 

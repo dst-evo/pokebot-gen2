@@ -1,0 +1,41 @@
+# See wiki for documentation: https://github.com/dst-evo/pokebot-gen2/tree/main/wiki/pages/Streaming%20to%20YouTube%20and%20Twitch.md
+
+# The bot streams the game itself, through ffmpeg (install it first, e.g. `sudo apt install ffmpeg`).
+# It can also be started and stopped while the bot runs: POST /stream_output on the bot's HTTP server.
+enable: false
+
+# Where the stream goes: `youtube`, `twitch`, or both, one per line. The stream keys are not in this
+# file, so they never show on the dashboard. Each one is alone in a file of its own:
+#   youtube: profiles/_stream_key
+#   twitch:  profiles/_stream_key_twitch
+# An rtmp:// or rtmps:// URL works too (`{stream_key}` in it is replaced by the key in
+# `profiles/_stream_key_custom`). To try it out without going live, use only a file name ending in .flv,
+# such as `/tmp/test-stream.flv`.
+destinations:
+  - youtube
+
+# Show the stream overlay (the same page as for OBS) around the game. This needs Chromium
+# (e.g. `sudo apt install chromium`), Linux or macOS, and the bot's HTTP server (http.yml).
+overlay: true
+
+# Frames per second (1-60). The Game Boy shows about 59.73; 30 is plenty and costs half the CPU.
+# At 2x speed or faster, the stream shows the newest frame at each step.
+fps: 30
+
+# 1080p (1920x1080) or 720p (1280x720). 720p costs about half the CPU, but the overlay's small
+# text is less sharp.
+resolution: 1080p
+
+# Only without the overlay: where the game sits (left, center or right), and the background colour
+# (#RRGGBB) or picture (PNG or JPG, scaled to the whole frame). A relative path starts in the
+# `profiles/` folder. A new picture shows up when the stream starts again.
+game_position: left
+background_color: "#101418"
+background_image: ""
+
+# Video bitrate in kbit/s. Twitch takes up to 6000. With two destinations, the upload needs twice this.
+video_bitrate: 4500
+
+# How hard x264 works: faster presets use less CPU but need more bitrate for the same quality. If the
+# bot says "ffmpeg can't keep up", pick superfast or ultrafast, or a lower fps or resolution.
+encoder_preset: veryfast

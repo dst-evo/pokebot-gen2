@@ -117,6 +117,23 @@ def main_loop() -> None:
             except OSError as error:
                 console.print(f"[bold yellow]Live view is off: {error}[/]")
 
+        from modules.runtime import get_base_path
+        from modules.stream_output import StreamConfigError, StreamOutput, set_stream_output, stream_overlay_url
+
+        http_config = context.config.http.http_server
+        stream_output = StreamOutput(
+            lambda: context.config.stream,
+            get_base_path() / "profiles",
+            context.emulator.get_image_dimensions(),
+            stream_overlay_url(http_config.ip, http_config.port) if http_config.enable else None,
+        )
+        set_stream_output(stream_output)
+        if context.config.stream.enable:
+            try:
+                stream_output.start()
+            except StreamConfigError as error:
+                console.print(f"Stream is off: {error}", style="bold yellow", markup=False, highlight=False)
+
         context.bot_listeners = get_bot_listeners(context.rom)
         previous_frame_info: FrameInfo | None = None
 
@@ -188,6 +205,7 @@ def main_loop() -> None:
             context.emulator.run_single_frame()
             if live_view_writer is not None:
                 live_view_writer.on_frame(context.emulator)
+            stream_output.on_frame(context.emulator)
             previous_frame_info = frame_info
             previous_frame_info.previous_frame = None
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, Literal
 
 from confz import BaseConfig
-from pydantic import BeforeValidator, ConfigDict, Field, model_validator
+from pydantic import BeforeValidator, ConfigDict, Field, field_validator, model_validator
 from pydantic.types import Annotated, ClassVar, NonNegativeInt, PositiveInt
 
 
@@ -349,6 +349,40 @@ class OBS(BaseConfig):
     screenshot: bool = False
     shiny_delay: NonNegativeInt = 0
     obs_websocket: OBSWebsocket = Field(default_factory=lambda: OBSWebsocket())
+
+
+class Stream(BaseConfig):
+    """Schema for the stream configuration (the bot streams the game itself through ffmpeg)."""
+
+    filename: ClassVar = "stream.yml"
+    enable: bool = False
+    # "youtube", "twitch", an RTMP URL or a .flv file name. The keys are in `profiles/`, see stream_output.py.
+    destinations: list[str] = ["youtube"]
+    # The stream overlay around the game. Without it, the game sits on a colour or a picture.
+    overlay: bool = True
+    fps: Annotated[int, Field(ge=1, le=60)] = 30
+    resolution: Literal["720p", "1080p"] = "1080p"
+    game_position: Literal["left", "center", "right"] = "left"
+    background_color: Annotated[str, Field(pattern=r"^#[0-9A-Fa-f]{6}$")] = "#101418"
+    # A picture under the game, scaled to the whole frame. Relative paths start in `profiles/`.
+    background_image: str = ""
+    video_bitrate: Annotated[int, Field(ge=500, le=20000)] = 4500
+    encoder_preset: Literal["ultrafast", "superfast", "veryfast", "faster", "fast", "medium"] = "veryfast"
+
+    @field_validator("destinations")
+    @classmethod
+    def check_destinations(cls, destinations: list[str]) -> list[str]:
+        destinations = [destination.strip() for destination in destinations]
+        if not destinations or len(set(destinations)) != len(destinations):
+            raise ValueError("`destinations` needs at least one entry, and each only once.")
+        for destination in destinations:
+            is_url = destination.startswith(("rtmp://", "rtmps://"))
+            if destination not in ("youtube", "twitch") and not is_url and not destination.endswith(".flv"):
+                raise ValueError(
+                    f"`{destination}` is not a destination. Use youtube, twitch, an rtmp:// or rtmps:// URL, "
+                    "or a file name ending in .flv."
+                )
+        return destinations
 
 
 class OBSWebsocket(BaseConfig):

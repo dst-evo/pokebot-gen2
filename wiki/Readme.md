@@ -19,6 +19,7 @@ a fork of. Many pages are still their work, rewritten here for the Game Boy game
 - 📊 [Encounter Dashboard](pages/Encounter%20Dashboard.md)
 - ⭐ [Shiny living dex and guide progress](pages/Encounter%20Dashboard.md#shiny-living-dex)
 - 📺 [Set up the stream overlay](pages/Configuration%20-%20OBS.md#stream-overlay)
+- 🔴 [Streaming to YouTube and Twitch](pages/Streaming%20to%20YouTube%20and%20Twitch.md)
 
 ### Bot Configuration
 

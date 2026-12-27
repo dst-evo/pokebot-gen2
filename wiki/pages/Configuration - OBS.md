@@ -78,6 +78,9 @@ The bot can tell OBS to take a screenshot or save the replay buffer when it find
 [WebSocket server](https://github.com/obsproject/obs-websocket). The OBS connection only starts when `screenshot` or
 `replay_buffer` is on.
 
+To stream without OBS, with the same overlay, see
+[Streaming to YouTube and Twitch](Streaming%20to%20YouTube%20and%20Twitch.md).
+
 Turn on the WebSocket server in **OBS** > **Tools** > **WebSocket Server Settings** > **Enable WebSocket Server**.
 
 ## OBS WebSocket server settings

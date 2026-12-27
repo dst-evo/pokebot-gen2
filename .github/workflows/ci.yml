@@ -39,14 +39,15 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
-      # libmgba-py's Linux build links against the system's libmgba, and sounddevice needs PortAudio.
+      # libmgba-py's Linux build links against the system's libmgba, sounddevice needs PortAudio, and
+      # the stream output tests run the real ffmpeg.
       - name: Install system libraries
         run: |
           # GitHub's runners also list Microsoft's package server. Nothing here comes from it, and when it
           # refuses a request, apt-get update fails.
           grep -rlZ packages.microsoft.com /etc/apt/sources.list.d | xargs -0 -r sudo rm -f
           sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends libmgba0.10t64 libportaudio2
+          sudo apt-get install -y -q --no-install-recommends libmgba0.10t64 libportaudio2 ffmpeg
 
       # This runs the bot's own installer (as on a first start), which also downloads libmgba-py.
       - name: Install requirements
@@ -60,6 +61,10 @@ jobs:
 
       # None of the tests need a ROM.
       - name: Run tests
+        env:
+          # Ubuntu 24.04 only lets browsers with an AppArmor profile use their sandbox. The runner's
+          # Chrome has one, its Chromium doesn't and ends at once.
+          POKEBOT_TEST_BROWSER: google-chrome-stable
         run: .venv/bin/python -m unittest discover -s tests -t . -v
 
       - name: Start the bot's command line

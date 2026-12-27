@@ -26,6 +26,13 @@ flag, including menu and animation time, excluding the battle and escape.
 Sweet Scent was much faster at the lower rate. At 25/256 the means were close and the median
 favoured walking. Spin defaults to walking. The fastest setting prefers Sweet Scent below 25/256.
 
+### Streaming
+
+- [ ] The game's sound on the stream (at 1× speed; the stream has a silent track now)
+- [ ] The stream's state and a start/stop button on the dashboard's Settings page (the bot's API has
+      `GET`/`POST /stream_output`)
+- [ ] Reconnect the OBS plugin when OBS starts after the bot
+
 ### Game Boy support
 
 - [x] Recognise roaming Raikou and Entei on English Crystal Rev 1. Export the first encounter per species.

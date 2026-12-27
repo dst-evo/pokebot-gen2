@@ -1372,6 +1372,74 @@ def http_server(host: str, port: int) -> web.AppRunner:
 
         return web.json_response(await webrtc.close_all_connections())
 
+    @route.get("/stream_output")
+    async def http_get_stream_output(request: web.Request):
+        """
+        ---
+        get:
+          description: >
+            The state of the bot's own stream (ffmpeg, set up in `stream.yml`): `enabled`, `state` (off,
+            starting, live or retrying), `message`, `since`, `restarts`, `fps`, `resolution`,
+            `destinations` (with the stream keys hidden) and `overlay`.
+          responses:
+            200:
+              content:
+                application/json: {}
+          tags:
+            - streams
+        """
+        from modules.stream_output import get_stream_output
+
+        stream_output = get_stream_output()
+        if stream_output is None:
+            return web.json_response({"enabled": False, "state": "off", "message": "The game has not started yet."})
+        return web.json_response(stream_output.status())
+
+    @route.post("/stream_output")
+    async def http_post_stream_output(request: web.Request):
+        """
+        ---
+        post:
+          description: >
+            Starts or stops the bot's own stream, with the settings `stream.yml` had when the bot
+            started. Returns the stream's state (as GET does).
+          requestBody:
+            description: JSON payload
+            content:
+              application/json:
+                schema: {}
+                examples:
+                  start:
+                    summary: Start streaming
+                    value: {"enable": true}
+                  stop:
+                    summary: Stop streaming
+                    value: {"enable": false}
+          responses:
+            200:
+              content:
+                application/json: {}
+            422:
+              description: The payload is not valid, or the stream can't start (the reason is in `error`.)
+            503:
+              description: The game has not started yet.
+          tags:
+            - streams
+        """
+        from modules.stream_output import StreamConfigError, get_stream_output
+
+        payload = await _json_payload(request)
+        if not isinstance(payload, dict) or not isinstance(payload.get("enable"), bool):
+            return web.json_response({"error": 'Send {"enable": true} or {"enable": false}.'}, status=422)
+        stream_output = get_stream_output()
+        if stream_output is None:
+            return web.json_response({"error": "The game has not started yet."}, status=503)
+        try:
+            await asyncio.to_thread(stream_output.start if payload["enable"] else stream_output.stop)
+        except StreamConfigError as error:
+            return web.json_response({"error": str(error)}, status=422)
+        return web.json_response(stream_output.status())
+
     @route.get("/stream_video")
     async def http_get_video_stream(request: web.Request):
         """
