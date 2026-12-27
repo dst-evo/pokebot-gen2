@@ -6,7 +6,9 @@ name: Create a release when a tag is pushed
 # updated with git instead). In any other repository a tag does nothing (see `if:` below).
 #
 # The zip holds the repository's files at the tag (that checkout is already the public build),
-# without git's and GitHub's files, and with the tag as the version in modules/version.py.
+# without git's, GitHub's and Claude Code's files, and with the tag as the version in modules/version.py.
+#
+# The release's text is docs/release-notes/<tag>.md. Without that file, GitHub writes a list of changes.
 #
 # The asset names `pokebot-gen2-<tag>.zip` and `pokebot-gen2-<tag>.zip.sha256` are what updater.py
 # looks for: change both together.
@@ -43,7 +45,7 @@ jobs:
           pokebot_name = "PokéBot Gen2"
           pokebot_version = "${GITHUB_REF_NAME}"
           EOF
-          rm -rf .github .gitattributes .gitignore pokebot.spec
+          rm -rf .claude .github .gitattributes .gitignore pokebot.spec
           mv LICENSE LICENSE.txt
 
       - name: Create the zip file and its checksum
@@ -56,7 +58,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          notes=(--generate-notes)
+          if [ -f "docs/release-notes/$GITHUB_REF_NAME.md" ]; then
+            notes=(--notes-file "docs/release-notes/$GITHUB_REF_NAME.md")
+          fi
           gh release create "$GITHUB_REF_NAME" \
             "$RUNNER_TEMP/pokebot-gen2-${GITHUB_REF_NAME}.zip" \
             "$RUNNER_TEMP/pokebot-gen2-${GITHUB_REF_NAME}.zip.sha256" \
-            --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes --verify-tag
+            --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" "${notes[@]}" --verify-tag

@@ -27,6 +27,7 @@ MANAGED = {
         "control.py",
         "dashboard.py",
         "requirements.py",
+        "trade.py",
         "updater.py",
         "installation.py",
         "pokebot.py",

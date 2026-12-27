@@ -42,7 +42,9 @@
 
 ## Download the bot
 
-This fork has no release downloads. Clone it with git, so you can update with `git pull`:
+Either download `pokebot-gen2-<version>.zip` from the
+[latest release](https://github.com/dst-evo/pokebot-gen2/releases/latest) and extract it into a new folder, or clone the
+repository with git, so you always get the newest changes with `git pull`:
 
 ```
 git clone https://github.com/dst-evo/pokebot-gen2.git

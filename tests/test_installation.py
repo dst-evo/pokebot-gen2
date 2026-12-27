@@ -48,6 +48,10 @@ class TestInstallation(unittest.TestCase):
             self.assertEqual((self.root / name).read_text(), f'version = "{version}"')
         self.assertEqual((self.root / "utility/new.py").exists(), version == "new")
 
+    def test_updates_replace_every_script_of_the_bot(self):
+        scripts = {path.name for path in Path(install.__file__).parent.glob("*.py")}
+        self.assertEqual(scripts - set(install.MANAGED[install.APP]), set())
+
     def test_startup_commits_and_a_second_update_works(self):
         for _ in range(2):
             self.apply()
