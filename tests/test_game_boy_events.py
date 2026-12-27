@@ -182,6 +182,26 @@ class TestEvents(unittest.TestCase):
         self.assertEqual(self.plugin.events[-1], BattleOutcome.OpponentFled)
         self.assertEqual(self.ctx.bot_mode, "Spin")
 
+    def test_a_catch_that_was_given_up_is_logged_as_an_escape(self):
+        def give_up(on_give_up, **_):
+            on_give_up()
+            yield
+
+        def outcome(ran_away):
+            return BattleOutcome.RanAway if ran_away else BattleOutcome.Draw
+
+        with (
+            mock.patch.object(_listeners, "get_last_battle_outcome", side_effect=outcome),
+            mock.patch.object(_listeners, "catch_wild_battle", side_effect=give_up),
+        ):
+            self.frames()
+            for controller in list(self.ctx.controller_stack):
+                list(controller)
+            self.battle = 0
+            self.frames()
+        self.ctx.stats.log_end_of_battle.assert_called_once_with(BattleOutcome.RanAway, self.info)
+        self.assertIs(self.info.battle_action, BattleAction.RunAway)
+
     def test_a_safari_escape_is_logged_as_fled_but_a_catch_is_not(self):
         for caught, expected in ((0, BattleOutcome.OpponentFled), (1, BattleOutcome.Caught)):
             with self.subTest(expected), mock.patch.object(_listeners, "is_safari_battle", return_value=True):
@@ -195,12 +215,15 @@ class TestEvents(unittest.TestCase):
     def test_only_an_ordinary_roamer_may_flee(self):
         from modules.encounter import EncounterValue
 
+        self.mode.catch_ball_limit = None
         for value in EncounterValue:
             self.info.value = value
             self.battle = 1
             with mock.patch.object(_listeners, "catch_wild_battle") as catch:
                 self.frames()
-                catch.assert_called_once_with(may_flee=value is EncounterValue.Roamer)
+                catch.assert_called_once_with(
+                    may_flee=value is EncounterValue.Roamer, max_balls=None, on_give_up=mock.ANY
+                )
             self.battle = 0
             self.frames()
 

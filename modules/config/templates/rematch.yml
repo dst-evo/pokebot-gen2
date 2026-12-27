@@ -1,15 +1,13 @@
 # See wiki for documentation: https://github.com/dst-evo/pokebot-gen2/tree/main/wiki/pages/Configuration%20-%20Rematch%20Round.md
 
 # Pokémon Crystal only: the rematch round. While Spin, Training, Fishing or Headbutt runs, the bot
-# earns the money it needs for Poké Balls with phone rematches:
+# earns money for Poké Balls with phone rematches:
 #
-# - While the balls it has plus the balls its money buys are fewer than `poke_balls_target`, it
-#   calls the registered trainers on their weekly slot (that sets up a rematch for the day).
-# - From 22:00 on the game clock (before the offers run out at midnight) it leaves its spot, fights
-#   the waiting trainers (best prize money per step first), picks up evolution stones from Alan,
-#   Liz, Gina and Tully, asks beaten trainers for their numbers, buys Poké Balls and goes back.
-#   When even `poke_balls_minimum` balls can't be reached any more, it goes at once.
-# - Alan, Liz, Gina and Tully always keep their place in the phone. Other trainers are swapped
+# - Several times a day it leaves its spot if something is ready: it fights the waiting trainers (best
+#   prize money per step first), picks berries, picks up evolution stones from Alan, Dana, Gina and
+#   Tully, asks beaten trainers for their numbers, buys Poké Balls and goes back.
+# - It calls the registered trainers on their weekly slot (that sets up a rematch for the day).
+# - Alan, Dana, Gina and Tully always keep their place in the phone. Other trainers are swapped
 #   for better ones when the phone is full.
 # - With the Storm Badge and a party Pokémon that knows Fly, it flies when that is quicker.
 #
@@ -23,6 +21,17 @@ poke_balls_minimum: 10
 # On every round, buy Poké Balls up to this many, as far as the money goes. At most 99.
 poke_balls_target: 50
 
-# Trainers further away from the hunting spot than this many steps are left alone (a flight
+# Trainers and trees further away from the hunting spot than this many steps are left alone (a flight
 # counts as 30 steps.)
 max_walk_steps: 150
+
+# Rounds per day, evenly spread with the last one at 23:45 (the game takes the offers back at midnight).
+# 4 means 5:45, 11:45, 17:45 and 23:45 on the game clock. Between 1 and 12.
+rounds_per_day: 4
+
+# Pick the berries that are ready during a round (each tree has one per day.)
+pick_berries: true
+
+# While Spin hunts, catch the first Pidgey and train it to the level of the strongest Pokémon in the party,
+# so that a poisoned starter does not end in a blackout.
+catch_pidgey: true

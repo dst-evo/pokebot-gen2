@@ -131,17 +131,21 @@ class MoneyMaker(BaseConfig):
 
 
 class Rematch(BaseConfig):
-    """Schema for the rematch round (Crystal): phone rematches and buying Poké Balls while hunting."""
+    """Schema for the rematch round (Crystal): phone rematches, berries and buying Poké Balls while hunting."""
 
     filename: ClassVar = "rematch.yml"
     enable: bool = False
     # Leave the hunt to buy Poké Balls when fewer than this are left.
     poke_balls_minimum: Annotated[int, Field(ge=0, le=99)] = 10
-    # On every round, buy Poké Balls up to this many (as far as the money goes.) While the balls
-    # plus what the money buys are fewer than this, the bot fights rematches for money.
+    # On every round, buy Poké Balls up to this many (as far as the money goes.)
     poke_balls_target: Annotated[int, Field(ge=1, le=99)] = 50
-    # Trainers further away than this many steps (flying counts as 30) are not visited or called.
+    # Trainers and trees further away than this many steps (flying counts as 30) are left alone.
     max_walk_steps: Annotated[int, Field(ge=10, le=2000)] = 150
+    # At even intervals, the last one at 23:45: 4 means 5:45, 11:45, 17:45 and 23:45.
+    rounds_per_day: Annotated[int, Field(ge=1, le=12)] = 4
+    pick_berries: bool = True
+    # Spin catches a Pidgey and trains it up to the level of the strongest Pokémon in the party.
+    catch_pidgey: bool = True
 
     @model_validator(mode="after")
     def check_ball_numbers(self) -> "Rematch":

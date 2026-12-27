@@ -424,3 +424,38 @@ class TestPostCatchRecovery(unittest.TestCase):
             ):
                 list(_catch.catch_wild_battle(may_flee=may_flee))
             self.assertEqual(self.ctx.set_manual_mode.called, stops, (may_flee, battle_result))
+
+    def test_a_limited_catch_only_uses_plain_poke_balls(self):
+        from modules.modes.gen2 import _listeners
+
+        ultra, poke = (0, 0x02, 5), (1, _catch.POKE_BALL, 9)
+        self.ctx.config.battle.weaken_before_catching = False
+        for bag, thrown_from in (([ultra, poke], [1, 1]), ([ultra], [])):
+            thrown = []
+
+            def throw(position):
+                thrown.append(position)
+                balls.return_value = [ultra, (1, _catch.POKE_BALL, 9 - len(thrown))]
+                yield
+                return True
+
+            def run_away():
+                battle.return_value = 0
+                yield
+
+            with (
+                mock.patch.object(_catch, "get_balls", return_value=bag) as balls,
+                mock.patch.object(_catch, "get_battle_mode", return_value=1) as battle,
+                mock.patch.object(_catch, "get_battle_menu_cursor", return_value="FIGHT"),
+                mock.patch.object(_catch, "has_space_for_pokemon", return_value=True),
+                mock.patch.object(_catch, "get_party_count", return_value=1),
+                mock.patch.object(_catch, "get_current_box_count", return_value=0),
+                mock.patch.object(_catch, "_throw_ball", throw),
+                mock.patch.object(_listeners, "run_away_from_wild_battle", side_effect=run_away) as ran,
+            ):
+                gave_up = mock.Mock()
+                list(_catch.catch_wild_battle(max_balls=2, on_give_up=gave_up))
+            gave_up.assert_called_once_with()
+            self.assertEqual(thrown, thrown_from)
+            ran.assert_called_once()
+            self.ctx.set_manual_mode.assert_not_called()

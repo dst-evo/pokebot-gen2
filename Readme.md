@@ -306,7 +306,7 @@ Profile settings live in `profiles/*.yml`. These are the ones added or changed f
 | `safari.yml`  | `area`, `keep_money`, `minimum_balls` | `center`, `5000`, `10`          | [Safari Zone](wiki/pages/Bot%20Modes.md#safari-zone-gen-1) |
 | `bug_contest.yml` | `strategy`, `freeze_clock`      | `shiny` / `prize`, `false`        | [Bug-Catching Contest](wiki/pages/Bot%20Modes.md#bug-catching-contest-gen-2) |
 | `money_maker.yml` | `target_money`, `max_runs`, `max_losses_in_a_row`, ... | `0`, `0`, `3`, ... | [Money Maker](wiki/pages/Bot%20Modes.md#money-maker-crystal) stop limits, healing and shopping |
-| `rematch.yml` | `enable`, `poke_balls_target`, ...  | `false`, `50`, ...                | [Rematch round](wiki/pages/Configuration%20-%20Rematch%20Round.md) (Crystal): earn Poké Ball money while hunting |
+| `rematch.yml` | `enable`, `poke_balls_target`, ...  | `false`, `50`, ...                | [Rematch round](wiki/pages/Configuration%20-%20Rematch%20Round.md) (Crystal): earn Poké Ball money, pick berries and train a Pidgey while hunting |
 | `discord.yml` | (webhooks)                          |                                   | Shiny notifications show a DV table instead of nature and IVs |
 | `stream.yml`  | `enable`, `destinations`, `overlay`, `resolution`, ... | `false`, `youtube`, `true`, `1080p` | The bot's own stream through ffmpeg. See [Streaming to YouTube and Twitch](wiki/pages/Streaming%20to%20YouTube%20and%20Twitch.md). |
 | `_service.env` | `POKEBOT_PROFILE`, `POKEBOT_MODE`, `POKEBOT_SPEED` | profile, mode, speed  | Written by the dashboard's Settings page. A service that runs the bot (for example on a Raspberry Pi) can start it with these. |

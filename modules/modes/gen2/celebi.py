@@ -21,6 +21,7 @@ from modules.modes._interface import BattleAction, BotMode, BotModeError
 from modules.pokemon_gen2 import get_party_gen2
 from ._box_names import NAME_SIZE, can_type, leave_keyboard, read_box_name, rename_boxes, switch_to_box, trim_name
 from ._catch import has_ball
+from ._fly import swap_with_lead
 from ._gs_ball_event import (
     FOREST_IS_RESTLESS,
     GOT_BALL,
@@ -44,7 +45,6 @@ from ._gs_ball_glitch import (
     has_program_names,
     release_copy,
     spearow_index,
-    swap_with_lead,
     switch_on_gs_ball_event,
 )
 from ._pokecenter import backup_battery_save

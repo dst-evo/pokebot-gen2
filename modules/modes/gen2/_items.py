@@ -14,6 +14,7 @@ from ._util import get_battle_mode, press_and_wait, tap_and_wait, wait_frames
 
 # Gen 2 item numbers. The corresponding Gen 1 items have different offsets.
 ANTIDOTE = 9
+PSNCUREBERRY = 74
 FULL_RESTORE, MAX_POTION, HYPER_POTION, SUPER_POTION, POTION = range(14, 19)
 FULL_HEAL, REVIVE, MAX_REVIVE = range(38, 41)
 HP_ITEMS = {POTION: 20, SUPER_POTION: 50, 46: 50, 47: 60, 48: 80, HYPER_POTION: 200, MAX_POTION: 999, FULL_RESTORE: 999}

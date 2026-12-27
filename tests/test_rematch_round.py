@@ -16,17 +16,20 @@ from modules.context import BotContext
 from modules.map_gb import Direction, TileType
 from modules.modes import BotMode
 from modules.modes.gen2 import _listeners, _mart, _rematch, _rematch_trainers, _util
+from modules.modes.gen2._items import ANTIDOTE, PSNCUREBERRY
 from modules.modes.gen2._listeners import BATTLE_MODE_TRAINER, Gen2BattleListener
 from modules.modes.gen2._mart import _quantity_button, get_mart_counter_tile
 from modules.modes.gen2._navigation import direction_towards, is_next_to
+from modules.modes.gen2._party import PartyMon
 from modules.modes.gen2._rematch import (
     RematchRound,
     balls_to_buy,
     contact_value,
     get_pending_visits,
     is_call_due,
-    needs_money,
+    latest_round_time,
     needs_money_urgently,
+    needs_poison_cure,
     plan_contacts,
     should_start_round,
     wants_to_shop,
@@ -163,32 +166,32 @@ class TestRound(unittest.TestCase):
 
         round_ = RematchRound()
         round_._costs_from_spot = {"Alan": 50}
-        with (
+        config = SimpleNamespace(rematch=Rematch(), clock=SimpleNamespace(gen2_time_of_day="real"))
+        # One patch for all: Python 3.11 allows only 20 nested blocks.
+        with mock.patch.multiple(
+            _rematch,
+            context=SimpleNamespace(config=config),
             # Alan's rematch flag is never cleared: talking to him does not start the rematch.
-            mock.patch.object(_rematch, "read_rematch_flags", lambda: flags(ALAN.rematch_bit)),
-            mock.patch.object(_rematch, "read_phone_item_flags", lambda: flags(4)),
-            mock.patch.object(_rematch, "read_phone_list", lambda: phone_list(ALAN.phone_id)),
-            mock.patch.object(_rematch, "plan_route", lambda *args, **kwargs: SimpleNamespace(cost=1)),
-            mock.patch.object(_rematch, "reachable_flypoints", lambda: []),
-            mock.patch.object(_rematch, "lead_needs_healing", lambda: False),
-            mock.patch.object(_rematch, "travel_to", none),
-            mock.patch.object(_rematch, "talk_to_object", none),
-            mock.patch.object(_rematch, "has_phone", lambda: True),
-            mock.patch.object(_rematch, "read_weekday", lambda: 0),
-            mock.patch.object(_rematch, "get_game_time", lambda: (22, 0)),
-            mock.patch.object(_rematch, "count_all_balls", lambda: 0),
-            mock.patch.object(_rematch, "read_money", lambda: 0),
-            mock.patch.object(_rematch, "rematch_payout", lambda trainer: 500),
-            mock.patch.object(_rematch, "get_event_flag", lambda flag: False),
-            mock.patch.object(
-                _rematch,
-                "context",
-                SimpleNamespace(
-                    config=SimpleNamespace(rematch=Rematch(), clock=SimpleNamespace(gen2_time_of_day="real"))
-                ),
-            ),
-            mock.patch.object(_rematch, "wait_until_player_can_move", none),
-            mock.patch.object(_rematch, "console", mock.Mock()),
+            read_rematch_flags=lambda: flags(ALAN.rematch_bit),
+            read_phone_item_flags=lambda: flags(4),
+            read_phone_list=lambda: phone_list(ALAN.phone_id),
+            plan_route=lambda *args, **kwargs: SimpleNamespace(cost=1),
+            reachable_flypoints=lambda: [],
+            lead_needs_healing=lambda: False,
+            let_strongest_lead=none,
+            get_party=lambda: [],
+            read_day=lambda: 0,
+            travel_to=none,
+            talk_to_object=none,
+            has_phone=lambda: True,
+            read_weekday=lambda: 0,
+            get_game_time=lambda: (23, 45),
+            count_all_balls=lambda: 0,
+            read_money=lambda: 0,
+            rematch_payout=lambda trainer: 500,
+            get_event_flag=lambda flag: False,
+            wait_until_player_can_move=none,
+            console=mock.Mock(),
         ):
             list(round_.run())
         self.assertIn((ALAN.name, "rematch"), round_._skipped)
@@ -197,32 +200,62 @@ class TestRound(unittest.TestCase):
 
 
 class TestWhenToGo(unittest.TestCase):
-    def go(self, hours=12, short=True, urgent=False, rematches=0, gifts=0, registrations=0, shopping=False) -> bool:
-        return should_start_round(hours, short, urgent, rematches, gifts, registrations, shopping)
+    def go(self, scheduled=False, urgent=False, rematches=0, other_stops=0, shopping=False) -> bool:
+        return should_start_round(scheduled, urgent, rematches, other_stops, shopping)
 
-    def test_rematches_from_22_when_short_of_money(self):
-        self.assertFalse(self.go(hours=21, rematches=3))
-        self.assertTrue(self.go(hours=22, rematches=1))
-        self.assertTrue(self.go(hours=23, rematches=1))
-        self.assertFalse(self.go(hours=23, rematches=0))
-        self.assertFalse(self.go(hours=23, rematches=2, short=False))
+    def test_a_scheduled_round_needs_something_to_do(self):
+        self.assertFalse(self.go(scheduled=True))
+        self.assertTrue(self.go(scheduled=True, rematches=1))
+        self.assertTrue(self.go(scheduled=True, other_stops=1))
+        self.assertFalse(self.go(rematches=3, other_stops=3))
 
     def test_urgent_goes_at_once(self):
-        self.assertTrue(self.go(hours=9, urgent=True, rematches=1))
-        self.assertFalse(self.go(hours=9, urgent=True, rematches=0))
-
-    def test_gifts_and_numbers_from_22(self):
-        self.assertFalse(self.go(hours=12, gifts=1))
-        self.assertTrue(self.go(hours=22, gifts=1, short=False))
-        self.assertTrue(self.go(hours=22, registrations=1))
+        self.assertTrue(self.go(urgent=True, rematches=1))
+        self.assertFalse(self.go(urgent=True, other_stops=1))
 
     def test_shopping(self):
-        self.assertTrue(self.go(hours=3, shopping=True, short=False))
+        self.assertTrue(self.go(shopping=True))
+
+    def test_four_rounds_a_day(self):
+        def latest(hours, minutes):
+            return latest_round_time(hours * 60 + minutes, 4)
+
+        self.assertIsNone(latest(0, 0))
+        self.assertIsNone(latest(5, 44))
+        self.assertEqual(latest(5, 45), 5 * 60 + 45)
+        self.assertEqual(latest(11, 44), 5 * 60 + 45)
+        self.assertEqual(latest(11, 45), 11 * 60 + 45)
+        self.assertEqual(latest(17, 45), 17 * 60 + 45)
+        self.assertEqual(latest(23, 59), 23 * 60 + 45)
+
+    def test_the_last_round_is_always_before_midnight(self):
+        for rounds in range(1, 13):
+            self.assertEqual(latest_round_time(23 * 60 + 45, rounds), 23 * 60 + 45)
+            self.assertNotEqual(latest_round_time(23 * 60 + 44, rounds), 23 * 60 + 45)
+
+    def test_each_scheduled_round_is_made_once(self):
+        round_ = RematchRound()
+        now = {"time": (5, 45), "day": 3}
+        clock = SimpleNamespace(gen2_time_of_day="real")
+        with (
+            mock.patch.object(_rematch, "get_game_time", lambda: now["time"]),
+            mock.patch.object(_rematch, "read_day", lambda: now["day"]),
+            mock.patch.object(
+                _rematch, "context", SimpleNamespace(config=SimpleNamespace(rematch=Rematch(), clock=clock))
+            ),
+        ):
+            self.assertTrue(round_._is_round_scheduled())
+            round_._last_scheduled_round = round_._scheduled_round()
+            now["time"] = (11, 44)
+            self.assertFalse(round_._is_round_scheduled())
+            now["time"] = (11, 45)
+            self.assertTrue(round_._is_round_scheduled())
+            now["time"], now["day"] = (5, 45), 4
+            self.assertTrue(round_._is_round_scheduled())
+            clock.gen2_time_of_day = "night"
+            self.assertFalse(round_._is_round_scheduled())
 
     def test_money(self):
-        # 10 balls and P2000 (10 more balls) make 20.
-        self.assertTrue(needs_money(10, 2000, 21))
-        self.assertFalse(needs_money(10, 2000, 20))
         self.assertTrue(needs_money_urgently(2, 1000, 10))
         self.assertFalse(needs_money_urgently(2, 1600, 10))
 
@@ -245,6 +278,48 @@ class TestWhenToGo(unittest.TestCase):
 
     def test_round_is_off_unless_set_up(self):
         self.assertFalse(RematchRound().wants_to_start())
+
+
+class TestPartyCare(unittest.TestCase):
+    @staticmethod
+    def mon(index=0, hp=20, status=0, is_egg=False):
+        return PartyMon(index, 155, 10, hp, 30, status, (33, 0, 0, 0), (35, 0, 0, 0), is_egg)
+
+    def test_poison_only_matters_for_the_last_one_standing(self):
+        poisoned = self.mon(status=8)
+        self.assertTrue(needs_poison_cure([poisoned]))
+        self.assertFalse(needs_poison_cure([self.mon()]))
+        self.assertFalse(needs_poison_cure([poisoned, self.mon(1)]))
+        self.assertTrue(needs_poison_cure([poisoned, self.mon(1, hp=0)]))
+        self.assertTrue(needs_poison_cure([poisoned, self.mon(1, is_egg=True)]))
+
+    def test_cure_from_the_bag_or_at_the_pokemon_center(self):
+        used, healed = [], []
+
+        def use_item(item, target):
+            used.append((item, target))
+            yield
+
+        def heal(**_):
+            healed.append(True)
+            yield
+
+        bag = {}
+        with (
+            mock.patch.object(_rematch, "get_party", lambda: [self.mon(status=8)]),
+            mock.patch.object(_rematch, "inventory", lambda: bag),
+            mock.patch.object(_rematch, "use_item", use_item),
+            mock.patch.object(_rematch, "heal_in_pokemon_center", heal),
+            mock.patch.object(_rematch, "lead_needs_healing", lambda: False),
+            mock.patch.object(_rematch, "console", mock.Mock()),
+        ):
+            list(RematchRound._care_for_party())
+            self.assertEqual((used, healed), ([], [True]))
+            bag[ANTIDOTE] = 1
+            list(RematchRound._care_for_party())
+            bag[PSNCUREBERRY] = 1
+            list(RematchRound._care_for_party())
+            self.assertEqual((used, healed), ([(ANTIDOTE, 0), (PSNCUREBERRY, 0)], [True]))
 
 
 class TestCalls(unittest.TestCase):
@@ -287,7 +362,6 @@ class TestCalls(unittest.TestCase):
             mock.patch.object(_rematch, "get_game_time", lambda: (14, 0)),
             mock.patch.object(_rematch, "current_node", return_value=SimpleNamespace(map=(19, 2))) as location,
             mock.patch.object(_rematch, "call_contact", call_contact),
-            mock.patch.object(round_, "_money_state", lambda: (True, False)),
             mock.patch.object(
                 _rematch,
                 "context",
@@ -367,6 +441,7 @@ class TestSettings(unittest.TestCase):
             (settings.enable, settings.poke_balls_minimum, settings.poke_balls_target, settings.max_walk_steps),
             (False, 10, 50, 150),
         )
+        self.assertEqual((settings.rounds_per_day, settings.pick_berries, settings.catch_pidgey), (4, True, True))
 
     def test_bad_numbers(self):
         Rematch(poke_balls_minimum=0, poke_balls_target=99)
@@ -374,6 +449,8 @@ class TestSettings(unittest.TestCase):
             {"poke_balls_minimum": 60, "poke_balls_target": 50},
             {"poke_balls_target": 100},
             {"poke_balls_target": 0},
+            {"rounds_per_day": 0},
+            {"rounds_per_day": 13},
         ):
             with self.subTest(values=values), self.assertRaises(ValidationError):
                 Rematch(**values)

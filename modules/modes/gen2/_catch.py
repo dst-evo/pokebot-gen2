@@ -11,7 +11,7 @@ runs out of balls, if no Pokémon is left to send out, or if the opponent gets a
 ordinary roamer or Safari encounter may get away without stopping the bot, since fleeing is what roamers do.
 """
 
-from typing import Generator
+from typing import Callable, Generator
 
 from modules.battle_state import BattleOutcome
 from modules.console import console
@@ -45,6 +45,8 @@ GEN2_BALLS = {
     0xA6: "Love Ball",
 }
 MASTER_BALL = 0x01
+# Gen 2 only, it is 0x04 in Gen 1.
+POKE_BALL = 0x05
 
 # Gen 2's pack has a pocket for balls (`BALL_POCKET` in pokecrystal.)
 GEN2_BALL_POCKET = 1
@@ -187,11 +189,15 @@ def stop_if_storage_is_full() -> None:
     context.set_manual_mode()
 
 
-def catch_wild_battle(*, may_flee: bool = False) -> Generator:
+def catch_wild_battle(
+    *, may_flee: bool = False, max_balls: int | None = None, on_give_up: Callable[[], None] | None = None
+) -> Generator:
     """
     Throws balls until the wild Pokémon in battle is caught, then continues with the bot mode.
 
     :param may_flee: Whether to go on with the bot mode, too, if the Pokémon flees.
+    :param max_balls: For a Pokémon that is not worth more: after this many balls, run away and go on.
+    :param on_give_up: Called before running away because of `max_balls`.
     """
     context.emulator.reset_held_buttons()
     caught_before = get_party_count() + get_current_box_count()
@@ -237,8 +243,19 @@ def catch_wild_battle(*, may_flee: bool = False) -> Generator:
                 balls_before_throw = balls_left
                 continue
             balls = get_balls()
-            if not balls:
+            if max_balls is not None:
+                # Better balls are kept for the Pokémon that the hunt is for.
+                balls = [ball for ball in balls if ball[1] == POKE_BALL]
+            if not balls and max_balls is None:
                 yield from _stop(f"Out of Poké Balls, catch {name} yourself.")
+                return
+            if max_balls is not None and (not balls or throws >= max_balls):
+                from ._listeners import run_away_from_wild_battle
+
+                console.print(f"[yellow]Still not caught after {throws} balls, leaving {name} alone.[/]")
+                if on_give_up is not None:
+                    on_give_up()
+                yield from run_away_from_wild_battle()
                 return
             if throws >= MAX_THROWS:
                 yield from _stop(f"Still not caught after {throws} balls, catch {name} yourself.")

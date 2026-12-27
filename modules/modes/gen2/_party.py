@@ -14,6 +14,8 @@ from modules.game import decode_string, get_symbol
 from modules.memory import read_symbol
 
 SPECIES_EGG = 0xFD
+# The poison bit of a Pokémon's status byte (`PSN` in `constants/battle_constants.asm`.)
+STATUS_POISONED = 1 << 3
 NUM_MOVES = 251
 
 # Moves whose base power is not what they do: fixed-damage moves have a power of 1 in the ROM.

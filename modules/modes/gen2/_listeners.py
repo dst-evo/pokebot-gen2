@@ -268,11 +268,21 @@ class Gen2BattleListener(BotListener):
             if isinstance(bot_mode, BugContestMode) and bot_mode.in_contest:
                 controller = bot_mode.throw_park_balls(encounter.pokemon)
             else:
-                controller = catch_wild_battle(may_flee=may_flee)
+                controller = catch_wild_battle(
+                    may_flee=may_flee,
+                    max_balls=getattr(bot_mode, "catch_ball_limit", None),
+                    on_give_up=self._on_catch_given_up,
+                )
             context.controller_stack.insert(controller_index, controller)
         else:
             context.message = f"{opponent.species_name_for_stats} should be fought, please do it manually."
             context.set_manual_mode()
+
+    def _on_catch_given_up(self) -> None:
+        # From here on it is an escape, which the game itself records as a draw.
+        self._action = BattleAction.RunAway
+        if self._encounter is not None:
+            self._encounter.battle_action = BattleAction.RunAway
 
     @staticmethod
     def _announce_wild_battle(encounter: EncounterInfo) -> Generator:

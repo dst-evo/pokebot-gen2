@@ -199,21 +199,20 @@ class TestRoundRecovery(unittest.TestCase):
             list(rr._visit(_rematch.Visit(trainer, True, False)))
             self.assertIn((trainer.name, "rematch"), rr._skipped)
 
-    def test_urgent_rematch_defers_extra_visits_until_evening(self):
+    def test_a_round_collects_everything_in_reach(self):
         rr = _rematch.RematchRound()
         trainer = next(t for t in _rematch.REMATCH_TRAINERS if t.short_name == "Alan")
+        far_away = next(t for t in _rematch.REMATCH_TRAINERS if t.short_name == "Tully")
+        tree = _rematch.FRUIT_TREES[0]
+        rr._costs_from_spot = {"Alan": 40, "Tully": None}
+        visits = [_rematch.Visit(trainer, True, True), _rematch.Visit(far_away, True, True)]
         with (
-            mock.patch.object(rr, "_money_state", return_value=(True, True)),
-            mock.patch.object(rr, "pending_visits", return_value=[_rematch.Visit(trainer, True, True)]),
-            mock.patch.object(rr, "planned_contacts", return_value=[]) as registrations,
+            mock.patch.object(rr, "pending_visits", return_value=visits),
+            mock.patch.object(rr, "planned_contacts", return_value=[]),
+            mock.patch.object(rr, "ripe_trees", return_value=[tree]),
             mock.patch.object(_rematch, "rematch_payout", return_value=180),
-            mock.patch.object(_rematch, "get_game_time", return_value=(21, 59)) as clock,
         ):
-            self.assertFalse(rr._candidate_visits()[0][0].gift)
-            registrations.assert_not_called()
-            clock.return_value = (22, 0)
-            self.assertTrue(rr._candidate_visits()[0][0].gift)
-            registrations.assert_called_once()
+            self.assertEqual(rr._candidate_visits(), [(visits[0], 180 + 2100), (tree, 5)])
 
     def test_cancel_phone_or_travel_unwinds_the_round(self):
         for phone in (False, True):
@@ -222,7 +221,9 @@ class TestRoundRecovery(unittest.TestCase):
                 mock.patch.object(rr, "_make_calls", return_value=finished() if phone else iter(())),
                 mock.patch.object(rr, "_round_is_due", return_value=True),
                 mock.patch.object(rr, "_best_visit", return_value=mock.Mock()),
-                mock.patch.object(_rematch, "lead_needs_healing", return_value=False),
+                mock.patch.object(rr, "_scheduled_round", return_value=None),
+                mock.patch.object(_rematch, "let_strongest_lead", return_value=iter(())),
+                mock.patch.object(rr, "_care_for_party", return_value=iter(())),
                 mock.patch.object(rr, "_visit", return_value=finished()),
                 mock.patch.object(rr, "_shop") as shop,
             ):

@@ -23,7 +23,7 @@ from modules.console import console
 from modules.context import context
 from modules.map_gb import Coordinates, Direction, GbMap, PathNode, TileType, get_gb_map
 from modules.memory import read_symbol
-from ._catch import get_balls
+from ._catch import POKE_BALL, get_balls
 from ._items import ANTIDOTE, HYPER_POTION, REVIVE, inventory
 from ._menus import (
     answer_yes_no,
@@ -37,7 +37,6 @@ from ._menus import (
 from ._navigation import face_direction, navigate_to, player_can_move, start_talking
 from ._util import is_gen1_text_box_visible, press_and_wait, tap_and_wait
 
-POKE_BALL = 0x05
 POKE_BALL_PRICE = 200
 MAX_ITEM_STACK = 99
 POKE_BALL_NAME = "POKé BALL"

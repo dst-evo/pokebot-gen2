@@ -26,6 +26,7 @@ from modules.map_gb import (
     get_current_position,
 )
 from modules.memory import read_symbol
+from modules.modes._interface import BotModeError
 from ._menus import find_text_on_screen, select_menu_entry
 from ._navigation import current_node, navigate_to, wait_until_player_can_move
 from ._party import get_party
@@ -201,6 +202,23 @@ def open_party_member_menu(party_index: int) -> Generator[None, None, bool]:
             return True
         yield
     return False
+
+
+def swap_with_lead(index: int) -> Generator:
+    """Swaps a party member with the first one, in Crystal. Doing it again restores the order."""
+    if index == 0:
+        return
+    expected = get_party()[index].species
+    if (yield from open_party_member_menu(index)) and (yield from select_menu_entry("SWITCH")):
+        yield from wait_frames(20)
+        for _ in range(12):
+            if read_symbol("wMenuCursorY", size=1)[0] == 1:
+                break
+            yield from tap_and_wait("Up", 8)
+        yield from tap_and_wait("A", 40)
+    yield from close_menus()
+    if get_party()[0].species != expected:
+        raise BotModeError("Could not change the order of the party. Change it yourself, then start again.")
 
 
 def select_field_move(move: str, party_index: int) -> Generator[None, None, bool]:

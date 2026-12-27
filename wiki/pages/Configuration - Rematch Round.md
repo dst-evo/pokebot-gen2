@@ -6,36 +6,70 @@
 
 **Pokémon Crystal only.** Gen 2 has no Pickup, so a long hunt runs out of Poké Balls. Trainers whose numbers are in
 your phone can be fought again every day, and that prize money buys more balls. The rematch round does this for you
-while you hunt, and only as much as you need: it fights for money while you are short of it.
+while you hunt, picks berries on the way and trains a second Pokémon.
 
 It works with **Spin**, **Training**, **Fishing** and **Headbutt**. [Start the Game](Bot%20Modes.md#trainers-first)
 collects the first two numbers and turns the round on for its profile.
 
-## When the bot needs money
+## When the bot goes
 
-Money is only spent on Poké Balls. The bot counts the balls you have plus the balls your money buys (P200 each):
+`rounds_per_day` rounds are spread evenly over the day, the last one at 23:45, shortly before the game takes all offers
+back at midnight. With the default of 4 they are at **5:45, 11:45, 17:45 and 23:45** on the game's clock.
 
-- fewer than `poke_balls_target`: the bot is **short of money** and fights rematches;
-- fewer than `poke_balls_minimum`: it is **urgent**, and the bot goes at once instead of waiting for the evening.
+The bot only leaves its spot if something within reach is ready: a trainer who waits for a rematch, an evolution stone,
+a beaten trainer whose number is worth having, or a tree with a berry. If nothing is ready, it keeps hunting and goes
+as soon as something is, but at most once per round time. When you start the bot, a round that was already due today is
+made right away if something is ready.
+
+Two things don't wait for the next round:
+
+- **Few balls:** with fewer than `poke_balls_minimum` balls and the money for at least one, it goes shopping.
+- **Few balls and no money:** if the balls plus what the money buys (P200 each) are fewer than `poke_balls_minimum`, it
+  goes to trainers who are waiting at once.
 
 ## What the bot does
 
-While the mode hunts, the bot checks after every step (or cast, or headbutt):
-
 1. **Calls trainers.** Every trainer has one weekly slot (see [the trainers](#the-trainers)): calling them on that
-   weekday at that time of day sets up a rematch for the rest of the day. While short of money, the bot calls the
-   registered trainers in their slot through the Pokégear, right where it hunts.
-2. **Leaves the spot from 22:00 on** (the game takes the offers back at midnight) when one of these is waiting:
-   a rematch (while short of money), an evolution stone, or a beaten trainer worth adding to the phone. When it is
-   urgent, it goes at any hour. It also goes to buy balls when fewer than `poke_balls_minimum` are left and the money
-   buys at least one.
-3. **Visits the trainers, best first:** prize money (or a stone) per step. Before each one it heals at the closest
-   Pokémon Center if the first Pokémon in the party needs it. A trainer with both a rematch and a stone is talked to
-   twice. It stops fighting once the money is enough.
+   weekday at that time of day sets up a rematch for the rest of the day. The bot calls the registered trainers in
+   their slot through the Pokégear, right where it hunts.
+2. **Visits the trainers who are waiting, best first:** prize money (or a stone) per step. Before each one it heals at
+   the closest Pokémon Center if the first Pokémon in the party needs it. A trainer with both a rematch and a stone is
+   talked to twice.
+3. **Picks the berries that are ready**, on the way and after the trainers.
 4. **Buys Poké Balls** at the closest Poké Mart, up to `poke_balls_target`, as far as the money goes.
 5. **Goes back** to the spot (and, for Fishing and Headbutt, faces the water or the tree again).
 
-Trainers further away from the spot than `max_walk_steps` steps are left alone.
+Trainers and trees further away from the spot than `max_walk_steps` steps are left alone.
+
+### Berries
+
+A tree gives one berry (or Apricorn) a day, and all trees are ready again after midnight. So with four rounds a day,
+the first one picks them and the others don't stop at the trees. From the grass next to Cherrygrove City, four trees are
+within the default 150 steps: one on Route 29, two on Route 30 and one on Route 31. Turn it off with
+`pick_berries: false`.
+
+### A Pidgey as second Pokémon
+
+With only one Pokémon, poison (Wade has a Weedle) can end in a blackout, which costs half your money. So while **Spin**
+hunts:
+
+- It catches the first Pidgey it meets if you don't have one, there's room in the party and you have at least 10
+  plain Poké Balls. It throws 5 of those at most (never better ones), then waits for the next one. Pidgey don't appear
+  at night. A shiny one is kept for your collection and doesn't count.
+- It puts the Pidgey first and fights with it until it has the level of your strongest Pokémon, healing it in between.
+  Around Cherrygrove City this takes about 20 to 45 minutes at 1x. It does the same again when it has fallen behind.
+- It only trains where wild Pokémon are at most 2 levels above it at that time of day, and runs away from any single
+  one that is stronger. For rounds, the strongest Pokémon goes first again.
+- `new_move: stop` (`battle.yml`) doesn't stop the bot for the Pidgey, it learns the better moves by itself.
+- With Pidgey in `avoided_pokemon` (`battle.yml`), the bot neither catches nor trains one. If one with a lower level
+  leads your party, the strongest Pokémon still takes its place for rounds.
+
+Turn it off with `catch_pidgey: false`.
+
+### Poison
+
+With another Pokémon standing, poison is ignored. If the poisoned one is the only one standing, the bot uses a
+PSNCureBerry or an Antidote from the bag, or walks to the closest Pokémon Center if you have neither.
 
 ### Fly
 
@@ -98,19 +132,21 @@ that is reached from Route 45 or through Dark Cave.
   trainer until midnight and ends the round (after buying balls).
 - **A full bag:** the stone stays with the trainer, and the bot says so in the console and on the dashboard. It tries
   again the next day.
+- **A full bag** also leaves the berry on the tree until the next day.
 - **A trainer the bot can't reach** is skipped for the day. The bot doesn't use Surf, Cut, Rock Smash or Strength,
   so those obstacles count as walls, and Sudowoodo too while it's still there.
 - **A trainer who doesn't give their number** is asked again the next day.
 - **No Poké Mart reachable**, or a Mart visit that buys nothing: no more ball shopping until the mode is started
   again.
 - **No Pokémon Center reachable:** the round is turned off for this run.
-- The round doesn't use healing items from the bag unless `trainer_healing_items: always` is set in `battle.yml`.
+- Apart from curing poison (see above), the round doesn't use healing items from the bag unless `trainer_healing_items: always` is set in `battle.yml`.
 - Outside the round, hunting modes follow `trainer_battles` in `battle.yml`. The default is to pause in Manual.
 
 ## The clock and phone service
 
 Nothing happens on the phone while the game's clock is stopped: set `gen2_time_of_day: real` in
-[`clock.yml`](Configuration%20-%20Clock.md). With a fixed time of day, the round only buys balls.
+[`clock.yml`](Configuration%20-%20Clock.md). With a fixed time of day, there are no scheduled rounds and the
+bot only leaves to buy balls.
 
 There's no phone service in Dark Cave and the Ruins of Alph chambers, so the bot can't call from there (trainers
 who are waiting are still visited).
@@ -121,7 +157,10 @@ who are waiting are still visited).
 |----------------------|---------|--------------|
 | `enable`             | `false` | Do rematch rounds. |
 | `poke_balls_minimum` | `10`    | Buy balls when fewer than this are left. Below this many balls plus what the money buys, the bot goes at once (0 to 99). |
-| `poke_balls_target`  | `50`    | Buy Poké Balls up to this many on every round. Below this many balls plus what the money buys, the bot fights rematches (1 to 99, and at least `poke_balls_minimum`). |
-| `max_walk_steps`     | `150`   | Leave trainers alone who are further than this many steps from the spot (a flight counts as 30; 10 to 2000). |
+| `poke_balls_target`  | `50`    | Buy Poké Balls up to this many on every round (1 to 99, and at least `poke_balls_minimum`). |
+| `max_walk_steps`     | `150`   | Leave trainers and trees alone that are further than this many steps from the spot (a flight counts as 30; 10 to 2000). |
+| `rounds_per_day`     | `4`     | How many rounds a day, evenly spread, the last at 23:45 (1 to 12). |
+| `pick_berries`       | `true`  | Pick the berries that are ready during a round. |
+| `catch_pidgey`       | `true`  | Spin catches a Pidgey and trains it to the level of your strongest Pokémon. |
 
 The settings can also be changed on the dashboard's Settings page. They're used from the bot's next start.

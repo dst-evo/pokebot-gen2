@@ -113,7 +113,15 @@ SETTING_GROUPS: dict[str, tuple[str, dict[str, str]]] = {
     ),
     "rematch": (
         "rematch.yml",
-        {"enable": "bool", "poke_balls_minimum": "number", "poke_balls_target": "number", "max_walk_steps": "number"},
+        {
+            "enable": "bool",
+            "poke_balls_minimum": "number",
+            "poke_balls_target": "number",
+            "max_walk_steps": "number",
+            "rounds_per_day": "number",
+            "pick_berries": "bool",
+            "catch_pidgey": "bool",
+        },
     ),
     "logging": ("logging.yml", {"log_encounters": "bool"}),
     "catch_block": ("catch_block.yml", {"block_list": "list"}),

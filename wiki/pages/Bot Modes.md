@@ -477,8 +477,9 @@ A level-up move never pauses this mode: with `new_move: stop`, it picks moves li
 
 Turn on `enable` in [`rematch.yml`](Configuration%20-%20Rematch%20Round.md) and Spin, Training, Fishing and
 Headbutt earn the money for Poké Balls with phone rematches: they call registered trainers on their weekly slot, leave
-their spot from 22:00 on to fight them, pick up evolution stones, ask beaten trainers for their numbers and buy Poké
-Balls. Then they go back (flying if a party Pokémon knows Fly) and carry on.
+their spot four times a day (5:45, 11:45, 17:45 and 23:45) to fight those who are waiting, pick berries, pick up
+evolution stones, ask beaten trainers for their numbers and buy Poké Balls. Then they go back (flying if a party Pokémon
+knows Fly) and carry on. Spin also catches a Pidgey and trains it to the level of your strongest Pokémon.
 
 ## 🕐 Time of day
 

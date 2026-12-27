@@ -352,6 +352,9 @@ def handle_encounter(
             if not do_not_switch_to_manual:
                 context.set_manual_mode(notify=not repeat_encounter)
             encounter_info.battle_action = BattleAction.CustomAction
+    elif encounter_info.value in (EncounterValue.ShinyOnBlockList, EncounterValue.RoamerOnBlockList):
+        # Also when training: these are skipped, not fought.
+        encounter_info.battle_action = BattleAction.RunAway
     elif encounter_info.pokemon.species.name in context.config.battle.avoided_pokemon:
         encounter_info.battle_action = BattleAction.RunAway
     elif enable_auto_battle:

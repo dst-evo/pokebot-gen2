@@ -39,7 +39,7 @@ from ._mart import (
 )
 from ._navigation import is_next_to, navigate_to, talk_to_object
 from ._new_game import play_through_script
-from ._party import get_lead, lead_needs_healing
+from ._party import STATUS_POISONED, get_lead, lead_needs_healing
 from ._pokecenter import heal_in_pokemon_center
 from ._pokegear import CONTACT_LIST_SIZE, answer_yes_while_talking, has_phone, read_phone_list
 from ._rematch import balls_to_buy
@@ -50,8 +50,6 @@ LEVELS_ABOVE_TRAINER = 3
 LEVELS_PER_LOSS = 2
 # After this many losses against (or failures to talk to) a trainer, the tour goes on without them.
 MAX_FAILURES = 3
-# The poison bit of a Pokémon's status byte (`PSN` in `constants/battle_constants.asm`.)
-STATUS_POISONED = 1 << 3
 # Below this HP percentage, the lead is healed before it fights: early on, one bad battle is enough to lose.
 MIN_HP_PERCENTAGE = 50
 

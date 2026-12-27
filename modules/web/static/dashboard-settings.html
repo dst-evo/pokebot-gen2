@@ -346,10 +346,11 @@
             <section class="card">
                 <h2>Rematch round</h2>
                 <p class="muted" style="margin-top: 0">Pokémon Crystal only. While Spin, Training, Fishing or Headbutt
-                    runs and the bot is short of money for Poké Balls, it calls registered trainers on their weekly
-                    slot, and from 22:00 on (at once when balls run out) leaves its spot to fight them, best prize per
-                    step first. It also collects evolution stones, asks beaten trainers for their numbers, buys Poké
-                    Balls and goes back (flying if a party Pokémon knows Fly). Needs Time of day set to Real time.
+                    runs, the bot leaves its spot several times a day (the last time at 23:45) to fight the trainers
+                    who are waiting, best prize per step first. With 4 rounds, it goes at 5:45, 11:45, 17:45 and 23:45,
+                    and when balls run out. It also calls trainers on their weekly slot, picks ripe berries, collects
+                    evolution stones, asks beaten trainers for their numbers, buys Poké Balls and goes back (flying if a
+                    party Pokémon knows Fly). Needs Time of day set to Real time.
                     Used from the bot's next start.</p>
                 <label class="check"><input type="checkbox" id="rematch-enable"> Do rematch rounds</label>
                 <div class="fields">
@@ -362,10 +363,17 @@
                         <input class="input" id="rematch-poke_balls_target" type="number" min="1" max="99" step="1">
                     </div>
                     <div class="field">
-                        <label for="rematch-max_walk_steps">Furthest trainer (steps)</label>
+                        <label for="rematch-max_walk_steps">Furthest trainer or tree (steps)</label>
                         <input class="input" id="rematch-max_walk_steps" type="number" min="10" max="2000" step="10">
                     </div>
+                    <div class="field">
+                        <label for="rematch-rounds_per_day">Rounds per day</label>
+                        <input class="input" id="rematch-rounds_per_day" type="number" min="1" max="12" step="1">
+                    </div>
                 </div>
+                <label class="check"><input type="checkbox" id="rematch-pick_berries"> Pick ripe berries</label>
+                <label class="check"><input type="checkbox" id="rematch-catch_pidgey">
+                    Catch a Pidgey and train it to the strongest Pokémon's level (Spin only)</label>
                 <div class="actions" style="margin-top: 10px">
                     <button class="action primary" id="rematch-save" type="button" disabled>Save</button>
                     <span class="path" id="rematch-path"></span>

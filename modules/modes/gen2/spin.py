@@ -1,11 +1,13 @@
 from typing import Callable, Generator
 
 from modules.context import context
+from modules.encounter import EncounterInfo
 from modules.memory import game_has_started, read_symbol
-from modules.modes._interface import BotMode, BotModeError
+from modules.modes._interface import BattleAction, BotMode, BotModeError
 from modules.map_gb import get_current_position
 from modules.gb_info import get_wild_encounters_for_gb_map
-from ._fly import select_field_move
+from ._fly import select_field_move, travel_to_location
+from ._partner import BALLS_PER_PIDGEY, Partner
 from ._party import get_party
 from ._pokecenter import ensure_box_space
 from ._rematch import UsesRematchRound
@@ -109,7 +111,8 @@ class Gen2SpinMode(UsesRematchRound, BotMode):
     It keeps the name 'Spin' because it fills the same role as the Gen 3 mode.
 
     With the rematch round turned on (`rematch.yml`, Crystal only), it leaves the spot to fight
-    trainers who called for a rematch and to buy Poké Balls, then comes back.
+    trainers who called for a rematch, to pick berries and to buy Poké Balls, then comes back. It
+    also catches a Pidgey and trains it (see `_partner.py`.)
     """
 
     @staticmethod
@@ -123,6 +126,25 @@ class Gen2SpinMode(UsesRematchRound, BotMode):
     def is_selectable() -> bool:
         return game_has_started()
 
+    def __init__(self):
+        super().__init__()
+        self._partner = Partner()
+        self.catch_ball_limit: int | None = None
+
+    @property
+    def learns_moves_by_itself(self) -> bool:
+        # `new_move: stop` is for the user's own Pokémon and must not end the hunt over the Pidgey.
+        return self._partner.is_learning_a_move
+
+    def on_battle_started(self, encounter: EncounterInfo | None) -> BattleAction | None:
+        self.catch_ball_limit = None
+        if encounter is None or self.is_away_from_spot:
+            return None
+        action = self._partner.on_wild_battle(encounter)
+        if action is BattleAction.Catch and not encounter.is_of_interest:
+            self.catch_ball_limit = BALLS_PER_PIDGEY
+        return action
+
     def run(self) -> Generator:
         assert_game_has_started(self.name())
         if read_symbol("wPartyCount", size=1)[0] == 0:
@@ -131,10 +153,14 @@ class Gen2SpinMode(UsesRematchRound, BotMode):
         yield from self._wait_until_player_can_move()
         spot_map, spot_coordinates = get_current_position()
         self.rematch_round.set_up(spot_map)
+        self._partner.set_up(spot_map, self.rematch_round.enabled)
 
         while True:
             if self.rematch_round.wants_to_start():
                 yield from self.run_rematch_round(spot_map, spot_coordinates)
+            elif (step := self._partner.next_step()) is not None:
+                yield from step
+                yield from travel_to_location(spot_map, spot_coordinates)
 
             yield from ensure_box_space((spot_map, spot_coordinates))
             yield from self._wait_until_player_can_move()
@@ -158,7 +184,9 @@ class Gen2SpinMode(UsesRematchRound, BotMode):
             yield from walk_back_and_forth(candidates, stop_condition=self._should_leave_spot)
 
     def _should_leave_spot(self) -> bool:
-        return not has_space_for_pokemon() or self.rematch_round.wants_to_start()
+        return (
+            not has_space_for_pokemon() or self.rematch_round.wants_to_start() or self._partner.next_step() is not None
+        )
 
     @staticmethod
     def _wait_until_player_can_move() -> Generator:

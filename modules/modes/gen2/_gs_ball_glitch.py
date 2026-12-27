@@ -25,7 +25,7 @@ from modules.memory import read_symbol
 from modules.modes._interface import BotModeError
 from modules.pokemon_gen2 import PokemonGen2, get_party_gen2
 from ._box_names import TERMINATOR, rename_boxes, switch_to_box
-from ._fly import MOVE_CUT, MOVE_FLY, open_party_member_menu
+from ._fly import MOVE_CUT, MOVE_FLY, open_party_member_menu, swap_with_lead
 from ._menus import answer_yes_no, find_text_on_screen, is_yes_no_menu_visible, select_menu_entry
 from ._navigation import face_direction, navigate_to_location
 from ._pokecenter import _leave_pc, _wait_for_any_text, open_storage_system
@@ -171,23 +171,6 @@ def _load_save(expected: tuple[int, int]) -> Generator:
 def _save_or_stop() -> Generator:
     if not (yield from save_game()):
         raise BotModeError("Could not save the game during the PC glitch. Check the save in Manual.")
-
-
-def swap_with_lead(index: int) -> Generator:
-    """Swaps a party member with the first one. Doing it again restores the order."""
-    if index == 0:
-        return
-    expected = get_party_gen2()[index].species_id
-    if (yield from open_party_member_menu(index)) and (yield from select_menu_entry("SWITCH")):
-        yield from wait_frames(20)
-        for _ in range(12):
-            if read_symbol("wMenuCursorY", size=1)[0] == 1:
-                break
-            yield from tap_and_wait("Up", 8)
-        yield from tap_and_wait("A", 40)
-    yield from close_menus()
-    if get_party_gen2()[0].species_id != expected:
-        raise BotModeError("Could not change the order of the party. Put Spearow first yourself, then start again.")
 
 
 def _deposit(index: int) -> Generator:
