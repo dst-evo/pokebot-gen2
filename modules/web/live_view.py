@@ -201,8 +201,8 @@ def live_view_response(frame: tuple[bytes, float] | None):
 
 async def live_view_stream(request, reader: LiveViewReader, fps: float):
     """
-    Streams frames to the browser as `multipart/x-mixed-replace` over one connection, and only
-    when the picture has changed. Each part has a `Content-Length`, so the page can read the
+    Streams frames to the browser as multipart parts over one connection, and only when the
+    picture has changed. Each part has a `Content-Length`, so the page can read the
     stream with `fetch()` and draw the frames on a canvas. Ends when the browser goes away.
     """
     from aiohttp import web
@@ -210,7 +210,9 @@ async def live_view_stream(request, reader: LiveViewReader, fps: float):
     fps = max(1.0, min(float(fps), MAX_STREAM_FPS))
     response = web.StreamResponse(
         headers={
-            "Content-Type": "multipart/x-mixed-replace; boundary=frame",
+            # Not `multipart/x-mixed-replace`, although the parts look like it: WebKit (Safari, and every
+            # browser on an iPhone) cancels a `fetch()` of that type with "Load failed".
+            "Content-Type": "application/octet-stream",
             "Cache-Control": "no-store",
             # Asks a reverse proxy (such as nginx) in front of the dashboard not to buffer the stream.
             "X-Accel-Buffering": "no",

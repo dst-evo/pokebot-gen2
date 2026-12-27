@@ -89,7 +89,8 @@ class TestLiveViewStream(unittest.IsolatedAsyncioTestCase):
         app.router.add_get("/stream", stream)
         async with TestClient(TestServer(app)) as client:
             response = await client.get("/stream")
-            self.assertEqual(response.headers["Content-Type"], "multipart/x-mixed-replace; boundary=frame")
+            # Not `multipart/...`: Safari (and every browser on an iPhone) cancels a `fetch()` of that type.
+            self.assertEqual(response.headers["Content-Type"], "application/octet-stream")
             received = b""
             deadline = time.monotonic() + 2
             while received.count(b"image/png") < 2 and time.monotonic() < deadline:
