@@ -17,6 +17,7 @@ and map scenes), so the mode can be stopped and started again at any point and c
 there.
 """
 
+import random
 from pathlib import Path
 from typing import Callable, Generator
 
@@ -27,7 +28,7 @@ from modules.encounter import EncounterInfo, handle_encounter
 from modules.map_gb import Direction, MapKey, NoPathFound, PathNode, find_path, get_current_position, get_gb_map
 from modules.memory import game_has_started, get_event_flag, read_symbol
 from modules.modes._interface import BattleAction, BotMode, BotModeError
-from ._menus import find_text_on_screen, get_cursor_row_for_column, select_menu_entry
+from ._menus import find_text_on_screen, get_cursor_row_for_column, move_cursor_to_row, select_menu_entry
 from ._navigation import face_direction, navigate_to, player_can_move
 from ._new_game import play_through_script
 from ._party import get_lead, lead_needs_healing, party_is_fully_healed
@@ -49,6 +50,12 @@ from ._story_save import (
     is_before_new_game,
     is_own_new_game,
     player_identity,
+)
+from ._trainer_id import (
+    FRAMES_UNTIL_PLAYER_ID,
+    MAX_MENU_VISITS,
+    choose_new_game_with_trainer_id,
+    read_trainer_id,
 )
 from ._util import get_battle_mode, is_script_running, tap_and_wait, wait_frames
 from .soft_resets import read_gift_pokemon_when_complete
@@ -96,8 +103,10 @@ MAX_FRAMES_UNTIL_STARTER = 60 * 60
 # How long the intro and title screen may take before the main menu shows.
 MAX_FRAMES_UNTIL_MAIN_MENU = 60 * 60
 SAVE_ATTEMPTS = 5
-# NEW GAME picks the player ID a few frames after it is chosen, long before the first question.
-FRAMES_UNTIL_PLAYER_ID = 30
+# How many frames to wait before leaving the intro when looking for a trainer ID, so that each reset gives other
+# IDs. Tried out on Crystal 1.0 and 1.1: each of these opens the main menu at another time. The game ignores START
+# before that, and in some of the scenes after it, so other delays often repeat the same few times.
+INTRO_DELAYS = range(240, 560)
 
 
 def get_scene(symbol: str) -> int:
@@ -367,9 +376,22 @@ class Gen2StartTheGameMode(BotMode):
         Resets the game and starts a new one, or continues the saved game if the bot was soft
         resetting for the starter (and was restarted in the meantime.)
         """
+        trainer_id = None if self._resume_starter else context.config.new_game.trainer_id
+        if trainer_id is not None:
+            yield from self._start_game_with_trainer_id(trainer_id)
+        else:
+            yield from self._open_main_menu()
+            yield from self._choose_menu_entry()
+        # The gender, the clock, Prof. Oak's speech and the player's name, until the player
+        # wakes up in their room (or, when continuing, the summary of the saved game.)
+        yield from play_through_script()
+
+    @staticmethod
+    def _open_main_menu(intro_delay: int = 0) -> Generator:
         context.emulator.reset_held_buttons()
         context.emulator.reset()
         yield
+        yield from wait_frames(intro_delay)
 
         # START skips the intro and the title screen, and does nothing in the main menu.
         for frame in range(MAX_FRAMES_UNTIL_MAIN_MENU):
@@ -383,6 +405,7 @@ class Gen2StartTheGameMode(BotMode):
         context.emulator.reset_held_buttons()
         yield from wait_frames(10)
 
+    def _choose_menu_entry(self) -> Generator:
         if self._resume_starter:
             if find_text_on_screen("CONTINUE") is None:
                 raise BotModeError("Expected the saved starter hunt. CONTINUE is missing. Check the game in Manual.")
@@ -395,11 +418,31 @@ class Gen2StartTheGameMode(BotMode):
             if not (yield from select_menu_entry("NEW GAME")):
                 raise BotModeError("Could not select NEW GAME in the main menu.")
             yield from wait_frames(FRAMES_UNTIL_PLAYER_ID)
-            identity = player_identity(read_symbol("wGameData", size=PLAYER_DATA_SIZE))
-            (context.profile.path / NEW_GAME_MARKER).write_text(identity, encoding="utf-8")
-        # The gender, the clock, Prof. Oak's speech and the player's name, until the player
-        # wakes up in their room (or, when continuing, the summary of the saved game.)
-        yield from play_through_script()
+            self._remember_new_game()
+
+    def _start_game_with_trainer_id(self, trainer_id: int) -> Generator:
+        console.print(f"[cyan]Starting a new game with trainer ID {trainer_id:05}. This can take a long time.[/]")
+        self._soft_reset_marker().unlink(missing_ok=True)
+        for intro_delay in random.sample(INTRO_DELAYS, MAX_MENU_VISITS):
+            yield from self._open_main_menu(intro_delay)
+            new_game = find_text_on_screen("NEW GAME")
+            if new_game is None or not (yield from move_cursor_to_row(new_game[1], new_game[0])):
+                raise BotModeError("Could not select NEW GAME in the main menu.")
+            if not (yield from choose_new_game_with_trainer_id(trainer_id)):
+                console.print(f"[cyan]Trainer ID {trainer_id:05} did not come up. Resetting to try other ones.[/]")
+                continue
+            # Also when it is the wrong one, so that the mode can be started again from here.
+            self._remember_new_game()
+            if read_trainer_id() == trainer_id:
+                console.print(f"[bold green]The trainer ID is {trainer_id:05}.[/]")
+                return
+            console.print(f"[yellow]Got trainer ID {read_trainer_id():05} instead of {trainer_id:05}. Resetting.[/]")
+        raise BotModeError(f"Could not get trainer ID {trainer_id:05}. Try again, or leave `trainer_id` empty.")
+
+    @staticmethod
+    def _remember_new_game() -> None:
+        identity = player_identity(read_symbol("wGameData", size=PLAYER_DATA_SIZE))
+        (context.profile.path / NEW_GAME_MARKER).write_text(identity, encoding="utf-8")
 
     def _go_to_elm(self) -> Generator:
         if get_scene("wPlayersHouse1FSceneID") == SCENE_PLAYERSHOUSE1F_MEET_MOM:

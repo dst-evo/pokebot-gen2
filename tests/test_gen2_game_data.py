@@ -38,6 +38,8 @@ CRYSTAL_ONLY_SYMBOLS = {
     # The GS Ball event of the Celebi mode only exists in Crystal.
     "sGSBallFlag",
     "sGSBallFlagBackup",
+    # The trainer ID setting of Start the Game, which only knows Crystal.
+    "wSecretID",
 }
 SYMBOL_CALL = re.compile(r"\b(?:get_symbol|read_symbol|write_symbol)\(\s*\"([A-Za-z0-9_]+)\"")
 

@@ -123,6 +123,8 @@ class LibmgbaEmulator:
     _audio_enabled: bool = False
     _throttled: bool = True
     _speed_factor: float = 1
+    # While `peek_frame()` runs ahead: the emulator state and the GB battery to go back to.
+    _state_before_peek: tuple[bytes, bytes | None] | None = None
     # Without audio: when the next frame is due (`time.perf_counter()`), and the speed it was planned for.
     _next_frame_deadline: float | None = None
     _deadline_speed_factor: float | None = None
@@ -270,9 +272,11 @@ class LibmgbaEmulator:
     def create_save_state(self, suffix: str = "") -> None:
         states_directory = self._profile.path / "states"
 
+        # The bot can be stopped in the middle of `peek_frame()`. What it tried out there never happened.
+        state = self._state_before_peek[0] if self._state_before_peek is not None else self.get_save_state()
         screenshot = self.get_screenshot()
         extra_chunks = PIL.PngImagePlugin.PngInfo()
-        extra_chunks.add(b"gbAs", zlib.compress(self.get_save_state()))
+        extra_chunks.add(b"gbAs", zlib.compress(state))
 
         # First, we store the current state as a new file inside the `states/` directory -- so that in case
         # anything goes wrong here (full disk or whatever) we catch it before overriding the current state.
@@ -315,6 +319,9 @@ class LibmgbaEmulator:
             return
         console.print("[yellow]Shutting down...[/]")
         try:
+            if self._state_before_peek is not None:
+                # Both have to go back before the screenshot, which emulates another frame if video is off.
+                self._restore(*self._state_before_peek)
             self.create_save_state()
         finally:
             self._profile_lock.close()
@@ -679,26 +686,22 @@ class LibmgbaEmulator:
         return self._screen.to_pil()
 
     def get_screenshot(self) -> PIL.Image.Image:
-        current_state = None
-        if not self._video_enabled:
-            # If video has been disabled, it's not possible to receive the current screen content
-            # because mGBA never rendered it at all.
-            # So as a workaround, we enable video and then emulate a single frame (this is necessary
-            # for mGBA to update the screen.) In order to not mess up emulation and frame timing,
-            # we take a save state before and then restore it afterwards.
-            # So the screenshot will be 1 frame late, but the emulation will resume from the same
-            # state.
-            self.set_video_enabled(True)
-            current_state = self.get_save_state()
-            self._core.run_frame()
+        if self._video_enabled:
+            return self.get_current_screen_image().convert("RGB")
 
-        screenshot = self.get_current_screen_image().convert("RGB")
-
-        if current_state is not None:
-            self.load_save_state(current_state)
+        # If video has been disabled, it's not possible to receive the current screen content
+        # because mGBA never rendered it at all.
+        # So as a workaround, we enable video and then emulate a single frame (this is necessary
+        # for mGBA to update the screen.) In order to not mess up emulation and frame timing (or the
+        # battery, which that frame may write to), `peek_frame()` goes back afterwards.
+        # So the screenshot will be 1 frame late, but the emulation will resume from the same
+        # state.
+        self.set_video_enabled(True)
+        try:
+            with self.peek_frame():
+                return self.get_current_screen_image().convert("RGB")
+        finally:
             self.set_video_enabled(False)
-
-        return screenshot
 
     def take_screenshot(self, suffix: str = "") -> None:
         """
@@ -733,13 +736,34 @@ class LibmgbaEmulator:
 
         :param frames_to_advance: Optional number of frames to advance (defaults to 1)
         """
+        # mGBA's Game Boy states do not contain the battery, which the game may write to in the meantime.
+        original_battery = self.read_save_data() if self._is_gb else None
         original_emulator_state = self.get_save_state()
-        for _ in range(frames_to_advance):
-            self._core.run_frame()
+        is_outermost = self._state_before_peek is None
+        if is_outermost:
+            self._state_before_peek = (original_emulator_state, original_battery)
         try:
+            for _ in range(frames_to_advance):
+                self._core.run_frame()
             yield
         finally:
-            self.load_save_state(original_emulator_state)
+            self._restore(original_emulator_state, original_battery)
+            if is_outermost:
+                self._state_before_peek = None
+
+    def _restore(self, state: bytes, battery: bytes | None) -> None:
+        if battery and self.read_save_data() != battery:
+            ffi.memmove(self._core._native.memory.sram, battery, len(battery))
+        self.load_save_state(state)
+
+    def run_peeked_frame(self, button: str | None = None) -> None:
+        """
+        Advances the emulation by one frame inside a `peek_frame()` block, optionally with a button held.
+        This tries out what a button would do, without anything of it being heard or counted.
+        """
+        self.set_inputs(input_map[button] if button is not None else 0)
+        self._core.run_frame()
+        self._gba_audio.clear()
 
     def run_single_frame(self) -> None:
         """

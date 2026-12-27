@@ -17,6 +17,12 @@ player_gender: boy
 # move it when you switch Daylight Saving Time on or off later.
 daylight_saving_time: false
 
+# The trainer ID, from 0 to 65535. Write it without leading zeros (777 for 00777), as YAML reads 00777 as
+# another number. The bot waits in the main menu for the exact frame on which NEW GAME gives this ID. That
+# takes over an hour on average at 1x, and often several, so run it unthrottled. Leave it empty (not `false`)
+# to take the first one that comes. The ID has no effect on shinies.
+trainer_id:
+
 # `Cyndaquil`, `Totodile` or `Chikorita`
 starter: Cyndaquil
 

@@ -424,11 +424,26 @@ should start right away.
 | `rival_name`          | `SILVER`    | The rival's name, same rules. |
 | `player_gender`       | `boy`       | `boy` or `girl`. |
 | `daylight_saving_time`| `false`     | The answer to Mom's question. It doesn't change the clock. |
+| `trainer_id`          | empty       | Start with this trainer ID, 0 to 65535 without leading zeros (`777` for 00777). Empty takes the first one that comes. See below. |
 | `starter`             | `Cyndaquil` | `Cyndaquil`, `Totodile` or `Chikorita`. |
 | `shiny_starter`       | `true`      | Soft reset until the starter is shiny or matches a custom catch filter. |
 | `starter_level`       | `7`         | Train the starter to this level before the rival battle. |
 | `catching_route`      | `Route 29`  | `Route 29` or `Route 30`, the grass next to Cherrygrove City. |
 | `then`                | `Spin`      | `Spin` or `Manual`, once the bot is in the grass. |
+
+**Choosing the trainer ID:** Crystal picks the ID from its random number generator a few frames after NEW GAME is
+chosen. With `trainer_id` set, the bot stays in the main menu and tries out which ID a press of A would give, using an
+emulator state in memory. The menu reads the buttons on every fourth frame, so it does that once for every four frames.
+It presses A for real once it is the right one, so the ID comes from the game itself and nothing in its memory is
+changed.
+
+Each round in the menu lasts up to 65,536 frames (18 minutes at 1×) and reaches about 22% of all IDs, measured on
+Crystal 1.0. If the ID did not come up, the bot resets and tries again with a timing it has not used in this search.
+The search ends in the fifth round on average, after about 75 minutes of game time at 1×. One in twenty takes more than
+12 rounds (3½ hours), so run it unthrottled. After 40 rounds, the bot gives up.
+
+The ID decides which trees are good for Headbutt and which numbers win the Lucky Number Show. It has no effect on
+shinies. To turn the search off, leave `trainer_id` empty: `false` or `off` is refused.
 
 ## 📞 Rematch round (Crystal)
 

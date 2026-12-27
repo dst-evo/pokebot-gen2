@@ -6,6 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+from modules.config.schemas_v1 import NewGame
 from modules.modes import BotModeError
 from modules.modes.gen2 import _battle, _catch, _save, _story_save, start_the_game
 from modules.modes.gen2.start_the_game import Gen2StartTheGameMode
@@ -28,6 +29,7 @@ class TestNewGameGuard(unittest.TestCase):
             profile=SimpleNamespace(path=self.profile),
             emulator=emulator,
             replace_save_once=False,
+            config=SimpleNamespace(new_game=NewGame()),
         )
         self.enterContext(mock.patch.object(start_the_game, "context", self.ctx))
         self.started = self.enterContext(mock.patch.object(start_the_game, "game_has_started", return_value=False))

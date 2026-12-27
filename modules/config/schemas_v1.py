@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from confz import BaseConfig
-from pydantic import ConfigDict, Field, model_validator
+from pydantic import BeforeValidator, ConfigDict, Field, model_validator
 from pydantic.types import Annotated, ClassVar, NonNegativeInt, PositiveInt
 
 
@@ -156,6 +156,13 @@ NAME_PATTERN = r"^[A-Za-z\-?!/.,×():;\[\] ]+$"
 NAME_MAX_LENGTH = 7
 
 
+def reject_boolean(value: Any) -> Any:
+    """YAML reads `false`, `off` and `no` as a boolean, which Pydantic would take for the number 0 (or 1.)"""
+    if isinstance(value, bool):
+        raise ValueError("This has to be a number. To turn it off, leave it empty.")
+    return value
+
+
 class NewGame(BaseConfig):
     """Schema for the 'Start the Game' bot mode's settings."""
 
@@ -164,6 +171,7 @@ class NewGame(BaseConfig):
     rival_name: Annotated[str, Field(min_length=1, max_length=NAME_MAX_LENGTH, pattern=NAME_PATTERN)] = "SILVER"
     player_gender: Literal["boy", "girl"] = "boy"
     daylight_saving_time: bool = False
+    trainer_id: Annotated[int, Field(ge=0, le=65535), BeforeValidator(reject_boolean)] | None = None
     starter: Literal["Cyndaquil", "Totodile", "Chikorita"] = "Cyndaquil"
     shiny_starter: bool = True
     starter_level: Annotated[int, Field(ge=5, le=100)] = 7
