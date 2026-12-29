@@ -121,6 +121,7 @@ SETTING_GROUPS: dict[str, tuple[str, dict[str, str]]] = {
             "rounds_per_day": "number",
             "pick_berries": "bool",
             "catch_pidgey": "bool",
+            "pidgey_level": "number",
         },
     ),
     "logging": ("logging.yml", {"log_encounters": "bool"}),

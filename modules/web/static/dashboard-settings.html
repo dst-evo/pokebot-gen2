@@ -374,6 +374,12 @@
                 <label class="check"><input type="checkbox" id="rematch-pick_berries"> Pick ripe berries</label>
                 <label class="check"><input type="checkbox" id="rematch-catch_pidgey">
                     Catch a Pidgey and train it to the strongest Pokémon's level (Spin only)</label>
+                <div class="fields">
+                    <div class="field">
+                        <label for="rematch-pidgey_level">Stop training Pidgey at level</label>
+                        <input class="input" id="rematch-pidgey_level" type="number" min="2" max="100" step="1">
+                    </div>
+                </div>
                 <div class="actions" style="margin-top: 10px">
                     <button class="action primary" id="rematch-save" type="button" disabled>Save</button>
                     <span class="path" id="rematch-path"></span>

@@ -442,6 +442,7 @@ class TestSettings(unittest.TestCase):
             (False, 10, 50, 150),
         )
         self.assertEqual((settings.rounds_per_day, settings.pick_berries, settings.catch_pidgey), (4, True, True))
+        self.assertEqual(settings.pidgey_level, 100)
 
     def test_bad_numbers(self):
         Rematch(poke_balls_minimum=0, poke_balls_target=99)
@@ -451,6 +452,8 @@ class TestSettings(unittest.TestCase):
             {"poke_balls_target": 0},
             {"rounds_per_day": 0},
             {"rounds_per_day": 13},
+            {"pidgey_level": 1},
+            {"pidgey_level": 101},
         ):
             with self.subTest(values=values), self.assertRaises(ValidationError):
                 Rematch(**values)

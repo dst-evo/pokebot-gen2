@@ -144,8 +144,10 @@ class Rematch(BaseConfig):
     # At even intervals, the last one at 23:45: 4 means 5:45, 11:45, 17:45 and 23:45.
     rounds_per_day: Annotated[int, Field(ge=1, le=12)] = 4
     pick_berries: bool = True
-    # Spin catches a Pidgey and trains it up to the level of the strongest Pokémon in the party.
+    # Spin catches a Pidgey and trains it up to the level of the strongest Pokémon in the party, or to
+    # `pidgey_level` if that is lower.
     catch_pidgey: bool = True
+    pidgey_level: Annotated[int, Field(ge=2, le=100)] = 100
 
     @model_validator(mode="after")
     def check_ball_numbers(self) -> "Rematch":

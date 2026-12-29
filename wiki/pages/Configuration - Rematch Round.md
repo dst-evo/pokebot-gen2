@@ -60,6 +60,8 @@ hunts:
   at night. A shiny one is kept for your collection and doesn't count.
 - It puts the Pidgey first and fights with it until it has the level of your strongest Pokémon, healing it in between.
   Around Cherrygrove City this takes about 20 to 45 minutes at 1x. It does the same again when it has fallen behind.
+- With `pidgey_level`, it stops at that level already. Then your strongest Pokémon leads again and the bot runs away
+  from wild Pokémon as usual. `starter_level` (`new_game.yml`) is only for the starter.
 - It only trains where wild Pokémon are at most 2 levels above it at that time of day, and runs away from any single
   one that is stronger. For rounds, the strongest Pokémon goes first again.
 - `new_move: stop` (`battle.yml`) doesn't stop the bot for the Pidgey, it learns the better moves by itself.
@@ -164,5 +166,6 @@ who are waiting are still visited).
 | `rounds_per_day`     | `4`     | How many rounds a day, evenly spread, the last at 23:45 (1 to 12). |
 | `pick_berries`       | `true`  | Pick the berries that are ready during a round. |
 | `catch_pidgey`       | `true`  | Spin catches a Pidgey and trains it to the level of your strongest Pokémon. |
+| `pidgey_level`       | `100`   | Stop training the Pidgey at this level, even if your strongest Pokémon has a higher one (2 to 100). |
 
 The settings can also be changed on the dashboard's Settings page. They're used from the bot's next start.

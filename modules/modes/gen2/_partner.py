@@ -1,6 +1,6 @@
 """
 A second Pokémon for the starter (Crystal, `catch_pidgey` in `rematch.yml`): while the Spin mode hunts, it
-catches the first Pidgey it meets and levels it up to the strongest other party member.
+catches the first Pidgey it meets and levels it up to the strongest other party member (or to `pidgey_level`.)
 
 With only one Pokémon, poison (Bug Catcher Wade has a Weedle) can end a rematch round with a blackout, which
 costs half the money. With a second one standing, the starter can faint without that.
@@ -48,6 +48,10 @@ def find_strongest(party: list[PartyMon], partner: PartyMon) -> PartyMon | None:
     others = [mon for mon in party if not mon.is_egg and mon.index != partner.index]
     # Among equals not another Pidgey: the two would take turns as the one in training.
     return max(others, key=lambda mon: (mon.level, mon.species not in PIDGEY_LINE), default=None)
+
+
+def get_target_level(strongest: PartyMon) -> int:
+    return min(strongest.level, context.config.rematch.pidgey_level)
 
 
 def is_fit(mon: PartyMon) -> bool:
@@ -143,7 +147,7 @@ class Partner:
 
     def _should_train(self, partner: PartyMon, strongest: PartyMon) -> bool:
         return (
-            partner.level < strongest.level
+            partner.level < get_target_level(strongest)
             and self._get_highest_wild_level() <= partner.level + MAX_LEVELS_ABOVE
             and any(is_usable_damaging_move(move) for move in partner.moves if move != 0)
         )
@@ -166,7 +170,7 @@ class Partner:
         return None
 
     def _start_training(self, partner: PartyMon, strongest: PartyMon) -> Generator:
-        message = f"Training Pidgey from level {partner.level} to {strongest.level}."
+        message = f"Training Pidgey from level {partner.level} to {get_target_level(strongest)}."
         self._enabled = yield from _change_lead(partner, message)
 
     def _stop_training(self) -> Generator:

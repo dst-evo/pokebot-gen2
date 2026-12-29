@@ -35,3 +35,7 @@ pick_berries: true
 # While Spin hunts, catch the first Pidgey and train it to the level of the strongest Pokémon in the party,
 # so that a poisoned starter does not end in a blackout.
 catch_pidgey: true
+
+# Stop training the Pidgey at this level, even if the strongest Pokémon has a higher one. With 100, it always
+# trains up to the strongest one. Between 2 and 100.
+pidgey_level: 100

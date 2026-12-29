@@ -195,7 +195,35 @@ class TestPartner(unittest.TestCase):
         self.assertEqual(self.party[0].species, 155)
         self.assertIsNone(self.partner.next_step())
 
+    def test_pidgey_stops_at_the_level_from_the_settings(self):
+        self.context.config.rematch = Rematch(pidgey_level=5)
+        list(self.partner.next_step())
+        self.assertIs(self.partner.on_wild_battle(self.wild("Sentret")), BattleAction.Fight)
+        self.party[0].level = 5
+        # The hunt decides again (it runs away), although the starter is at level 10.
+        self.assertIsNone(self.partner.on_wild_battle(self.wild("Sentret")))
+        list(self.partner.next_step())
+        self.assertEqual(self.party[0].species, 155)
+        self.assertIsNone(self.partner.next_step())
+
+    def test_a_pidgey_above_the_level_from_the_settings_is_not_trained(self):
+        self.context.config.rematch = Rematch(pidgey_level=2)
+        self.assertIsNone(self.partner.next_step())
+        self.assertIsNone(self.partner.on_wild_battle(self.wild("Sentret")))
+
+    def test_pidgey_is_not_trained_past_the_strongest(self):
+        self.context.config.rematch = Rematch(pidgey_level=50)
+        self.party[1].level = 10
+        self.assertIsNone(self.partner.next_step())
+        self.assertIsNone(self.partner.on_wild_battle(self.wild("Sentret")))
+
     def test_the_order_of_the_party_settles(self):
+        for level in (4, 100):
+            self.context.config.rematch = Rematch(pidgey_level=level)
+            with self.subTest(pidgey_level=level):
+                self.check_that_the_order_settles()
+
+    def check_that_the_order_settles(self):
         # Every party of 2 to 4 with these members, including several Pidgey of the same level.
         kinds = [(155, 3), (155, 5), (16, 3), (16, 5), (17, 5)]
         for size in (2, 3, 4):
