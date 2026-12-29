@@ -110,6 +110,35 @@ GEN2_BLOCKING_POKEMON_SPRITES = frozenset({0xF4, 0x33})
 NO_EVENT_FLAG = 0xFFFF
 
 
+@dataclass(frozen=True)
+class StoryGate:
+    """Where someone sends the player back until the story has moved on."""
+
+    # The tile that starts the scene (a `coord_event`) and the one that the person never leaves.
+    tiles: frozenset[Coordinates]
+    # The variable that holds the map's current scene, and the scene in which the player is sent back.
+    scene_symbol: str
+    closed_scene: int
+
+
+# Gen 2 ways that are closed until later in the story. The map data alone looks as if they were open.
+GEN2_STORY_GATES: dict[MapKey, StoryGate] = {
+    # Route 32: the man who sends the player back to Violet City's gym. He lets them pass once they have the
+    # Zephyr Badge and Prof. Elm's aide has given them the egg (`SCENE_ROUTE32_COOLTRAINER_M_BLOCKS`.)
+    (10, 1): StoryGate(frozenset({(18, 8), (19, 8)}), "wRoute32SceneID", 0),
+}
+
+
+def _closed_gate_tiles(key: MapKey) -> frozenset[Coordinates]:
+    """:return: Tiles of a map on which the player would be sent back now (read from the game each time.)"""
+    from modules.memory import read_symbol
+
+    gate = GEN2_STORY_GATES.get(key) if context.rom.is_gen2 else None
+    if gate is None or read_symbol(gate.scene_symbol, size=1)[0] != gate.closed_scene:
+        return frozenset()
+    return gate.tiles
+
+
 def _event_flag_is_set(flag: int) -> bool:
     from modules.memory import read_symbol
 
@@ -728,6 +757,7 @@ def _neighbours(
     obstacles = gb_map.obstacle_tiles
     if gb_map.blocking_pokemon:
         obstacles = obstacles | gb_map.blocking_pokemon_tiles()
+    obstacles = obstacles | _closed_gate_tiles(node.map)
 
     for direction in Direction:
         new_x, new_y = node.x + direction.dx, node.y + direction.dy

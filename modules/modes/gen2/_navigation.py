@@ -7,6 +7,7 @@ box, a warp that leads elsewhere than planned) the route is planned again from w
 player is at that point, so the walking code does not need to know about any of these.
 """
 
+from collections import Counter
 from typing import Callable, Generator
 
 from modules.context import context
@@ -40,6 +41,8 @@ from ._util import (
 
 # How often the player may fail to take a step before giving up.
 MAX_FAILED_STEPS = 12
+# After a script has kept the player from the same tile this often, the way there counts as closed.
+MAX_INTERRUPTIONS_PER_TILE = 3
 # How long to wait for a text box or script to end before giving up.
 MAX_WAITING_FRAMES = 3600
 # How often to follow a person who is somewhere else once the player gets there.
@@ -176,6 +179,9 @@ def navigate_to(
     wait = while_interrupted if while_interrupted is not None else wait_until_player_can_move
     avoid_tiles = avoid_tiles or set()
     blocked: set[tuple[MapKey, int, int]] = set()
+    # Unlike people in the way, someone who sends the player back each time does not go away.
+    closed: set[tuple[MapKey, int, int]] = set()
+    interruptions: Counter[tuple[MapKey, int, int]] = Counter()
     failed_steps = 0
     yield from wait()
     while True:
@@ -183,7 +189,9 @@ def navigate_to(
             return
         start = current_node()
         try:
-            path = find_path(start, is_destination, blocked=blocked | avoid_tiles, avoid_encounters=avoid_encounters)
+            path = find_path(
+                start, is_destination, blocked=blocked | closed | avoid_tiles, avoid_encounters=avoid_encounters
+            )
         except NoPathFound:
             if len(blocked) > 0:
                 # Maybe an NPC was only in the way for a moment.
@@ -203,7 +211,13 @@ def navigate_to(
             if get_battle_mode() != 0 or is_script_running():
                 # A wild battle (handled by the battle listener) or a text box/script
                 # interrupted the walk. Wait for it to end and plan the route again.
+                was_battle = get_battle_mode() != 0
                 yield from wait()
+                if not was_battle and get_current_position() != (step.to.map, step.to.coordinates):
+                    tile = (step.to.map, step.to.x, step.to.y)
+                    interruptions[tile] += 1
+                    if interruptions[tile] >= MAX_INTERRUPTIONS_PER_TILE:
+                        closed.add(tile)
                 break
             if not arrived:
                 if get_current_position() == (start.map, start.coordinates) or not step.changes_map:

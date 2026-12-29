@@ -39,7 +39,9 @@ Two things don't wait for the next round:
 4. **Buys Poké Balls** at the closest Poké Mart, up to `poke_balls_target`, as far as the money goes.
 5. **Goes back** to the spot (and, for Fishing and Headbutt, faces the water or the tree again).
 
-Trainers and trees further away from the spot than `max_walk_steps` steps are left alone.
+Trainers and trees further away from the spot than `max_walk_steps` steps are left alone. So are places the story has
+not opened yet: south of Violet City, Route 32 stays closed until you have the Zephyr Badge and the egg from Prof.
+Elm's aide.
 
 ### Berries
 

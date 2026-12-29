@@ -220,6 +220,17 @@ class TestGbPathfinding(unittest.TestCase):
         with self.assertRaises(NoPathFound):
             find_path(PathNode((1, 1), 1, 0), lambda node: node.coordinates == (1, 2))
 
+    def test_route_32_is_closed_until_the_story_opens_it(self):
+        # The man at (19, 8) sends the player back from (18, 8) until Prof. Elm's aide has given them the egg.
+        corridor = ["#" * 18 + ".."] * 12
+        self.maps[(10, 1)] = _make_map((10, 1), "Route32", corridor)
+        scene = 0
+        with mock.patch("modules.memory.read_symbol", lambda name, offset=0, size=1: bytes([scene])):
+            with self.assertRaises(NoPathFound):
+                find_path(PathNode((10, 1), 18, 0), lambda node: node.coordinates == (18, 11))
+            scene = 1
+            self.assertEqual(len(find_path(PathNode((10, 1), 18, 0), lambda node: node.coordinates == (18, 11))), 11)
+
     def test_nurse_counter_tile(self):
         pokecenter = _make_map(
             (1, 2),
