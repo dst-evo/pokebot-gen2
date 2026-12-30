@@ -364,25 +364,32 @@ class EncounterSummary:
 
     @classmethod
     def create(cls, encounter: Encounter) -> "EncounterSummary":
-        return cls(
+        """A species' first encounter. `update()` counts it, so that it follows the same rules as any later one."""
+        summary = cls(
             species=encounter.pokemon.species,
             species_form=encounter.pokemon.unown_letter if encounter.pokemon.species.name == "Unown" else None,
-            total_encounters=1,
-            shiny_encounters=0 if not encounter.is_shiny else 1,
+            total_encounters=0,
+            shiny_encounters=0,
             catches=0,
             total_highest_iv_sum=encounter.iv_sum,
             total_lowest_iv_sum=encounter.iv_sum,
             total_highest_sv=encounter.shiny_value,
             total_lowest_sv=encounter.shiny_value,
-            phase_encounters=1 if not encounter.is_shiny else 0,
-            phase_highest_iv_sum=encounter.iv_sum if not encounter.is_shiny else None,
-            phase_lowest_iv_sum=encounter.iv_sum if not encounter.is_shiny else None,
-            phase_highest_sv=encounter.shiny_value if not encounter.is_shiny else None,
-            phase_lowest_sv=encounter.shiny_value if not encounter.is_shiny else None,
+            phase_encounters=0,
+            phase_highest_iv_sum=None,
+            phase_lowest_iv_sum=None,
+            phase_highest_sv=None,
+            phase_lowest_sv=None,
             last_encounter_time=encounter.encounter_time,
         )
+        summary.update(encounter)
+        return summary
 
     def update(self, encounter: Encounter):
+        """
+        Counts an encounter. The shiny that ends a phase belongs to that phase (its encounters and IV
+        records), but not to the phase's SV records: those show how close a non-shiny came.
+        """
         self.total_encounters += 1
         self.last_encounter_time = encounter.encounter_time
 
@@ -835,6 +842,7 @@ class StatsDatabase:
         self.current_shiny_phase.start_time = datetime.now(timezone.utc)
         self.current_shiny_phase.shiny_encounter = None
         self.current_shiny_phase.encounters = 0
+        self.current_shiny_phase.anti_shiny_encounters = 0
         self.current_shiny_phase.highest_iv_sum = None
         self.current_shiny_phase.lowest_iv_sum = None
         self.current_shiny_phase.highest_sv = None
@@ -945,15 +953,21 @@ class StatsDatabase:
             raise
 
     def log_pickup_items(self, picked_up_items: list["Item"]) -> None:
-        need_updating: set[int] = set()
-        for item in picked_up_items:
-            if item.index not in self._pickup_items:
-                self._pickup_items[item.index] = PickupItem(item)
-            self._pickup_items[item.index].times_picked_up += 1
-            need_updating.add(item.index)
-        for item_index in need_updating:
-            self._insert_or_update_pickup_item(self._pickup_items[item_index])
+        if not picked_up_items:
+            return
+        # Take the write lock before reading the totals, so that another bot's items are not overwritten.
+        self._begin_write()
+        try:
+            for item in picked_up_items:
+                previous = self._pickup_items.get(item.index, PickupItem(item))
+                self._pickup_items[item.index] = PickupItem(item, previous.times_picked_up + 1)
+            for item_index in {item.index for item in picked_up_items}:
+                self._insert_or_update_pickup_item(self._pickup_items[item_index])
             self._commit()
+        except Exception:
+            self._connection.rollback()
+            self._data_version = -1
+            raise
 
     def log_fishing_attempt(self, attempt: FishingAttempt):
         self._begin_write()
@@ -1163,6 +1177,7 @@ class StatsDatabase:
             return
         self.current_shiny_phase = self._get_current_shiny_phase()
         self._encounter_summaries = self._get_encounter_summaries()
+        self._pickup_items = self._get_pickup_items()
         self._next_encounter_id = max(self._next_encounter_id, self._get_next_encounter_id())
         self._shortest_shiny_phase = self._get_shortest_shiny_phase()
         self._longest_shiny_phase = self._get_longest_shiny_phase()

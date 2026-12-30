@@ -251,6 +251,38 @@ class TestSharedStatsDatabase(unittest.TestCase):
         self.log(crystal, _crystal_pokemon(16, bytes(2)))
         self.assert_shinies_and_encounters(crystal.get_stats_snapshot(), 0, 1)
 
+    def test_pickup_items_of_two_writers_are_added_up(self):
+        from modules.items import get_item_by_index
+
+        potion, antidote = get_item_by_index(13), get_item_by_index(14)
+        crystal = self.open_database(self.crystal_profile)
+        yellow = self.open_database(self.yellow_profile, shared_with="crystal")
+        crystal.log_pickup_items([potion])
+        yellow.log_pickup_items([potion, antidote, potion])
+        crystal.log_pickup_items([potion])
+
+        expected = {potion.name: 4, antidote.name: 1}
+        self.assertEqual(crystal.get_stats_snapshot()["pickup_items"], expected)
+        self.assertEqual(yellow.get_stats_snapshot()["pickup_items"], expected)
+        reopened = self.open_database(self.crystal_profile)
+        self.assertEqual(reopened.get_stats_snapshot()["pickup_items"], expected)
+
+    def test_pickup_items_are_stored_together_or_not_at_all(self):
+        from modules.items import get_item_by_index
+
+        items = [get_item_by_index(13), get_item_by_index(14)]
+        crystal = self.open_database(self.crystal_profile)
+        crystal.log_pickup_items(items)
+        write = crystal._insert_or_update_pickup_item
+        with mock.patch.object(crystal, "_insert_or_update_pickup_item", side_effect=[None, ValueError("no item")]):
+            with self.assertRaises(ValueError):
+                crystal.log_pickup_items(items)
+        with mock.patch.object(crystal, "_insert_or_update_pickup_item", side_effect=write) as writes:
+            crystal.log_pickup_items([])
+            writes.assert_not_called()
+        self.assertFalse(crystal._connection.in_transaction)
+        self.assertEqual(set(crystal.get_stats_snapshot()["pickup_items"].values()), {1})
+
     def test_each_game_keeps_its_own_shiny_phase(self):
         crystal = self.open_database(self.crystal_profile)
         yellow = self.open_database(self.yellow_profile, shared_with="crystal")

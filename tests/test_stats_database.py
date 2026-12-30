@@ -100,7 +100,7 @@ class TestStatsDatabase(unittest.TestCase):
         self.databases.append(database)
         return database
 
-    def log(self, database, pokemon, bot_mode: str = "Spin"):
+    def log(self, database, pokemon, bot_mode: str = "Spin", finish_phase: bool = False):
         from modules.battle_state import EncounterType
         from modules.encounter import EncounterInfo, EncounterValue
 
@@ -115,7 +115,7 @@ class TestStatsDatabase(unittest.TestCase):
             bot_mode=bot_mode,
             catch_filters_result=None,
         )
-        return database.log_encounter(info)
+        return database.log_encounter(info, finish_phase=finish_phase)
 
     def test_legacy_box_and_party_payloads_remain_readable(self):
         from modules.stats import pokemon_from_stored_data
@@ -170,6 +170,82 @@ class TestStatsDatabase(unittest.TestCase):
         self.assertEqual(phase.lowest_sv.value, 1)
         self.assertEqual(phase.highest_sv.value, 31)
         self.assertEqual(phase.longest_streak.value, 4)
+
+    def assert_first_shiny_is_counted(self, normal_encounters, shiny, key):
+        """Logs a species' (or letter's) first shiny as the bot does, and compares every place that counts it."""
+        database = self.open_database()
+        for pokemon in normal_encounters:
+            self.log(database, pokemon)
+        encounter = self.log(database, shiny, finish_phase=True)
+
+        summary = database._encounter_summaries[key]
+        total = len(normal_encounters) + 1
+        self.assertEqual(summary.shiny_encounters, 1)
+        # What the console's table shows adds up to the phase that ended.
+        self.assertEqual(database.get_global_stats().totals.phase_encounters, total)
+        self.assertEqual(database.current_shiny_phase.encounters, total)
+        self.assertEqual(database.current_shiny_phase.snapshot_species_encounters, summary.total_encounters)
+        self.assertGreaterEqual(summary.phase_highest_iv_sum, shiny.ivs.sum())
+        self.assertLessEqual(summary.phase_lowest_iv_sum, shiny.ivs.sum())
+
+        # The stored numbers of the phase are the same.
+        stored = database._connection.execute(
+            "SELECT phase_encounters, phase_highest_iv_sum, phase_lowest_iv_sum, phase_highest_sv, phase_lowest_sv "
+            "FROM phase_species WHERE shiny_phase_id = ? AND species_id = ?",
+            (encounter.shiny_phase_id, key),
+        ).fetchone()
+        self.assertEqual(
+            stored,
+            (
+                summary.phase_encounters,
+                summary.phase_highest_iv_sum,
+                summary.phase_lowest_iv_sum,
+                summary.phase_highest_sv,
+                summary.phase_lowest_sv,
+            ),
+        )
+        phase_encounters = summary.phase_encounters
+        phase_sv = summary.phase_highest_sv, summary.phase_lowest_sv
+
+        database.reset_shiny_phase(encounter)
+        self.assertEqual(database.last_shiny_species_phase_encounters, phase_encounters)
+        reopened = self.open_database()
+        self.assertEqual(reopened._encounter_summaries[key].total_encounters, summary.total_encounters)
+        self.assertEqual(reopened._encounter_summaries[key].phase_encounters, 0)
+        self.assertEqual(reopened.get_shiny_log()[0].encounters, total)
+        return phase_encounters, phase_sv
+
+    def test_the_very_first_encounter_being_shiny_counts_for_its_phase(self):
+        result = self.assert_first_shiny_is_counted([], make_pokemon(SENTRET, SHINY_DV_BYTES), SENTRET)
+        # No non-shiny came close, so there is no distance to show.
+        self.assertEqual(result, (1, (None, None)))
+
+    def test_a_shiny_after_a_normal_one_counts_for_its_phase(self):
+        normal = make_pokemon(SENTRET, b"\x12\x34")
+        result = self.assert_first_shiny_is_counted([normal], make_pokemon(SENTRET, SHINY_DV_BYTES), SENTRET)
+        self.assertEqual(result, (2, (normal.shiny_value, normal.shiny_value)))
+
+    def test_the_first_shiny_of_an_unown_letter_counts_for_its_phase(self):
+        others = [make_pokemon(UNOWN, b"\x00\x00")]  # A
+        result = self.assert_first_shiny_is_counted(others, make_pokemon(UNOWN, SHINY_DV_BYTES), 20121)  # V
+        self.assertEqual(result, (1, (None, None)))
+
+    def test_clearing_the_phase_also_clears_its_anti_shinies(self):
+        from modules.pokemon_gen2 import PokemonGen2
+
+        database = self.open_database()
+        # Game Boy Pokémon are never anti-shiny, but the counter is there for every game.
+        with mock.patch.object(PokemonGen2, "is_anti_shiny", True):
+            self.log(database, make_pokemon(SENTRET, b"\x00\x00"))
+        self.log(database, make_pokemon(SENTRET, b"\x12\x34"))
+        self.assertEqual(self.open_database().current_shiny_phase.anti_shiny_encounters, 1)
+
+        database.clear_current_shiny_phase()
+
+        for opened in (database, self.open_database()):
+            self.assertEqual(opened.current_shiny_phase.anti_shiny_encounters, 0)
+            self.assertEqual(opened.current_shiny_phase.encounters, 0)
+            self.assertEqual(opened.get_global_stats().totals.total_encounters, 2)
 
     def test_reset_shiny_phase_starts_a_new_phase(self):
         database = self.open_database()
