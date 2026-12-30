@@ -5,12 +5,14 @@ Tests for the dashboard's HTTP endpoints: the bot's own web server and the stand
 Run with: python -m unittest tests.test_http_dashboard
 """
 
+import asyncio
 import json
 import socket
 import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import urllib.error
@@ -143,6 +145,66 @@ class TestBotHttpServer(unittest.IsolatedAsyncioTestCase):
         self.assertIn("species", stats["shiny_totals"])
         self.assertEqual(len(everything), 3)
         self.assertEqual(own, [])
+
+    def open_stats(self):
+        from modules.context import context
+        from modules.stats import StatsDatabase
+
+        rom = SimpleNamespace(game_code="BYT", short_game_name="Crystal")
+        database = StatsDatabase(SimpleNamespace(path=context.profile.path, rom=rom))
+        self.addCleanup(database._connection.close)
+        patch = mock.patch.object(context, "stats", database, create=True)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return database
+
+    async def test_logs_leave_out_what_the_bot_has_not_committed_yet(self):
+        database = self.open_stats()
+        encounters = await (await self.client.get("/encounter_log")).json()
+        self.assertEqual(len(encounters), 3)
+
+        database._begin_write()
+        database._execute_write("UPDATE encounters SET bot_mode = 'half-finished'")
+        database._execute_write("UPDATE shiny_phases SET end_time = start_time, shiny_encounter_id = 3")
+        self.assertEqual(await (await self.client.get("/encounter_log")).json(), encounters)
+        self.assertEqual(await (await self.client.get("/shiny_log")).json(), [])
+        self.assertTrue(database._connection.in_transaction)
+
+        database._commit()
+        (phase,) = await (await self.client.get("/shiny_log")).json()
+        self.assertEqual(phase["shiny_encounter"]["bot_mode"], "half-finished")
+        self.assertEqual(phase["phase"]["encounters"], 3)
+
+    async def test_a_slow_log_does_not_hold_up_other_requests(self):
+        database = self.open_stats()
+        for path, method in (("/shiny_log", "get_shiny_log"), ("/encounter_log", "get_encounter_log")):
+            finish = threading.Event()
+            self.addCleanup(finish.set)
+            with mock.patch.object(database, method, side_effect=lambda **_: finish.wait(10) and []):
+                slow = asyncio.ensure_future(self.client.get(path))
+                await asyncio.sleep(0.05)
+                response = await asyncio.wait_for(self.client.get("/encounter_rate"), 5)
+                self.assertEqual(response.status, 200)
+                self.assertFalse(slow.done())
+                finish.set()
+                self.assertEqual(await (await slow).json(), [])
+
+    async def test_logs_report_a_locked_database(self):
+        from modules import stats
+
+        database = self.open_stats()
+        database._connection.execute("BEGIN EXCLUSIVE")
+        self.addCleanup(database._connection.rollback)
+        with mock.patch.object(stats, "READ_TIMEOUT_IN_SECONDS", 0.05):
+            for path in ("/shiny_log", "/encounter_log"):
+                response = await self.client.get(path)
+                self.assertEqual(response.status, 503)
+                self.assertIn("locked", await response.text())
+
+    async def test_reading_the_logs_cannot_change_the_database(self):
+        with self.open_stats()._open_for_reading() as connection:
+            with self.assertRaises(sqlite3.OperationalError):
+                connection.execute("DELETE FROM encounters")
 
     async def test_status(self):
         response = await self.client.get("/dashboard_status")

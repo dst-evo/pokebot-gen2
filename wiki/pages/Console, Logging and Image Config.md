@@ -30,6 +30,9 @@ switches to Manual mode.
 
 `log_encounters_to_console` - (`true` or `false`)
 Print each wild encounter (and gift Pokémon) with its DVs, and the current phase stats, to the console.
+Turn it off for long unattended runs, so that the console output (and any log file it goes to) stays small.
+The bot then prints one line about the hunt every 30 minutes. Shinies, errors and other messages are always
+printed, and `log_encounters` still decides what the stats database stores.
 
 `create_save_state_for_shiny` - (`true` or `false`, default `true`)
 Make a save state in the profile's `states/` folder when a shiny or custom filter match appears. This setting isn't

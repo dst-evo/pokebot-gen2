@@ -350,4 +350,16 @@ def print_stats_gen2(stats: "GlobalStats", encounter: "EncounterInfo") -> None:
     )
 
 
+def format_hunt_status(stats: "GlobalStats", encounter: "EncounterInfo", encounters_per_hour: int) -> str:
+    """One line on how the hunt is going, for when not every encounter is printed."""
+    phase = stats.current_shiny_phase
+    map_name = encounter.map.pretty_name if encounter.map is not None else "?"
+    # The rate is only known from the second encounter on.
+    rate = f", {encounters_per_hour:,} per hour" if encounters_per_hour > 0 else ""
+    return (
+        f"{encounter.bot_mode} at {map_name}: {phase.encounters if phase is not None else 0:,} encounters this phase, "
+        f"{stats.totals.total_encounters:,} in total, {stats.totals.shiny_encounters:,} shiny{rate}"
+    )
+
+
 console = Console(theme=theme)

@@ -2,6 +2,7 @@ import asyncio
 import io
 import queue
 import re
+import sqlite3
 import sys
 from threading import Thread
 from typing import Callable, TypeVar
@@ -48,6 +49,21 @@ custom_state: dict = {}
 hand_back_to: dict | None = None
 
 T = TypeVar("T")
+
+
+async def _stats_log_response(read_log: Callable[[], list]) -> web.Response:
+    """
+    Reads one of the logs in the stats database in a worker thread, so that a slow disk or a locked
+    database holds up neither the bot nor any other request.
+    """
+
+    def read() -> list[dict]:
+        return [entry.to_dict() for entry in read_log()]
+
+    try:
+        return web.json_response(await asyncio.to_thread(read))
+    except sqlite3.OperationalError as error:
+        return web.Response(text=f"The stats database could not be read: {error}", status=503)
 
 
 async def _json_payload(request: web.Request) -> object:
@@ -624,8 +640,7 @@ def http_server(host: str, port: int) -> web.AppRunner:
         """
 
         current_game_only = request.query.get("current_game") == "true"
-        encounters = await asyncio.to_thread(context.stats.get_encounter_log, current_game_only=current_game_only)
-        return web.json_response([encounter.to_dict() for encounter in encounters])
+        return await _stats_log_response(lambda: context.stats.get_encounter_log(current_game_only=current_game_only))
 
     @route.get("/shiny_log")
     async def http_get_shiny_log(request: web.Request):
@@ -643,7 +658,7 @@ def http_server(host: str, port: int) -> web.AppRunner:
             - stats
         """
 
-        return web.json_response([phase.to_dict() for phase in context.stats.get_shiny_log()])
+        return await _stats_log_response(context.stats.get_shiny_log)
 
     @route.get("/encounter_rate")
     async def http_get_encounter_rate(request: web.Request):

@@ -331,6 +331,71 @@ class TestStatsDatabase(unittest.TestCase):
             database.has_encounter_with_personality_value(make_pokemon(SENTRET, SHINY_DV_BYTES).personality_value)
         )
 
+    def make_encounter(self, pokemon, outcome=None):
+        from modules.battle_state import EncounterType
+        from modules.encounter import EncounterInfo, EncounterValue
+
+        return EncounterInfo(
+            pokemon=pokemon,
+            encounter_time=self.time,
+            type=EncounterType.Land,
+            value=EncounterValue.Shiny if pokemon.is_shiny else EncounterValue.Trash,
+            map=SimpleNamespace(name="ROUTE_29"),
+            coordinates=(12, 7),
+            bot_mode="Spin",
+            catch_filters_result=None,
+            battle_outcome=outcome,
+        )
+
+    def test_an_encounter_with_a_known_outcome_is_stored_in_one_commit(self):
+        from modules.battle_state import BattleOutcome
+
+        database = self.open_database()
+        info = self.make_encounter(make_pokemon(SENTRET, SHINY_DV_BYTES), BattleOutcome.Caught)
+        with mock.patch.object(database, "_commit", side_effect=database._commit) as commits:
+            encounter = database.log_encounter(info, finish_phase=True)
+            database.log_end_of_battle(BattleOutcome.Caught, info)  # Already known, so it changes nothing.
+        self.assertEqual(commits.call_count, 1)
+        self.assertIs(encounter.outcome, BattleOutcome.Caught)
+
+        reopened = self.open_database()
+        self.assertIs(reopened.last_encounter.outcome, BattleOutcome.Caught)
+        self.assertEqual(reopened._encounter_summaries[SENTRET].catches, 1)
+
+    def test_an_interrupted_write_stores_neither_the_encounter_nor_its_outcome(self):
+        from modules.battle_state import BattleOutcome
+
+        database = self.open_database()
+        info = self.make_encounter(make_pokemon(SENTRET, SHINY_DV_BYTES), BattleOutcome.Caught)
+        with mock.patch.object(database, "_commit", side_effect=ValueError("stopped")):
+            with self.assertRaises(ValueError):
+                database.log_encounter(info, finish_phase=True)
+        self.assertIsNone(info.logged_encounter)
+
+        for opened in (database, self.open_database()):
+            self.assertEqual(opened.get_stats_snapshot()["totals"]["total_encounters"], 0)
+            self.assertEqual(opened.count_encounters(), 0)
+        database.log_encounter(info, finish_phase=True)
+        self.assertEqual(self.open_database()._encounter_summaries[SENTRET].catches, 1)
+
+    def test_the_outcome_of_an_encounter_without_a_row_does_not_wait_for_the_database(self):
+        from modules.battle_state import BattleOutcome
+
+        database = self.open_database()
+        with log_encounters(False):
+            info = self.make_encounter(make_pokemon(SENTRET, b"\x00\x00"))
+            database.log_encounter(info)
+            with closing(sqlite3.connect(database.database_path)) as other:
+                other.execute("BEGIN IMMEDIATE")
+                database.log_end_of_battle(BattleOutcome.RanAway, info)
+            self.assertIs(info.logged_encounter.outcome, BattleOutcome.RanAway)
+
+            # A catch counts, whether or not its encounter has a row.
+            caught = self.make_encounter(make_pokemon(SENTRET, b"\x00\x01"))
+            database.log_encounter(caught)
+            database.log_end_of_battle(BattleOutcome.Caught, caught)
+        self.assertEqual(self.open_database()._encounter_summaries[SENTRET].catches, 1)
+
     def test_stored_encounters_come_back_as_gen2_pokemon(self):
         from modules.pokemon_gen2 import PokemonGen2
 
@@ -425,6 +490,7 @@ class TestStatsSchemaMigration(unittest.TestCase):
         self.databases.clear()
 
         connection = sqlite3.connect(self.profile.path / "stats.db")
+        connection.execute("DROP INDEX encounters_roamers")
         connection.execute("ALTER TABLE encounters DROP COLUMN game")
         connection.execute("ALTER TABLE shiny_phases DROP COLUMN game")
         connection.execute("UPDATE schema_version SET version = 3")
@@ -547,27 +613,72 @@ class TestStatsSchemaMigration(unittest.TestCase):
         finally:
             connection.close()
 
+    def change_database(self, *statements):
+        """Closes the database and changes it, as if an older version of the bot had made it."""
+        for database in self.databases:
+            database._connection.close()
+        self.databases.clear()
+        with closing(sqlite3.connect(self.profile.path / "stats.db")) as connection:
+            for statement in statements:
+                connection.execute(statement)
+            connection.commit()
+
+    def assert_has_current_indexes(self):
+        self.assertLessEqual({"encounters_shiny_phase_id", "encounters_roamers"}, self.index_names())
+        self.assertNotIn("encounters_personality_value", self.index_names())
+
     def test_encounter_indexes_exist(self):
         from modules.stats import current_schema_version
 
-        indexes = {"encounters_shiny_phase_id", "encounters_personality_value"}
-        database = self.open_database()
-        self.assertLessEqual(indexes, self.index_names())
+        self.open_database()
+        self.assert_has_current_indexes()
 
         # A version 4 database gets them when it is updated.
-        database._connection.close()
-        self.databases.clear()
-        connection = sqlite3.connect(self.profile.path / "stats.db")
-        for index in indexes:
-            connection.execute(f"DROP INDEX {index}")
-        connection.execute("UPDATE schema_version SET version = 4")
-        connection.commit()
-        connection.close()
-        self.assertFalse(indexes & self.index_names())
+        self.change_database(
+            "DROP INDEX encounters_shiny_phase_id",
+            "DROP INDEX encounters_roamers",
+            "UPDATE schema_version SET version = 4",
+        )
+        self.assertEqual(self.open_database()._get_schema_version(), current_schema_version)
+        self.assert_has_current_indexes()
+
+    def test_indexes_are_replaced_without_a_new_schema_version(self):
+        with log_all_encounters():
+            database = self.open_database()
+            self.log(database, make_pokemon(SENTRET, b"\x12\x34"))
+        version = database._get_schema_version()
+        self.change_database(
+            "DROP INDEX encounters_roamers",
+            "CREATE INDEX encounters_personality_value ON encounters (personality_value)",
+        )
 
         database = self.open_database()
-        self.assertEqual(database._get_schema_version(), current_schema_version)
-        self.assertLessEqual(indexes, self.index_names())
+        self.assert_has_current_indexes()
+        self.assertEqual(database._get_schema_version(), version)
+        self.assertFalse((self.profile.path / "backups").exists())
+        self.assertEqual(database.count_encounters(), 1)
+
+        # Nothing is left to do for a second bot, so it opens the database while the first one writes.
+        database._begin_write()
+        self.open_database()
+        database._commit()
+
+    def test_queries_use_the_indexes(self):
+        database = self.open_database()
+        queries = []
+        database._connection.set_trace_callback(queries.append)
+        database.has_seen_roamer(243)
+        list(database.query_encounters("shiny_phase_id = 1"))
+        list(database.query_encounters("game = 'Crystal'"))
+        database._connection.set_trace_callback(None)
+
+        plans = [database._connection.execute(f"EXPLAIN QUERY PLAN {query}").fetchall()[0][3] for query in queries]
+        self.assertEqual(len(plans), 3)
+        self.assertRegex(plans[0], r"^SEARCH encounters USING .*INDEX encounters_roamers \(game=\? AND species_id=\?\)")
+        self.assertIn("INDEX encounters_shiny_phase_id (shiny_phase_id=?)", plans[1])
+        # The newest rows of a game are at the end, so reading backwards by ID finds them at once. An
+        # index that starts with `game` would make SQLite sort all of the game's encounters instead.
+        self.assertNotIn("encounters_roamers", plans[2])
 
 
 if __name__ == "__main__":

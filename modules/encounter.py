@@ -1,4 +1,5 @@
 import importlib
+import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import Enum, auto
@@ -6,7 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from modules.battle_state import EncounterType, BattleOutcome
-from modules.console import console, print_stats, print_stats_gen2
+from modules.console import console, format_hunt_status, print_stats, print_stats_gen2
 from modules.context import context
 from modules.files import save_pk1, save_pk2, save_pk3, make_string_safe_for_file_name
 from modules.memory import get_game_state, GameState
@@ -19,6 +20,10 @@ if TYPE_CHECKING:
     from modules.map_gen2 import Gen2MapLocation
     from modules.pokemon import Pokemon
     from modules.stats import Encounter
+
+# How often the bot prints one line about the hunt when `log_encounters_to_console` is off.
+HUNT_STATUS_INTERVAL_IN_SECONDS = 30 * 60
+_last_hunt_status: float | None = None
 
 
 @dataclass
@@ -180,6 +185,17 @@ def judge_encounter(
     return EncounterValue.Trash
 
 
+def _print_hunt_status_if_due(encounter_info: EncounterInfo) -> None:
+    global _last_hunt_status
+    now = time.monotonic()
+    if _last_hunt_status is not None and now - _last_hunt_status < HUNT_STATUS_INTERVAL_IN_SECONDS:
+        return
+    _last_hunt_status = now
+    # No markup and no line breaks, so that it stays one line in a log file.
+    status = format_hunt_status(context.stats.get_global_stats(), encounter_info, context.stats.encounter_rate)
+    console.print(status, markup=False, highlight=False, soft_wrap=True)
+
+
 def log_encounter(encounter_info: EncounterInfo) -> None:
     pokemon = encounter_info.pokemon
 
@@ -196,6 +212,8 @@ def log_encounter(encounter_info: EncounterInfo) -> None:
                 print_stats_gen2(context.stats.get_global_stats(), encounter_info)
             else:
                 print_stats(context.stats.get_global_stats(), encounter_info)
+        else:
+            _print_hunt_status_if_due(encounter_info)
         plugin_logging_encounter(encounter_info)
     finally:
         if encounter_info.is_shiny:

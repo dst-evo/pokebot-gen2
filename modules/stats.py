@@ -5,13 +5,13 @@ import tempfile
 import threading
 import time
 from collections import deque
-from contextlib import closing
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import cached_property
 from pathlib import Path
 from textwrap import dedent
-from typing import TYPE_CHECKING, Iterable, Optional
+from typing import TYPE_CHECKING, Iterable, Iterator, Optional
 
 from modules.battle_state import BattleOutcome, EncounterType
 from modules.console import console
@@ -19,6 +19,7 @@ from modules.context import context
 from modules.fishing import FishingAttempt, FishingResult
 from modules.items import Item, get_item_by_index
 from modules.pokemon import Pokemon, get_species_by_index, Species, get_unown_letter_by_index, get_unown_index_by_letter
+from modules.stats_time import as_utc, from_database, with_stored_times
 
 if TYPE_CHECKING:
     from modules.encounter import EncounterInfo
@@ -26,6 +27,13 @@ if TYPE_CHECKING:
 
 
 current_schema_version = 6
+
+# Older versions recorded a roamer's type without populating `is_roamer`. SQLite only uses the index
+# below for queries that contain exactly this condition, so it can't have a `?` for the type.
+_IS_ROAMER = f"(is_roamer = 1 OR type = '{EncounterType.Roamer.value}')"
+
+# How long a web request waits while the bot (or another one) is committing to the database.
+READ_TIMEOUT_IN_SECONDS = 5
 
 
 def pokemon_from_stored_data(data: bytes) -> "Pokemon":
@@ -163,7 +171,7 @@ class Encounter:
             encounter_id=row[0],
             shiny_phase_id=row[3],
             matching_custom_catch_filters=None if row[6] in ("0", "", 0) else row[6],
-            encounter_time=datetime.fromisoformat(row[7]),
+            encounter_time=from_database(row[7]),
             map=row[8],
             coordinates=row[9],
             bot_mode=row[10],
@@ -240,8 +248,8 @@ class ShinyPhase:
     def from_row_data(cls, row: list | tuple, shiny_encounter: Encounter | None) -> "ShinyPhase":
         return ShinyPhase(
             row[0],
-            datetime.fromisoformat(row[1]),
-            datetime.fromisoformat(row[2]) if row[2] is not None else None,
+            from_database(row[1]),
+            from_database(row[2]) if row[2] is not None else None,
             shiny_encounter,
             row[4],
             row[5],
@@ -683,6 +691,11 @@ class StatsDatabase:
         self.is_shared = self.database_path.parent != profile.path
 
         # Another bot can be writing to the same database, so wait for it rather than failing.
+        #
+        # This keeps SQLite's default rollback journal on purpose. A write-ahead log needs about a
+        # quarter of the disk syncs, but SQLite deletes its `-wal` and `-shm` files when the bot stops,
+        # and a dashboard that may only read this folder then cannot open the database any more.
+        # `utility/stats_benchmark.py` compares the two.
         self._connection = sqlite3.connect(self.database_path, check_same_thread=False, timeout=30)
         # This cursor is only for writes (see `_execute_write()`.) Read queries must use
         # `self._connection.execute()`, which creates a new cursor each time, because they
@@ -711,6 +724,8 @@ class StatsDatabase:
             raise StatsDatabaseSchemaTooNew(
                 f"The profile's stats database schema has version {db_schema_version}, but this version of the bot only supports version {current_schema_version}. Cannot load stats."
             )
+
+        self._update_indexes()
 
         self._data_version = self._get_data_version()
         self.last_encounter: Encounter | None = self._get_last_encounter()
@@ -748,7 +763,7 @@ class StatsDatabase:
         return self._base_data[key] if key in self._base_data else None
 
     def log_encounter(self, encounter_info: "EncounterInfo", *, finish_phase: bool = False) -> Encounter:
-        encounter_time_in_utc = encounter_info.encounter_time.replace(tzinfo=timezone.utc)
+        encounter_time_in_utc = as_utc(encounter_info.encounter_time)
 
         self._update_encounter_rates()
         self._begin_write()
@@ -758,6 +773,8 @@ class StatsDatabase:
                 # Another writer must never see this shiny's phase as open. Keep its snapshot
                 # in memory until the console and notification plugins have read it.
                 self._close_phase(encounter)
+            if encounter_info.battle_outcome is not None:
+                self._store_outcome(encounter, encounter_info.battle_outcome)
             self._commit()
         except Exception:
             self._connection.rollback()
@@ -765,10 +782,8 @@ class StatsDatabase:
             self.last_encounter = self._get_last_encounter()
             raise
 
+        encounter.outcome = encounter_info.battle_outcome
         encounter_info.logged_encounter = encounter
-        if encounter_info.battle_outcome is not None:
-            self.log_end_of_battle(encounter_info.battle_outcome, encounter_info)
-
         return encounter
 
     def _log_encounter_in_transaction(
@@ -931,26 +946,40 @@ class StatsDatabase:
         encounter = encounter_info.logged_encounter
         if encounter is None or encounter.outcome is not None:
             return
+        if encounter.encounter_id is None and battle_outcome is not BattleOutcome.Caught:
+            # This encounter has no row, and only catches are counted. So there is nothing to store,
+            # and no reason to wait for the database.
+            encounter.outcome = battle_outcome
+            return
         self._begin_write()
         try:
-            if encounter.encounter_id is not None:
-                result = self._connection.execute(
-                    "UPDATE encounters SET outcome = ? WHERE encounter_id = ? AND shiny_phase_id = ? AND outcome IS NULL",
-                    (battle_outcome.value, encounter.encounter_id, encounter.shiny_phase_id),
-                )
-                if not result.rowcount:
-                    self._commit()
-                    return
-            if battle_outcome is BattleOutcome.Caught:
-                summary = self._encounter_summaries[_summary_key(encounter.pokemon)]
-                summary.update_outcome(battle_outcome)
-                self._insert_or_update_encounter_summary(summary)
+            is_stored = self._store_outcome(encounter, battle_outcome)
             self._commit()
-            encounter.outcome = battle_outcome
         except Exception:
             self._connection.rollback()
             self._data_version = -1
             raise
+        if is_stored:
+            encounter.outcome = battle_outcome
+
+    def _store_outcome(self, encounter: Encounter, battle_outcome: BattleOutcome) -> bool:
+        """
+        Call this inside a write transaction.
+
+        :return: False if the encounter's row already has an outcome or is gone. Then nothing is counted.
+        """
+        if encounter.encounter_id is not None:
+            result = self._connection.execute(
+                "UPDATE encounters SET outcome = ? WHERE encounter_id = ? AND shiny_phase_id = ? AND outcome IS NULL",
+                (battle_outcome.value, encounter.encounter_id, encounter.shiny_phase_id),
+            )
+            if not result.rowcount:
+                return False
+        if battle_outcome is BattleOutcome.Caught:
+            summary = self._encounter_summaries[_summary_key(encounter.pokemon)]
+            summary.update_outcome(battle_outcome)
+            self._insert_or_update_encounter_summary(summary)
+        return True
 
     def log_pickup_items(self, picked_up_items: list["Item"]) -> None:
         if not picked_up_items:
@@ -1012,10 +1041,14 @@ class StatsDatabase:
             self._connection.commit()
 
     def get_encounter_log(self, *, current_game_only: bool = False) -> list[Encounter]:
-        """The 10 newest logged encounters, in a shared database optionally only this game's."""
-        if current_game_only:
-            return list(self.query_encounters("game = ?", [self.game]))
-        return list(self.query_encounters())
+        """
+        The 10 newest logged encounters, in a shared database optionally only this game's.
+
+        Safe to call from any thread, see `_open_for_reading()`.
+        """
+        where_clause, parameters = ("game = ?", [self.game]) if current_game_only else (None, None)
+        with self._open_for_reading() as connection:
+            return list(self.query_encounters(where_clause, parameters, connection=connection))
 
     def get_shiny_totals(self) -> dict:
         """
@@ -1049,7 +1082,7 @@ class StatsDatabase:
             species[name] = entry
 
         return {
-            "first_phase_start": datetime.fromisoformat(first_phase[0]).isoformat() if first_phase else None,
+            "first_phase_start": from_database(first_phase[0]).isoformat() if first_phase else None,
             "species": species,
         }
 
@@ -1057,7 +1090,28 @@ class StatsDatabase:
         return self._query_single_shiny_phase("encounters.personality_value = ?", (shiny_pokemon.personality_value,))
 
     def get_shiny_log(self) -> list[ShinyPhase]:
-        return list(self._query_shiny_phases("end_time IS NOT NULL ORDER BY end_time DESC"))
+        """
+        The 10 newest completed shiny phases.
+
+        Safe to call from any thread, see `_open_for_reading()`.
+        """
+        order = "end_time IS NOT NULL ORDER BY datetime(end_time) DESC, end_time DESC"
+        with self._open_for_reading() as connection:
+            return list(self._query_shiny_phases(order, connection=connection))
+
+    @contextmanager
+    def _open_for_reading(self) -> Iterator[sqlite3.Connection]:
+        """
+        A separate read-only connection for the HTTP server's threads. It only sees what has been
+        committed, never a write that the bot's own connection is in the middle of.
+
+        Keep it open for short queries only: without a write-ahead log, the bot cannot commit while
+        another connection reads.
+        """
+        uri = f"{self.database_path.resolve().as_uri()}?mode=ro"
+        with closing(sqlite3.connect(uri, uri=True, timeout=READ_TIMEOUT_IN_SECONDS)) as connection:
+            connection.execute("PRAGMA query_only = ON")
+            yield connection
 
     def has_encounter_with_personality_value(self, personality_value: int) -> bool:
         return self.count_encounters("personality_value = ?", [personality_value]) > 0
@@ -1068,8 +1122,9 @@ class StatsDatabase:
         parameters: tuple | list | None = None,
         limit: int | None = 10,
         offset: int = 0,
+        connection: sqlite3.Connection | None = None,
     ) -> Iterable[Encounter]:
-        result = self._connection.execute(
+        result = (connection or self._connection).execute(
             f"""
             SELECT
                 encounter_id,
@@ -1097,11 +1152,10 @@ class StatsDatabase:
             yield Encounter.from_row_data(row)
 
     def has_seen_roamer(self, species_id: int) -> bool:
-        # Older versions recorded the type without populating is_roamer.
         return (
             self._connection.execute(
-                "SELECT 1 FROM encounters WHERE game = ? AND species_id = ? AND (is_roamer = 1 OR type = ?) LIMIT 1",
-                (self.game, species_id, EncounterType.Roamer.value),
+                f"SELECT 1 FROM encounters WHERE game = ? AND species_id = ? AND {_IS_ROAMER} LIMIT 1",
+                (self.game, species_id),
             ).fetchone()
             is not None
         )
@@ -1157,6 +1211,10 @@ class StatsDatabase:
         anything between reloading and writing. `PRAGMA data_version` only changes when another
         connection has committed something, so a database that only this bot uses never reloads.
         """
+        self._begin_transaction()
+        self._reload_if_changed()
+
+    def _begin_transaction(self) -> None:
         with self._lock:
             if not self._connection.in_transaction:
                 try:
@@ -1164,8 +1222,6 @@ class StatsDatabase:
                 except sqlite3.OperationalError as exception:
                     self._handle_sqlite_error(exception)
                     raise
-
-        self._reload_if_changed()
 
     def _reload_if_changed(self) -> None:
         """
@@ -1216,9 +1272,14 @@ class StatsDatabase:
         return self._query_single_shiny_phase("end_time IS NOT NULL ORDER BY encounters DESC")
 
     def _query_shiny_phases(
-        self, where_clause: str, parameters: tuple | list | None = None, limit: int | None = 10, offset: int = 0
+        self,
+        where_clause: str,
+        parameters: tuple | list | None = None,
+        limit: int | None = 10,
+        offset: int = 0,
+        connection: sqlite3.Connection | None = None,
     ) -> Iterable[ShinyPhase]:
-        result = self._connection.execute(
+        result = (connection or self._connection).execute(
             f"""
             SELECT
                 shiny_phases.shiny_phase_id,
@@ -1342,7 +1403,7 @@ class StatsDatabase:
                 phase_lowest_iv_sum=int(row[11]) if row[11] is not None else None,
                 phase_highest_sv=int(row[12]) if row[12] is not None else None,
                 phase_lowest_sv=int(row[13]) if row[13] is not None else None,
-                last_encounter_time=datetime.fromisoformat(row[14]),
+                last_encounter_time=from_database(row[14]),
             )
 
         return encounter_summaries
@@ -1533,6 +1594,7 @@ class StatsDatabase:
         )
 
     def _execute_write(self, query: str, parameters: list | tuple = ()):
+        parameters = with_stored_times(parameters)
         with self._lock:
             try:
                 self._cursor.execute(query, parameters)
@@ -1591,7 +1653,7 @@ class StatsDatabase:
             self._get_encounter_summaries,
             self.query_encounters,
             self._query_shiny_phases,
-            self._cursor.execute,
+            self._execute_write,
             self._connection.commit,
         )
 
@@ -1608,6 +1670,27 @@ class StatsDatabase:
             return 0
 
         return int(result[0])
+
+    def _update_indexes(self) -> None:
+        """
+        Adds and removes indexes of the `encounters` table. They only change how fast queries are, not
+        what is stored, so this needs no new schema version: older bots can still use the database.
+        """
+        names = {row[0] for row in self._connection.execute("SELECT name FROM sqlite_master WHERE type = 'index'")}
+        if "encounters_roamers" in names and "encounters_personality_value" not in names:
+            return
+        self._begin_transaction()
+        try:
+            # Only roamers are in this index, so no other encounter has to update it.
+            self._execute_write(
+                f"CREATE INDEX IF NOT EXISTS encounters_roamers ON encounters (game, species_id) WHERE {_IS_ROAMER}"
+            )
+            # No query of the bot or the dashboard used this one, but every encounter had to update it.
+            self._execute_write("DROP INDEX IF EXISTS encounters_personality_value")
+            self._commit()
+        except BaseException:
+            self._connection.rollback()
+            raise
 
     def _backup_before_migration(self, version: int) -> Path:
         """Save a verified, standalone copy of the last committed schema before changing it."""
@@ -1670,7 +1753,7 @@ class StatsDatabase:
         for phase_id, start in phases:
             summaries = {}
             for entry in self.query_encounters(
-                "shiny_phase_id = ? AND encounter_time >= ?", (phase_id, start), limit=None
+                "shiny_phase_id = ? AND julianday(encounter_time) >= julianday(?)", (phase_id, start), limit=None
             ):
                 key = _summary_key(entry.pokemon)
                 if key not in summaries:
@@ -1715,13 +1798,7 @@ class StatsDatabase:
         #
         # `BEGIN IMMEDIATE` also takes the write lock, so that two bots sharing a database (see
         # `shared_stats_database` in logging.yml) cannot both run the migration.
-        with self._lock:
-            if not self._connection.in_transaction:
-                try:
-                    self._connection.execute("BEGIN IMMEDIATE")
-                except sqlite3.OperationalError as exception:
-                    self._handle_sqlite_error(exception)
-                    raise
+        self._begin_transaction()
 
         try:
             # Another bot may have updated the schema while this one was waiting for the lock.
@@ -1854,9 +1931,6 @@ class StatsDatabase:
             if from_schema_version <= 4:
                 self._execute_write(
                     "CREATE INDEX IF NOT EXISTS encounters_shiny_phase_id ON encounters (shiny_phase_id)"
-                )
-                self._execute_write(
-                    "CREATE INDEX IF NOT EXISTS encounters_personality_value ON encounters (personality_value)"
                 )
 
             if from_schema_version <= 5:

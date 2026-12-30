@@ -39,6 +39,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from modules.battle_state import BattleOutcome
+from modules.stats_time import from_database
 
 # Gen 2 shiny odds: Def, Spe and Spc DV must be 10 (1/16 each), and Atk one of 8 values (1/2).
 SHINY_ODDS = 8192
@@ -93,10 +94,7 @@ class _EncounterRow:
 def _parse_time(value: str | None) -> datetime | None:
     if value is None:
         return None
-    parsed = datetime.fromisoformat(value)
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed
+    return from_database(value)
 
 
 def _iso(value: datetime | None) -> str | None:
@@ -812,8 +810,8 @@ class DashboardData(ShiniesMixin):
 
     def _database_version(self) -> tuple:
         """
-        Changes whenever the bot writes to the database: in WAL mode a commit goes to the -wal file,
-        and a checkpoint to the database file. (`PRAGMA data_version` would need one connection kept
+        Changes whenever the bot writes to the database. The bot commits to the database file itself. The
+        -wal file only matters if someone turned on SQLite's write-ahead log for this database. (`PRAGMA data_version` would need one connection kept
         open all the time; this server opens one per request.)
         """
         version = []
@@ -1185,7 +1183,7 @@ class DashboardData(ShiniesMixin):
             FROM shiny_phases p
             LEFT JOIN encounters e ON e.encounter_id = p.shiny_encounter_id AND e.shiny_phase_id = p.shiny_phase_id
             WHERE p.end_time IS NOT NULL AND {condition}
-            ORDER BY p.end_time DESC
+            ORDER BY datetime(p.end_time) DESC, p.end_time DESC
             LIMIT 10
             """,
             parameters,

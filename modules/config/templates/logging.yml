@@ -23,7 +23,9 @@ shared_stats_database: ""
 # mode.
 desktop_notifications: true
 
-# Log information about wild encounters (or gift Pokémon) to the console.
+# Print a table with every wild encounter (or gift Pokémon) and the phase's statistics to the console.
+# With `false`, the bot prints one line about the hunt every 30 minutes instead. Shinies, errors and
+# other messages are always printed, and the stats database gets every encounter either way.
 log_encounters_to_console: true
 
 # Save .pk2 files (.pk1 on Gen 1 games, .pk3 on Gen 3 games) that can be used with PKHeX.
