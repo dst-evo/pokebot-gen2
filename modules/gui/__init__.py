@@ -9,6 +9,7 @@ import PIL.Image
 from modules.console import console
 from modules.context import context
 from modules.libmgba import input_map
+from modules.shutdown import request_stop
 from modules.sprites import choose_random_sprite, crop_sprite_square
 from modules.version import pokebot_name, pokebot_version
 
@@ -125,15 +126,12 @@ class PokebotGui:
         This is called when the user tries to close the emulator window using the 'X' button,
         or presses the End key.
 
-        This function might be called from a different thread, in which case calling `sys.exit()`
-        would not actually terminate the bot and thus the atexit handlers would not be called.
-
-        As a lazy workaround, this function calls the shutdown callbacks directly and then calls
-        `os._exit()` which will definitely terminate the process.
+        This function might be called from a different thread, or in the middle of a frame. So while a game
+        is running, it only asks the main loop to end (see `modules/shutdown.py`.)
         """
         if context.emulator:
-            context.emulator.shutdown()
-            context.emulator = None
+            request_stop()
+            return
 
         self._on_exit()
 

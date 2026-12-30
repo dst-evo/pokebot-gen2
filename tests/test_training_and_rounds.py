@@ -65,6 +65,7 @@ class TestTraining(unittest.TestCase):
         self.party[:] = [member(0, 30, pp=False)]
         mode = training.Gen2TrainingMode()
         mode._rematch_round = mock.Mock()
+        mode.rematch_round.set_up.return_value = ()
         mode.rematch_round.wants_to_start.return_value = False
         spot = ((19, 2), (19, 20))
         events = []
@@ -84,7 +85,7 @@ class TestTraining(unittest.TestCase):
             get_current_position=lambda: spot,
             get_surrounding_collisions=lambda: dict.fromkeys(("Current", "Left", "Right", "Up", "Down"), 24),
             tile_can_have_encounters=lambda _: True,
-            assert_pokemon_center_is_reachable=lambda: None,
+            assert_pokemon_center_is_reachable=lambda: iter(()),
             get_gb_map=lambda _: mock.Mock(),
             heal_in_pokemon_center=heal,
             has_space_for_pokemon=lambda: True,
@@ -188,7 +189,7 @@ class TestRoundRecovery(unittest.TestCase):
             mock.patch.object(_rematch, "wait_until_player_can_move", side_effect=finished) as wait,
         ):
             list(rr._visit(_rematch.Visit(trainer, False, True)))
-            self.assertIn((trainer.name, "gift"), rr._skipped)
+            self.assertIn((trainer.name, "gift"), rr.memory.skipped)
             self.assertIn("bag is full", ctx.message)
 
             def loss():
@@ -197,7 +198,7 @@ class TestRoundRecovery(unittest.TestCase):
 
             wait.side_effect = loss
             list(rr._visit(_rematch.Visit(trainer, True, False)))
-            self.assertIn((trainer.name, "rematch"), rr._skipped)
+            self.assertIn((trainer.name, "rematch"), rr.memory.skipped)
 
     def test_a_round_collects_everything_in_reach(self):
         rr = _rematch.RematchRound()
@@ -215,17 +216,24 @@ class TestRoundRecovery(unittest.TestCase):
             self.assertEqual(rr._candidate_visits(), [(visits[0], 180 + 2100), (tree, 5)])
 
     def test_cancel_phone_or_travel_unwinds_the_round(self):
+        def visit():
+            return mock.Mock()
+            yield
+
         for phone in (False, True):
             rr = _rematch.RematchRound()
             with (
                 mock.patch.object(rr, "_make_calls", return_value=finished() if phone else iter(())),
-                mock.patch.object(rr, "_round_is_due", return_value=True),
-                mock.patch.object(rr, "_best_visit", return_value=mock.Mock()),
+                mock.patch.object(rr, "_round_reason", return_value="scheduled"),
+                mock.patch.object(rr, "_best_visit", side_effect=visit),
                 mock.patch.object(rr, "_scheduled_round", return_value=None),
+                mock.patch.object(rr, "_log_start"),
+                mock.patch.object(_rematch.context, "stats", mock.Mock()),
                 mock.patch.object(_rematch, "let_strongest_lead", return_value=iter(())),
+                mock.patch.object(_rematch, "wait_until_player_can_move", return_value=iter(())),
                 mock.patch.object(rr, "_care_for_party", return_value=iter(())),
                 mock.patch.object(rr, "_visit", return_value=finished()),
-                mock.patch.object(rr, "_shop") as shop,
+                mock.patch.object(rr._shopping, "shop") as shop,
             ):
                 turn = rr.run()
                 next(turn)

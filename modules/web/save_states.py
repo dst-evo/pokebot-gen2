@@ -13,6 +13,8 @@ import re
 from datetime import datetime
 from pathlib import Path
 
+from modules.save_state_file import has_save_in_state_file
+
 STATE_NAME = re.compile(r"^[A-Za-z0-9_.-]+\.ss1$")
 TIMESTAMP = re.compile(r"^(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})-(\d{2})(?:-\d{4,})?(?:_(.*))?\.ss1$")
 SHINY_SUFFIX = re.compile(r"^Shiny_(.+)$")
@@ -54,6 +56,7 @@ def describe_state(file: Path) -> dict:
         "label": f"Shiny {species}" if species else LABELS.get(suffix, suffix.replace("_", " ") if suffix else None),
         "shiny_species": species,
         "size": file.stat().st_size,
+        "has_save": has_save_in_state_file(file),
     }
 
 

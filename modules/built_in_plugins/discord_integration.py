@@ -1,10 +1,9 @@
 import random
-from threading import Thread
+from threading import Event, Thread
 from typing import TYPE_CHECKING, Generator
 
 from modules.context import context
 from modules.discord import (
-    discord_message_thread,
     DiscordMessage,
     DiscordMessageEmbed,
     discord_send,
@@ -13,6 +12,7 @@ from modules.discord import (
 from modules.encounter import EncounterValue
 from modules.plugin_interface import BotPlugin
 from modules.runtime import get_sprites_path
+from modules.shutdown import on_shutdown
 from modules.sprites import get_shiny_sprite, get_regular_sprite, get_anti_shiny_sprite
 from modules.stats import EncounterSummary, GlobalStats
 
@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from modules.pokemon import Pokemon
     from modules.pokemon_gen2 import PokemonGen2
     from modules.profiles import Profile
+    from modules.stats import ShinyPhase
 
 
 def dv_table(pokemon: "PokemonGen2") -> str:
@@ -132,14 +133,11 @@ def send_discord_message(webhook_config: "DiscordWebhook", content: str, **kwarg
 
 
 class DiscordPlugin(BotPlugin):
-    def __init__(self):
-        self._thread: Thread
-
     def on_profile_loaded(self, profile: "Profile") -> None:
-        self._thread = Thread(target=discord_message_thread).start()
-
         if context.config.discord.rich_presence:
-            Thread(target=discord_rich_presence_loop, daemon=True).start()
+            stop = Event()
+            on_shutdown("Discord Rich Presence", lambda seconds: stop.set())
+            Thread(target=discord_rich_presence_loop, args=(stop,), daemon=True).start()
 
     def on_logging_encounter(self, encounter: "EncounterInfo") -> Generator | None:
         global_stats = context.stats.get_global_stats()

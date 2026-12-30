@@ -1,8 +1,8 @@
-import contextlib
-import sys
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+
+from rich.markup import escape
 
 from modules import exceptions
 from modules.config import load_config_file, save_config_file
@@ -12,6 +12,16 @@ from modules.roms import ROM, ROMS_DIRECTORY, list_available_roms, load_rom_data
 from modules.runtime import get_base_path
 
 PROFILES_DIRECTORY = get_base_path() / "profiles"
+
+
+class ProfileRomMissing(exceptions.PrettyException):
+    """The profile is fine, but the ROM that it plays is not in `roms/`."""
+
+    message_template = "Could not find the ROM `{1}` for the profile `{0}`."
+    recommendation = f"Put it into {ROMS_DIRECTORY}. Its file name does not matter."
+
+    def __str__(self) -> str:
+        return f"{self.message_template.format(*self.args)} {self.recommendation}"
 
 
 @dataclass
@@ -34,18 +44,23 @@ class Profile:
 
 
 def list_available_profiles() -> list[Profile]:
+    """
+    The profiles that can be played. One that cannot be loaded (such as one whose ROM is missing) is
+    left out with a warning, so that the others can still be selected.
+    """
     if not PROFILES_DIRECTORY.is_dir():
         raise RuntimeError(f"Directory {str(PROFILES_DIRECTORY)} does not exist!")
 
     profiles = []
     for entry in PROFILES_DIRECTORY.iterdir():
-        if entry.name.startswith("_"):
+        if entry.name.startswith(("_", ".")) or not (entry / ProfileMetadata.filename).is_file():
             continue
         try:
-            profile = load_profile(entry)
-            profiles.append(profile)
-        except RuntimeError:
-            pass
+            profiles.append(load_profile(entry))
+        except Exception as error:
+            # Whatever is wrong with one profile (metadata.yml may have been edited), it says nothing about the others.
+            reason = str(error) or type(error).__name__
+            console.print(f"[bold yellow]The profile `{escape(entry.name)}` is not available: {escape(reason)}[/]")
     return profiles
 
 
@@ -80,11 +95,7 @@ def load_profile(path: Path) -> Profile:
             ):
                 return Profile(rom, path, last_played)
 
-    console.print(
-        f"[bold red]Could not find ROM `{metadata.rom.file_name}` for profile `{path.name}`, "
-        f"please place `{metadata.rom.file_name}` into `{ROMS_DIRECTORY}`!"
-    )
-    sys.exit(1)
+    raise ProfileRomMissing(path.name, metadata.rom.file_name)
 
 
 def profile_directory_exists(name: str) -> bool:

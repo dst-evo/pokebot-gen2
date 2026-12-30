@@ -13,6 +13,7 @@ from modules.files import save_pk1, save_pk2, save_pk3, make_string_safe_for_fil
 from modules.memory import get_game_state, GameState
 from modules.modes import BattleAction
 from modules.plugins import plugin_judge_encounter, plugin_logging_encounter
+from modules.recovery import running_recovery
 from modules.roms import ROMLanguage
 from modules.runtime import get_sprites_path
 
@@ -44,6 +45,8 @@ class EncounterInfo:
     export_filename: str | None = None
     is_repeat: bool = False
     logged_encounter: "Encounter | None" = None
+    # Set for a Pokémon that must not be lost or counted twice after a crash (see `modules/recovery.py`.)
+    recovery_id: str | None = None
 
     @classmethod
     def create(cls, pokemon: "Pokemon", type: "EncounterType | None" = None) -> "EncounterInfo":
@@ -107,9 +110,12 @@ def is_repeat_encounter(pokemon: "Pokemon") -> bool:
     # reloading a save state from a shiny encounter does not count that shiny twice.
     # (The whole database is not searched: in Gen 2 the personality value is only species, level and DVs,
     # so an earlier shiny with the same DVs would make a new shiny look like a repeat.)
+    # If the bot has just been started or a save state has been loaded, the battle in it can also be one that the
+    # stats already know the end of.
+    recovery = running_recovery()
     return (
         context.stats.last_encounter is not None
-        and context.stats.last_encounter.outcome is None
+        and (context.stats.last_encounter.outcome is None or (recovery is not None and recovery.may_replay_a_battle))
         and context.stats.last_encounter.pokemon.personality_value == pokemon.personality_value
     )
 
@@ -368,7 +374,10 @@ def handle_encounter(
             if repeat_encounter:
                 context.message = f"Restored {pokemon.species.name} encounter. Finish the battle in Manual."
             if not do_not_switch_to_manual:
-                context.set_manual_mode(notify=not repeat_encounter)
+                context.set_manual_mode(
+                    notify=not repeat_encounter,
+                    reason=f"{alert[0]} {alert[1]}" if alert is not None and not repeat_encounter else None,
+                )
             encounter_info.battle_action = BattleAction.CustomAction
     elif encounter_info.value in (EncounterValue.ShinyOnBlockList, EncounterValue.RoamerOnBlockList):
         # Also when training: these are skipped, not fought.

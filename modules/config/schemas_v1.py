@@ -202,6 +202,8 @@ class Discord(BaseConfig):
     delay: int = 0
     bot_id: str = "PokéBot Gen2"
     global_webhook_url: str = ""
+    # On by default, because it only does something if there is a webhook.
+    bot_stopped: DiscordWebhook = Field(default_factory=lambda: DiscordWebhook(enable=True))
     shiny_pokemon_encounter: DiscordWebhook = Field(default_factory=lambda: DiscordWebhook())
     blocked_shiny_encounter: DiscordWebhook = Field(default_factory=lambda: DiscordWebhook())
     pokemon_encounter_milestones: DiscordWebhook = Field(default_factory=lambda: DiscordWebhook(interval=10000))
@@ -366,6 +368,8 @@ class Stream(BaseConfig):
     destinations: list[str] = ["youtube"]
     # The stream overlay around the game. Without it, the game sits on a colour or a picture.
     overlay: bool = True
+    # The game's sound, also if the bot itself runs without (`--no-audio`). Otherwise a silent track.
+    sound: bool = True
     fps: Annotated[int, Field(ge=1, le=60)] = 30
     resolution: Literal["720p", "1080p"] = "1080p"
     game_position: Literal["left", "center", "right"] = "left"

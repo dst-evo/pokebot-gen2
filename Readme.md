@@ -176,6 +176,7 @@ palette.
 | **Data**     | **Live**     | `/dashboard`          | Encounters per hour (with a 24 h chart), the current phase and the odds a shiny would have shown up by now, totals per species, DV records and near misses **for the current phase**, the last 25 encounters, and the shiny log. During Money Maker, also its runs, wins, losses and earnings |
 | **Data**     | **History**  | `/dashboard/history`  | Shinies found vs. expected (luck), phase length distribution, activity heatmap (weekday × hour), DV distributions vs. random, Hidden Power types, **all-time DV records**, and a table of all shiny phases |
 | **Data**     | **Shinies**  | `/dashboard/shinies`  | A shiny Pokédex of all 251 Pokémon (greyed out until caught shiny): first caught, where, DVs, and every shiny with a `.pk1`/`.pk2` export |
+| **Data**     | **Fights**   | `/dashboard/fights`   | The rematch rounds the bot made (when, why, each fight with its prize, berries, gifts, money and balls before and after) and every trainer battle it fought |
 | **Data**     | **Trainer**  | `/dashboard/trainer`  | The running game: trainer card, badges, party, bag, and the Pokégear phone contacts with their rematch and gift flags |
 | **Data**     | **Guide**    | `/dashboard/guide`    | A Professor Oak Challenge walkthrough for Crystal that follows your badges and Pokédex |
 | **Bot**      | **Play**     | `/dashboard/play`     | Live video of the game, on-screen Game Boy buttons and keyboard controls (your `keys.yml` mapping), take control / hand back, and the bot mode and speed, changed live |
@@ -204,7 +205,7 @@ Options for `dashboard.py`:
 | `--port`       | `8889`      | Port to listen on |
 | `--database`   | profile's configured database | Override the local or shared `stats.db` |
 | `--no-browser` | off         | Don't open a browser tab |
-| `--password-file` | `profiles/_dashboard_password` | If this file holds a password, the dashboard asks for it (once per browser). Without it, anyone who can reach the dashboard can use it. |
+| `--password-file` | `profiles/_dashboard_password` | If this file holds a password, the dashboard asks for it (once a week per browser). Without it, anyone who can reach the dashboard can use it. |
 | `--allowed-host` | none      | A host name the dashboard is opened with, besides IP addresses, `localhost` and the machine's name (e.g. behind a reverse proxy). Other names are refused (DNS rebinding). Repeatable. |
 | `--control`    | none        | Where the control helper listens (`unix:/path/to/socket` or `http://127.0.0.1:<port>`). Without it, the Settings page can't change anything. |
 | `--bot-api`    | from `http.yml` | Where the bot's HTTP server listens, for the Play page's buttons and live mode/speed changes. By default taken from `http_server` in the profile's `http.yml`, if it is enabled. |
@@ -280,7 +281,7 @@ The bot can stream to YouTube, Twitch or both at once through [ffmpeg](https://f
 - If the connection breaks, the bot connects again. With two destinations, the other one goes on.
 - To check that your computer is fast enough, record into a file first.
 - The stream keys live in files of their own, never in a `.yml` file or the bot's messages.
-- The game's sound is not streamed.
+- The game's sound is streamed on Linux and macOS, not on Windows.
 
 Setup: [Streaming to YouTube and Twitch](wiki/pages/Streaming%20to%20YouTube%20and%20Twitch.md) on the wiki.
 
@@ -332,9 +333,17 @@ the [wiki](wiki/Readme.md).
 | `test_breeding.py`, `test_safari.py`, `test_bug_contest.py`, `test_mew_glitch.py`, `test_money_maker.py`, `test_sweet_scent.py` | The rules and decisions of these modes |
 | `test_pc_return.py`                              | Changing PC boxes and returning to the hunting spot |
 | `test_time_capsule.py`                           | Trades: link cable, save checks, backups and rollback |
+| `test_durable_files.py`                          | Replacing files: disk full, failed swaps, two writers at once, leftovers of a crash |
+| `test_recovery.py`                               | Going on after a crash: dying at every write of a catch, damaged or contradicting files, save backups |
+| `test_rng_history.py`                            | The used RNG states of soft resets: small writes, the old file, a half written end, starting over |
+| `test_discord.py`, `test_obs.py`                 | Discord messages (order, failures, rate limits, urgent ones first), Rich Presence and OBS after a restart |
+| `test_alerts.py`                                | Alerts after a stop, the watchdog, noticing a hunt that does not get anywhere, and starting a mode again after an error |
+| `test_shutdown.py`                              | How the bot ends: fatal errors, stuck threads, repeated signals, a locked stats database, output that nobody reads |
 | `test_control.py`                                | Control helper: config validation and backups, run options, service allowlist, and the dashboard-to-helper path |
 | `test_gb_pathfinding.py`                         | Path finding across maps (walls, connections, doors, ledges, grass avoidance) for Training and box switching |
 | `test_stream_output.py`, `test_stream_overlay_pictures.py` | The bot's own stream: the ffmpeg command, stream keys, restarts, the HTTP API, and short runs of the real ffmpeg and Chromium |
+| `test_rematch_recovery.py`                      | Rematch rounds after a failed purchase, when trainers come within or out of reach, and after a restart |
+| `test_stuck_battles.py`                         | Failed escapes, forced replacements, trapped Pokémon, time limits for battles and waits, PC box choice, healing in Spin |
 | `test_smoke.py`                                  | Every module imports, and `--help` runs for both entry points |
 
 - **Sprites:** [`utility/generate_crystal_sprites.py`](utility/generate_crystal_sprites.py) regenerates all Pokémon

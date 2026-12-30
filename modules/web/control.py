@@ -22,7 +22,6 @@ edited here, file names are looked up in a fixed list, and service names and act
 
 import asyncio
 import hashlib
-import os
 import re
 import shutil
 import sys
@@ -32,6 +31,7 @@ from pathlib import Path
 
 from aiohttp import web
 
+from modules.durable_files import write_atomically
 from modules.last_run import EMULATION_SPEEDS as _SPEEDS
 
 # The one list of emulation speeds (from modules/last_run.py), as the strings the run options use.
@@ -372,7 +372,7 @@ class ConfigFiles:
                 409,
             )
         backup = self._backup(file, current) if current is not None else None
-        _write_atomically(file.path, content)
+        write_atomically(file.path, content)
         return {"sha": _sha(content), "backup": backup, "warnings": warnings}
 
     def update_section(self, name: str, section: str, values: dict) -> dict:
@@ -526,7 +526,7 @@ class ConfigFiles:
     def _backup(self, file: ConfigFile, content: str) -> str:
         self.backup_path.mkdir(exist_ok=True)
         name = self._backup_prefix(file) + datetime.now().strftime("%Y%m%d-%H%M%S-%f")
-        _write_atomically(self.backup_path / name, content)
+        write_atomically(self.backup_path / name, content)
         for old in self.backups(file)[BACKUPS_TO_KEEP:]:
             (self.backup_path / old["name"]).unlink(missing_ok=True)
         return name
@@ -556,21 +556,6 @@ def template_sections(template: str) -> list[dict]:
             end -= 1
         sections.append({"key": match.group(1), "text": "\n".join(lines[start:end]) + "\n"})
     return sections
-
-
-def _write_atomically(path: Path, content: str) -> None:
-    """Writes to a temporary file next to `path` and then swaps it in, so the bot never reads half a file."""
-    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    try:
-        with open(temporary, "w", encoding="utf-8", newline="") as handle:
-            handle.write(content)
-            handle.flush()
-            os.fsync(handle.fileno())
-        if path.exists():
-            shutil.copymode(path, temporary)
-        os.replace(temporary, path)
-    finally:
-        temporary.unlink(missing_ok=True)
 
 
 # --- Run options (profile, bot mode, speed) ----------------------------------------------------
@@ -706,7 +691,7 @@ class RunOptions:
             f'POKEBOT_MODE="{mode}"\n'
             f'POKEBOT_SPEED="{speed}"\n'
         )
-        _write_atomically(self.path, content)
+        write_atomically(self.path, content)
 
     def write(self, profile: str, mode: str, speed: str) -> None:
         """Sets the profile, mode and speed the bot starts with, and the mode and speed it resumes."""
@@ -834,6 +819,10 @@ class Services:
 
     async def systemctl_no_block(self, action: str, *units: str) -> None:
         """`systemctl <action> --no-block <units>`: queues the jobs (in this order) and returns."""
+        if action != "stop" and "pokebot.service" in units:
+            # Systemd counts these starts, too, and refuses more after a few in a short time. That is only meant for
+            # a bot that keeps ending by itself. If this fails, most starts still work.
+            await self._run(self.systemctl, "reset-failed", "--no-ask-password", "pokebot.service")
         code, output = await self._run(self.systemctl, action, "--no-block", "--no-ask-password", *units)
         if code != 0:
             raise ConfigError(

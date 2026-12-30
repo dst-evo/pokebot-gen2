@@ -47,7 +47,8 @@ The WebSocket settings below are only for screenshots and replays.
 - **Phase:** the time, encounters and probability of a shiny by now, the longest streak of one species,
   and the best and worst DV sum.
 
-The overlay refreshes its data every ten seconds and also listens for live encounters. With
+The overlay follows the bot's live events and loads everything again once a minute, or every ten seconds while
+there are no events. After the time of day changes, the encounter list can take up to a minute to follow. With
 `log_encounters` off, an ordinary refresh keeps the live list and the rod or other method you
 were using. Reloading the page or reconnecting can only bring back stored encounters.
 The lifetime counters cover the full history, even when only ten recent shinies are visible.
@@ -76,7 +77,8 @@ no longer have an effect.
 
 The bot can tell OBS to take a screenshot or save the replay buffer when it finds a shiny, through OBS's
 [WebSocket server](https://github.com/obsproject/obs-websocket). The OBS connection only starts when `screenshot` or
-`replay_buffer` is on.
+`replay_buffer` is on. If OBS is closed or restarted, the bot connects again by itself. A request that could not be
+done within 30 seconds is skipped.
 
 To stream without OBS, with the same overlay, see
 [Streaming to YouTube and Twitch](Streaming%20to%20YouTube%20and%20Twitch.md).

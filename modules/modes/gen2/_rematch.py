@@ -30,25 +30,34 @@ When the round runs:
   steps) are left alone; the others are visited in order of prize money per step.
 """
 
+import time
 from dataclasses import dataclass
-from typing import Generator
+from typing import Generator, Sequence
 
 from modules.battle_state import BattleOutcome
 from modules.clock_gen2 import get_game_time, get_time_of_day
 from modules.console import console
 from modules.context import context
-from modules.map_gb import Coordinates, Direction, MapKey, gen2_map_has_phone_service, map_name_for_key
+from modules.map_gb import (
+    Coordinates,
+    Direction,
+    MapKey,
+    PathNode,
+    closed_story_gates,
+    gen2_map_has_phone_service,
+    map_name_for_key,
+    over_frames,
+)
 from modules.memory import get_event_flag, read_symbol
 from modules.modes._interface import BotModeError
+from modules.recovery import running_recovery
+from modules.stats_trainer_log import RoundEvent, RoundReason, RoundResult
 from ._berries import FRUIT_TREES, FruitTree, pick_fruit, trees_with_fruit
-from ._fly import leave_building_for_flight, plan_route, reachable_flypoints, travel_to, travel_to_location
+from ._fly import leave_building_for_flight, reachable_flypoints, search_routes, travel_to, travel_to_location
 from ._items import ANTIDOTE, PSNCUREBERRY, inventory, use_item
 from ._mart import (
-    MAX_ITEM_STACK,
     POKE_BALL_PRICE,
-    buy_poke_balls,
     count_all_balls,
-    count_poke_balls,
     find_mart_destination,
     read_money,
 )
@@ -57,7 +66,8 @@ from ._navigation import (
     face_direction,
     find_pokemon_center_destination,
     is_next_to,
-    path_length_to,
+    player_can_move,
+    search_path_length,
     talk_to_object,
     wait_until_player_can_move,
 )
@@ -73,7 +83,11 @@ from ._rematch_trainers import (
     flag_is_set,
     rematch_payout,
 )
+from ._round_memory import RoundMemory
+from ._shopping import Shopping
 
+# How often the bot looks whether the distances from its spot are still right.
+SECONDS_BETWEEN_LOOKS = 1
 MINUTES_PER_DAY = 24 * 60
 # The last round of the day starts this long before the game clears the flags at midnight.
 MINUTES_BEFORE_MIDNIGHT = 15
@@ -104,10 +118,6 @@ def ball_supply(balls: int, money: int) -> int:
 
 def needs_money_urgently(balls: int, money: int, poke_balls_minimum: int) -> bool:
     return ball_supply(balls, money) < poke_balls_minimum
-
-
-def wants_to_shop(balls: int, money: int, poke_balls_minimum: int, shopping_possible: bool) -> bool:
-    return shopping_possible and balls < poke_balls_minimum and money >= POKE_BALL_PRICE
 
 
 def get_pending_visits(
@@ -159,16 +169,21 @@ def latest_round_time(minutes: int, rounds_per_day: int) -> int | None:
     return max((time for time in times if time <= minutes), default=None)
 
 
-def should_start_round(scheduled: bool, urgent: bool, rematches: int, other_stops: int, shopping: bool) -> bool:
+def round_reason(scheduled: bool, urgent: bool, rematches: int, other_stops: int, shopping: bool) -> RoundReason | None:
     """
     :param scheduled: Whether it is time for one of the day's rounds.
     :param urgent: Whether the balls plus what the money buys are below the minimum.
     :param rematches: How many registered trainers within reach wait for a rematch.
     :param other_stops: How many gifts, phone numbers and berries can be collected within reach.
+    :return: Why a round should start now, or `None` if it should not.
     """
-    if shopping or (urgent and rematches > 0):
-        return True
-    return scheduled and rematches + other_stops > 0
+    if scheduled and rematches + other_stops > 0:
+        return "scheduled"
+    if shopping:
+        return "balls"
+    if urgent and rematches > 0:
+        return "money"
+    return None
 
 
 def needs_poison_cure(party: list[PartyMon]) -> bool:
@@ -178,15 +193,6 @@ def needs_poison_cure(party: list[PartyMon]) -> bool:
     """
     standing = [mon for mon in party if not mon.is_egg and not mon.has_fainted]
     return len(standing) == 1 and bool(standing[0].status & STATUS_POISONED)
-
-
-def balls_to_buy(balls: int, poke_balls: int, money: int, target: int) -> int:
-    """
-    :param balls: How many balls the player has in total.
-    :param poke_balls: How many of them are Poké Balls (a bag slot holds at most 99.)
-    :return: How many Poké Balls to buy to reach `target`.
-    """
-    return max(0, min(target - balls, money // POKE_BALL_PRICE, MAX_ITEM_STACK - poke_balls))
 
 
 def contact_value(trainer: RematchTrainer, payout: int, cost: int | None) -> float:
@@ -268,6 +274,25 @@ def _next_to(target: RematchTrainer | FruitTree):
     return lambda node: is_next_to(node, target.map_key, target.position)
 
 
+def _describe_tree(tree: FruitTree) -> str:
+    return f"{tree.fruit} ({map_name_for_key(tree.map_key)})"
+
+
+def _find_routes(targets: Sequence[RematchTrainer | FruitTree], max_cost: int, **options) -> Generator:
+    """:return: The routes to the tiles next to the targets that are within reach, by their names."""
+    neighbours: dict[tuple[MapKey, Coordinates], list[str]] = {}
+    targets_by_name = {target.name: target for target in targets}
+    for target in targets_by_name.values():
+        x, y = target.position
+        for direction in Direction:
+            tile = target.map_key, (x + direction.dx, y + direction.dy)
+            neighbours.setdefault(tile, []).append(target.name)
+    search = search_routes(
+        lambda node: neighbours.get((node.map, node.coordinates), ()), targets_by_name, max_cost=max_cost, **options
+    )
+    return (yield from over_frames(search))
+
+
 class RematchRound:
     """
     Used by the hunting modes: they call `set_up()` once, check `wants_to_start()` whenever the
@@ -279,35 +304,40 @@ class RematchRound:
     def __init__(self):
         self.enabled = False
         self.running = False
-        self._shopping_possible = False
+        self.memory = RoundMemory()
+        self._shopping = Shopping(self.memory)
+        # Where the player hunts, and what the distances from there were measured with.
+        self._spot: PathNode | None = None
+        self._measured_with: tuple | None = None
+        self._next_look = 0.0
+        # Whether the bot has left for a round and is not back at its spot yet.
+        self._has_to_be_finished = False
         self._phone_service = False
         self._flies_from_spot = False
-        # (trainer or tree name, "rematch"/"gift"/"register"/"fruit") pairs that are skipped until the game
-        # clears that flag (or until the next day, for "register" and "fruit"), after a lost battle, a full bag, or a
-        # visit that did not work out.
-        self._skipped: set[tuple[str, str]] = set()
-        self._skipped_until_next_day: int | None = None
-        # The last scheduled round that was made, as (day, minutes since midnight.)
-        self._last_scheduled_round: tuple[int, int] | None = None
         self._last_outcome: BattleOutcome | None = None
-        # Trainers called today, as (day, name): a call is not repeated even if it did not work. This is
-        # the day counter and not the weekday, as each trainer is only ever called on the same weekday.
-        self._called: set[tuple[int, str]] = set()
         # How far each trainer is from the hunting spot (`None`: further than `max_walk_steps`.)
         self._costs_from_spot: dict[str, int | None] = {}
         self._trees_in_reach: list[FruitTree] = []
 
     # ---- set-up ----
 
-    def set_up(self, spot_map: MapKey) -> None:
+    def set_up(self, spot_map: MapKey) -> Generator:
         """Checks the settings and the surroundings and says what will not work."""
         self.enabled = False
+        self._spot = None
+        self.memory = RoundMemory.load()
+        self._shopping = Shopping(self.memory)
         config = context.config.rematch
         if not config.enable:
             return
         if not context.rom.is_crystal:
             console.print("[yellow]The rematch round only works in Pokémon Crystal, it is turned off.[/]")
             return
+
+        if self.memory.has_given_up(self._scheduled_round()):
+            console.print("[yellow]The last rematch rounds were all cut short. The bot waits for the next one.[/]")
+        elif self.memory.is_under_way:
+            console.print("[yellow]The last rematch round was cut short. The bot does what is left of it.[/]")
 
         self._phone_service = gen2_map_has_phone_service(spot_map)
         if context.config.clock.gen2_time_of_day != "real":
@@ -325,43 +355,84 @@ class RematchRound:
                 "so the bot cannot call trainers from here (it still visits those who call.)[/]"
             )
 
-        if path_length_to(find_pokemon_center_destination) is None:
-            console.print("[yellow]Rematch round: no Pokémon Center can be reached on foot, it is turned off.[/]")
-            return
-        self._shopping_possible = path_length_to(find_mart_destination) is not None
-        if not self._shopping_possible:
-            console.print("[yellow]Rematch round: no Poké Mart can be reached on foot, so no balls will be bought.[/]")
-        self._measure_distances()
-        self.enabled = True
+        self._spot = current_node()
+        yield from self._measure()
+        if self.enabled:
+            console.print("[cyan]Rematch round is on.[/]")
+            self._say_who_is_in_reach()
+
+    def _say_who_is_in_reach(self) -> None:
         reachable = [name for name, cost in self._costs_from_spot.items() if cost is not None]
-        console.print(
-            "[cyan]Rematch round is on.[/]"
-            + (f" [cyan]Trainers within reach: {', '.join(reachable)}.[/]" if reachable else "")
+        if reachable:
+            console.print(f"[cyan]Trainers within reach: {', '.join(reachable)}.[/]")
+
+    def _conditions(self) -> tuple:
+        """:return: Everything that decides who can be reached from the spot. Only right on the map of the spot."""
+        return (
+            context.config.rematch.max_walk_steps,
+            context.config.rematch.pick_berries,
+            tuple(trainer.name for trainer in self._known_trainers()),
+            closed_story_gates(),
+            tuple(flypoint.index for flypoint in reachable_flypoints()),
         )
 
-    def _measure_distances(self) -> None:
-        """Works out how far the beaten trainers are from the spot (walking or flying.)"""
+    @staticmethod
+    def _known_trainers() -> list[RematchTrainer]:
+        phone_list = read_phone_list()
+        return [
+            trainer
+            for trainer in REMATCH_TRAINERS
+            if trainer.phone_id in phone_list or get_event_flag(trainer.beaten_flag)
+        ]
+
+    def _is_outdated(self) -> bool:
+        """:return: Whether something has changed since the distances from the spot were measured."""
+        if self._spot is None or current_node().map != self._spot.map:
+            return False
+        return self._conditions() != self._measured_with
+
+    def _look_for_changes(self) -> bool:
+        """:return: As `_is_outdated()`, but it only looks once a second, because this is called with every frame."""
+        now = time.monotonic()
+        if now < self._next_look:
+            return False
+        self._next_look = now + SECONDS_BETWEEN_LOOKS
+        return self._is_outdated()
+
+    def _measure(self) -> Generator:
+        """Works out what can be reached from the spot."""
+        self._measured_with = self._conditions()
         self._costs_from_spot = {}
+        self._trees_in_reach = []
+        start = self._spot
+        center = yield from over_frames(search_path_length(find_pokemon_center_destination, start=start))
+        self.enabled = center is not None
+        if not self.enabled:
+            console.print("[yellow]Rematch round: no Pokémon Center can be reached on foot, it is turned off.[/]")
+            return
+        mart = yield from over_frames(search_path_length(find_mart_destination, start=start))
+        self._shopping.mart_is_reachable = mart is not None
+        if mart is None:
+            console.print("[yellow]Rematch round: no Poké Mart can be reached on foot, so no balls will be bought.[/]")
+
         max_cost = context.config.rematch.max_walk_steps
-        start = current_node()
         flypoints = reachable_flypoints()
         self._flies_from_spot = bool(flypoints)
-        phone_list = read_phone_list()
-        for trainer in REMATCH_TRAINERS:
-            if trainer.phone_id not in phone_list and not get_event_flag(trainer.beaten_flag):
-                continue
-            route = plan_route(
-                _next_to(trainer), f"trainer {trainer.name}", max_cost=max_cost, start=start, flypoints=flypoints
-            )
-            self._costs_from_spot[trainer.short_name] = route.cost if route is not None else None
-        self._trees_in_reach = []
+        trainers = self._known_trainers()
+        routes = yield from _find_routes(trainers, max_cost, start=start, flypoints=flypoints)
+        self._costs_from_spot = {
+            trainer.short_name: routes[trainer.name].cost if trainer.name in routes else None for trainer in trainers
+        }
         if context.config.rematch.pick_berries:
             # Only on foot: a flight for a berry is not worth it.
-            self._trees_in_reach = [
-                tree
-                for tree in FRUIT_TREES
-                if plan_route(_next_to(tree), tree.name, max_cost=max_cost, start=start, flypoints=[]) is not None
-            ]
+            routes = yield from _find_routes(FRUIT_TREES, max_cost, start=start, flypoints=[])
+            self._trees_in_reach = [tree for tree in FRUIT_TREES if tree.name in routes]
+
+    def _measure_again(self) -> Generator:
+        before = self._costs_from_spot
+        yield from self._measure()
+        if self.enabled and self._costs_from_spot != before:
+            self._say_who_is_in_reach()
 
     def _cost_from_spot(self, trainer: RematchTrainer) -> int | None:
         return self._costs_from_spot.get(trainer.short_name)
@@ -374,10 +445,10 @@ class RematchRound:
         # A skip lasts until the flag has been cleared (by a later visit or at midnight.)
         for trainer in REMATCH_TRAINERS:
             if not flag_is_set(rematch_flags, trainer.rematch_bit):
-                self._skipped.discard((trainer.name, "rematch"))
+                self.memory.skipped.discard((trainer.name, "rematch"))
             if trainer.gift_bit is None or not flag_is_set(item_flags, trainer.gift_bit):
-                self._skipped.discard((trainer.name, "gift"))
-        return get_pending_visits(read_phone_list(), rematch_flags, item_flags, self._skipped)
+                self.memory.skipped.discard((trainer.name, "gift"))
+        return get_pending_visits(read_phone_list(), rematch_flags, item_flags, self.memory.skipped)
 
     def _reachable(self, visits: list[Visit]) -> list[Visit]:
         return [visit for visit in visits if self._cost_from_spot(visit.trainer) is not None]
@@ -395,13 +466,13 @@ class RematchRound:
 
     def _is_round_scheduled(self) -> bool:
         scheduled = self._scheduled_round()
-        return scheduled is not None and scheduled != self._last_scheduled_round
+        return scheduled is not None and not self.memory.was_made(scheduled)
 
     def _forget_yesterdays_skips(self) -> None:
         weekday = read_weekday()
-        if self._skipped_until_next_day != weekday:
-            self._skipped = {entry for entry in self._skipped if entry[1] not in ("register", "fruit")}
-            self._skipped_until_next_day = weekday
+        if self.memory.skipped_until_next_day != weekday:
+            self.memory.skipped = {entry for entry in self.memory.skipped if entry[1] not in ("register", "fruit")}
+            self.memory.skipped_until_next_day = weekday
 
     def ripe_trees(self) -> list[FruitTree]:
         """:return: The trees within reach of the spot whose fruit has not been picked today."""
@@ -411,7 +482,7 @@ class RematchRound:
         return [
             tree
             for tree in trees_with_fruit()
-            if tree in self._trees_in_reach and (tree.name, "fruit") not in self._skipped
+            if tree in self._trees_in_reach and (tree.name, "fruit") not in self.memory.skipped
         ]
 
     def _contact_values(self) -> dict[int, float]:
@@ -430,7 +501,7 @@ class RematchRound:
             (trainer, contact_value(trainer, rematch_payout(trainer), self._cost_from_spot(trainer)))
             for trainer in REMATCH_TRAINERS
             if trainer.phone_id not in phone_list
-            and (trainer.name, "register") not in self._skipped
+            and (trainer.name, "register") not in self.memory.skipped
             and self._cost_from_spot(trainer) is not None
             and get_event_flag(trainer.beaten_flag)
         ]
@@ -448,12 +519,14 @@ class RematchRound:
             trainer
             for trainer in registered_trainers(read_phone_list())
             if trainer.map_key != calling_from
-            and (day, trainer.name) not in self._called
+            and (day, trainer.name) not in self.memory.called
             and self._cost_from_spot(trainer) is not None
             and is_call_due(trainer, day % 7, hours, rematch_flags, called_flags, item_flags)
         ]
 
-    def _round_is_due(self) -> bool:
+    def _round_reason(self) -> RoundReason | None:
+        if self.memory.has_given_up(self._scheduled_round()):
+            return None
         scheduled = self._is_round_scheduled()
         visits = self._reachable(self.pending_visits())
         rematches = sum(1 for visit in visits if visit.rematch)
@@ -461,20 +534,24 @@ class RematchRound:
         if scheduled:
             gifts = sum(1 for visit in visits if visit.gift)
             other_stops = gifts + len(self.planned_contacts()) + len(self.ripe_trees())
-        return should_start_round(
+        return round_reason(
             scheduled,
             self._is_urgent(),
             rematches,
             other_stops,
-            shopping=wants_to_shop(
-                count_all_balls(), read_money(), context.config.rematch.poke_balls_minimum, self._shopping_possible
-            ),
+            shopping=self._shopping.is_needed(),
         )
 
     def wants_to_start(self) -> bool:
-        if not self.enabled or self.running:
+        """:return: Whether the mode should call `run()` now, and then go back to its spot and call `finish()`."""
+        if self.running:
             return False
-        return len(self.due_calls()) > 0 or self._round_is_due()
+        if self._look_for_changes():
+            # `run()` measures the distances again before it decides anything.
+            return True
+        if not self.enabled:
+            return False
+        return len(self.due_calls()) > 0 or self._round_reason() is not None
 
     def on_trainer_battle_ended(self, outcome: BattleOutcome) -> None:
         if self.running:
@@ -490,20 +567,34 @@ class RematchRound:
 
         :param navigation_options: Passed on to `navigate_to()`, such as `avoid_tiles`.
         """
+        if self._is_outdated():
+            yield from self._measure_again()
+            yield from wait_until_player_can_move()
+            if not self.enabled:
+                return
         self.running = True
+        log = context.stats.trainer_log
         try:
             yield from self._make_calls()
-            if not self._round_is_due():
+            reason = self._round_reason()
+            if reason is None:
                 return
+            # The mode may have stopped in the middle of a step, and no position can be noted then.
+            yield from wait_until_player_can_move()
             console.print("[cyan]Starting a rematch round.[/]")
-            self._last_scheduled_round = self._scheduled_round()
+            self._log_start(reason)
+            result: RoundResult = "done"
+            self.memory.start(self._scheduled_round())
+            self._has_to_be_finished = True
+            self._note_position()
             yield from let_strongest_lead()
             for _ in range(3 * len(REMATCH_TRAINERS) + len(FRUIT_TREES)):
                 if self._flies_from_spot:
                     yield from leave_building_for_flight(**navigation_options)
                 # Before anything else: poison goes on hurting with every few steps.
                 yield from self._care_for_party(**navigation_options)
-                visit = self._best_visit()
+                self.memory.save()
+                visit = yield from self._best_visit()
                 if visit is None:
                     break
                 if isinstance(visit, FruitTree):
@@ -513,16 +604,55 @@ class RematchRound:
                 if lost:
                     # Blacked out: the party has been healed in the last Pokémon Center, but half the
                     # money is gone. Leave the other trainers for the next round.
+                    result = "lost"
                     break
             else:
                 console.print("[yellow]The rematch round stopped after too many visits.[/]")
-            yield from self._shop(**navigation_options)
+                self._log_event("skipped", "everything left, after too many visits")
+            yield from self._shopping.shop(**navigation_options)
             yield from self._care_for_party(**navigation_options)
             if self._flies_from_spot:
                 yield from leave_building_for_flight(**navigation_options)
+            log.finish_round(result, read_money(), count_all_balls())
             console.print("[cyan]The rematch round is over.[/]")
         finally:
             self.running = False
+            self.memory.save()
+            if log.current_round is not None:
+                # Cut short, for example by a change of the bot mode. The game's memory is not read here, as
+                # this also runs while the bot is shutting down.
+                log.finish_round("stopped")
+
+    def finish(self) -> None:
+        """Call this after `run()`, once the player is back at the hunting spot."""
+        if self._has_to_be_finished:
+            self._has_to_be_finished = False
+            self.memory.finish()
+            self._note_position()
+
+    def _note_position(self) -> None:
+        """If the player stands at the hunting spot, this is a good position to go on from after a crash."""
+        recovery = running_recovery()
+        if recovery is None or self._spot is None or not player_can_move():
+            return
+        position = current_node()
+        if position.map == self._spot.map and abs(position.x - self._spot.x) + abs(position.y - self._spot.y) <= 1:
+            recovery.note_position(wait=False)
+
+    def _log_start(self, reason: RoundReason) -> None:
+        """Call this before the round is remembered as made."""
+        hours, minutes = get_game_time()
+        slot = None
+        if self._is_round_scheduled():
+            _, due_at = self._scheduled_round()
+            slot = f"{due_at // 60:02d}:{due_at % 60:02d}"
+        context.stats.trainer_log.start_round(
+            reason, slot, f"{hours:02d}:{minutes:02d}", context.bot_mode, read_money(), count_all_balls()
+        )
+
+    @staticmethod
+    def _log_event(kind: RoundEvent, text: str) -> None:
+        context.stats.trainer_log.log_event(kind, text)
 
     @staticmethod
     def _care_for_party(**navigation_options) -> Generator:
@@ -540,20 +670,28 @@ class RematchRound:
             yield from heal_in_pokemon_center(**navigation_options)
 
     def _pick(self, tree: FruitTree, **navigation_options) -> Generator:
+        reason = "the fruit stayed on the tree, the bag may be full"
         try:
             yield from travel_to(_next_to(tree), tree.name, destination_key=tree.name, **navigation_options)
             picked = yield from pick_fruit(tree, **navigation_options)
         except BotModeError as error:
             console.print(f"[yellow]Could not get to a tree ({error}), skipping it for today.[/]")
             picked = False
-        if not picked:
-            self._skipped.add((tree.name, "fruit"))
+            reason = str(error)
+        if picked:
+            self._log_event("berry", _describe_tree(tree))
+        else:
+            self._skip_tree(tree, reason)
+
+    def _skip_tree(self, tree: FruitTree, reason: str) -> None:
+        self.memory.skipped.add((tree.name, "fruit"))
+        self._log_event("skipped", f"{_describe_tree(tree)}: {reason}")
 
     def _make_calls(self) -> Generator:
         for trainer in self.due_calls():
             day = read_day()
             # Calls from earlier days do not matter any more.
-            self._called = {entry for entry in self._called if entry[0] == day} | {(day, trainer.name)}
+            self.memory.called = {entry for entry in self.memory.called if entry[0] == day} | {(day, trainer.name)}
             if (yield from call_contact(trainer.phone_id, trainer.name)):
                 if flag_is_set(read_rematch_flags(), trainer.rematch_bit):
                     console.print(
@@ -570,22 +708,24 @@ class RematchRound:
             candidates.append((Visit(trainer, rematch=False, gift=False, register=True), float(GIFT_VALUE)))
         return candidates + [(tree, float(FRUIT_VALUE)) for tree in self.ripe_trees()]
 
-    def _best_visit(self) -> Visit | FruitTree | None:
+    def _best_visit(self) -> Generator[None, None, Visit | FruitTree | None]:
         # Everything is in reach of the spot, but can be further away from where the round has led.
         max_cost = 2 * context.config.rematch.max_walk_steps
-        flypoints = reachable_flypoints()
+        candidates = self._candidate_visits()
+        targets = [visit if isinstance(visit, FruitTree) else visit.trainer for visit, _ in candidates]
+        routes = yield from _find_routes(targets, max_cost)
         best: tuple[float, Visit | FruitTree] | None = None
-        for visit, value in self._candidate_visits():
+        for visit, value in candidates:
             is_tree = isinstance(visit, FruitTree)
             target = visit if is_tree else visit.trainer
-            key = target.name if is_tree else f"trainer {target.name}"
-            route = plan_route(_next_to(target), key, max_cost=max_cost, flypoints=flypoints)
+            route = routes.get(target.name)
             if route is None:
                 console.print(f"[yellow]{target.name} is out of reach from here, leaving it for today.[/]")
                 if is_tree:
-                    self._skipped.add((target.name, "fruit"))
+                    self._skip_tree(target, "out of reach")
                 else:
                     self._skip(visit)
+                    self._log_event("skipped", f"{target.name}: out of reach")
                 continue
             score = value / (route.cost + VISIT_OVERHEAD_IN_STEPS)
             if best is None or score > best[0]:
@@ -594,11 +734,11 @@ class RematchRound:
 
     def _skip(self, visit: Visit) -> None:
         if visit.rematch:
-            self._skipped.add((visit.trainer.name, "rematch"))
+            self.memory.skipped.add((visit.trainer.name, "rematch"))
         if visit.gift:
-            self._skipped.add((visit.trainer.name, "gift"))
+            self.memory.skipped.add((visit.trainer.name, "gift"))
         if visit.register:
-            self._skipped.add((visit.trainer.name, "register"))
+            self.memory.skipped.add((visit.trainer.name, "register"))
 
     def _visit(self, visit: Visit, **navigation_options) -> Generator[None, None, bool]:
         """:return: Whether a battle was lost."""
@@ -622,11 +762,12 @@ class RematchRound:
             except BotModeError as error:
                 console.print(f"[yellow]Could not talk to {trainer.name} ({error}), skipping them for today.[/]")
                 self._skip(visit)
+                self._log_event("skipped", f"{trainer.name}: {error}")
                 return False
 
             if self._last_outcome == BattleOutcome.Lost:
                 console.print(f"[yellow]Lost the rematch against {trainer.name}, leaving them for today.[/]")
-                self._skipped.add((trainer.name, "rematch"))
+                self.memory.skipped.add((trainer.name, "rematch"))
                 return True
             if rematch_was_set:
                 if flag_is_set(read_rematch_flags(), trainer.rematch_bit):
@@ -634,6 +775,7 @@ class RematchRound:
                         f"[yellow]The rematch against {trainer.name} did not happen, skipping it for today.[/]"
                     )
                     self._skip(visit)
+                    self._log_event("skipped", f"{trainer.name}: the rematch did not happen")
                     return False
                 console.print(f"[cyan]Won the rematch against {trainer.name}.[/]")
                 continue
@@ -641,15 +783,15 @@ class RematchRound:
             if trainer.gift_bit is not None and flag_is_set(read_phone_item_flags(), trainer.gift_bit):
                 context.message = f"Could not take {trainer.name}'s {trainer.gift_name}: the bag is full."
                 console.print(f"[yellow]{context.message}[/]")
-                self._skipped.add((trainer.name, "gift"))
-            elif trainer.gift_name is not None:
+                self.memory.skipped.add((trainer.name, "gift"))
+                self._log_event("skipped", f"{trainer.gift_name} from {trainer.name}: the bag is full")
+            elif visit.gift:
                 console.print(f"[cyan]Got a {trainer.gift_name} from {trainer.name}.[/]")
+                self._log_event("gift", f"{trainer.gift_name} from {trainer.name}")
         return False
 
     def _go_and_talk(self, trainer: RematchTrainer, **navigation_options) -> Generator:
-        yield from travel_to(
-            _next_to(trainer), trainer.name, destination_key=f"trainer {trainer.name}", **navigation_options
-        )
+        yield from travel_to(_next_to(trainer), trainer.name, destination_key=trainer.name, **navigation_options)
         yield from talk_to_object(trainer.map_key, trainer.position, trainer.name, **navigation_options)
 
     def _register(self, visit: Visit, **navigation_options) -> Generator:
@@ -662,34 +804,26 @@ class RematchRound:
         if to_delete is not None:
             if not (yield from delete_contact(to_delete.phone_id, to_delete.name)):
                 self._skip(visit)
+                self._log_event(
+                    "skipped",
+                    f"{trainer.name}: could not delete {to_delete.name}'s number to make room in the phone",
+                )
                 return
+        reason = "did not give their number"
         console.print(f"[cyan]Asking {trainer.name} ({map_name_for_key(trainer.map_key)}) for their number.[/]")
         try:
             yield from self._go_and_talk(trainer, **navigation_options)
             yield from answer_yes_while_talking()
         except BotModeError as error:
             console.print(f"[yellow]Could not talk to {trainer.name} ({error}).[/]")
+            reason = str(error)
         if trainer.phone_id in read_phone_list():
             console.print(f"[cyan]{trainer.name} is in the phone now.[/]")
+            self._log_event("number", trainer.name)
         else:
             console.print(f"[yellow]{trainer.name} did not give their number, trying again tomorrow.[/]")
             self._skip(visit)
-
-    def _shop(self, **navigation_options) -> Generator:
-        if not self._shopping_possible:
-            return
-        config = context.config.rematch
-        quantity = balls_to_buy(count_all_balls(), count_poke_balls(), read_money(), config.poke_balls_target)
-        if quantity == 0:
-            return
-        try:
-            bought = yield from buy_poke_balls(quantity, **navigation_options)
-        except BotModeError as error:
-            console.print(f"[yellow]Could not buy Poké Balls ({error}).[/]")
-            bought = 0
-        if bought == 0:
-            console.print("[yellow]Buying Poké Balls is turned off until the bot mode is started again.[/]")
-            self._shopping_possible = False
+            self._log_event("skipped", f"{trainer.name}: {reason}")
 
 
 class UsesRematchRound:
@@ -710,6 +844,20 @@ class UsesRematchRound:
     @property
     def is_away_from_spot(self) -> bool:
         return self.rematch_round.running or self._returning_to_spot
+
+    # The map and tile that the hunt started at, for modes that leave it.
+    hunting_spot: tuple[MapKey, Coordinates] | None = None
+
+    @property
+    def can_resume_from_here(self) -> bool:
+        """On the way to a shop, a trainer or a PC, a restarted mode would take that place for its hunting spot."""
+        if self.is_away_from_spot:
+            return False
+        if self.hunting_spot is None:
+            return True
+        position, (spot_map, (spot_x, spot_y)) = current_node(), self.hunting_spot
+        x, y = position.coordinates
+        return position.map == spot_map and abs(x - spot_x) + abs(y - spot_y) <= 1
 
     @property
     def manual_handoff_reason(self) -> str | None:
@@ -737,5 +885,6 @@ class UsesRematchRound:
             if facing is not None:
                 yield from face_direction(facing)
             yield from wait_until_player_can_move()
+            self.rematch_round.finish()
         finally:
             self._returning_to_spot = False

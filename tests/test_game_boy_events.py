@@ -44,7 +44,7 @@ class TestEvents(unittest.TestCase):
         self.enterContext(mock.patch.object(plugins, "plugins", self.plugins))
         for module in (_listeners, _catch, plugins):
             self.enterContext(mock.patch.object(module, "context", self.ctx))
-        self.ctx.emulator = mock.Mock()
+        self.ctx.emulator = mock.Mock(**{"get_speed_factor.return_value": 1.0})
         self.ctx.bot_mode_instance = self.mode
         self.mode.handles_full_box = False
         self.has_space = True
@@ -92,10 +92,11 @@ class TestEvents(unittest.TestCase):
         self.ctx.stats.log_end_of_battle.assert_called_once_with(BattleOutcome.Won, self.info)
 
     def test_trainer_lifecycle(self):
-        self.battle = 2
-        self.frames()
-        self.battle = 0
-        self.frames()
+        with mock.patch.multiple(_listeners, describe_trainer_fight=mock.DEFAULT, log_trainer_fight=mock.DEFAULT):
+            self.battle = 2
+            self.frames()
+            self.battle = 0
+            self.frames()
         self.assertEqual(self.plugin.events, ["trainer", BattleOutcome.Won])
 
     def test_plugin_generator_precedes_controller_and_observer_error_is_isolated(self):
@@ -235,7 +236,7 @@ class TestEvents(unittest.TestCase):
         for gen1, position in ((True, 12), (False, 6)):
             with (
                 mock.patch.object(media, "context") as ctx,
-                mock.patch.object(media, "Thread") as worker,
+                mock.patch.object(media, "run_until_done") as run_until_done,
                 mock.patch("modules.modes.gen2._util.get_battle_mode", return_value=1),
                 mock.patch("modules.memory.read_symbol", return_value=bytes.fromhex("2aaa")) as read,
             ):
@@ -251,7 +252,7 @@ class TestEvents(unittest.TestCase):
                 info.pokemon.species_name_for_stats = "Pidgey"
                 observer.on_battle_started(info)
                 observer.on_wild_encounter_visible(info)
-                worker.return_value.start.assert_called_once()
+                run_until_done.assert_called_once()
                 self.assertTrue(info.gif_path.name.endswith("_Pidgey.gif"))
                 self.assertFalse(ctx.video)
 

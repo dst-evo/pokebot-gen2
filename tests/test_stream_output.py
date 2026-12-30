@@ -8,6 +8,7 @@ Run with: python -m unittest tests.test_stream_output
 
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -225,6 +226,8 @@ class TestCapture(TemporaryProfiles):
     def test_video_is_turned_on_and_frames_are_copied_as_rgb(self):
         emulator = FakeEmulator(video_enabled=False)
         self.output._capturing = True
+        # Long enough that a slow computer doesn't make the next copy due.
+        self.output._capture_interval = 60
         self.output.on_frame(emulator)
         self.assertTrue(emulator.video_enabled)
         self.assertEqual(0, emulator.images_taken)
@@ -298,6 +301,21 @@ class TestRestarts(TemporaryProfiles):
         self.assertNotIn("secret-key", str(status))
         self.assertEqual("off", output.status()["state"])
 
+    def test_a_stream_that_ends_late_counts_as_off(self):
+        output = StreamOutput(lambda: Stream(destinations=["x.flv"], overlay=False), self.profiles)
+        end = threading.Event()
+        self.addCleanup(end.set)
+        output._thread = threading.Thread(target=end.wait, daemon=True)
+        output._thread.start()
+        with mock.patch.object(stream_output, "console"), mock.patch.object(
+            stream_output, "STOP_TIMEOUT_SECONDS", 0.01
+        ):
+            output.stop()
+        self.assertEqual("stopping", output.status()["state"])
+        end.set()
+        output._thread.join()
+        self.assertEqual(("off", ""), (output.status()["state"], output.status()["message"]))
+
     def test_starting_while_stopping_gives_a_working_stream(self):
         slow_ffmpeg = self.profiles / "slow-ffmpeg"
         slow_ffmpeg.write_text("#!/bin/sh\ncat >/dev/null\nsleep 1\n")
@@ -323,6 +341,95 @@ class TestRestarts(TemporaryProfiles):
             self.assertIsNone(output._process.poll())
             output.stop()
         self.assertEqual("off", output.status()["state"])
+
+
+@unittest.skipUnless(os.name == "posix", "uses a shell script as a stand-in for ffmpeg")
+class TestUnexpectedFailures(TemporaryProfiles):
+    """Whatever goes wrong, the thread goes on, and there is never more than one ffmpeg."""
+
+    def setUp(self):
+        super().setUp()
+        self.ffmpeg = self.profiles / "fake-ffmpeg"
+        self.ffmpeg.write_text("#!/bin/sh\nexec cat >/dev/null\n")
+        self.ffmpeg.chmod(0o755)
+        (self.profiles / "_stream_key").write_text("secret-key")
+        config = Stream(destinations=["youtube"], overlay=False)
+        self.output = StreamOutput(lambda: config, self.profiles)
+        self.addCleanup(self.output.stop)
+        self.console = mock.Mock()
+        self.processes = []
+        popen = StreamOutput._popen
+
+        def remember(*arguments, **options):
+            self.assertTrue(all(process.returncode is not None for process in self.processes))
+            self.processes.append(popen(*arguments, **options))
+            return self.processes[-1]
+
+        for patch in (
+            mock.patch.object(stream_output, "RETRY_DELAYS", (0.05,)),
+            mock.patch.object(stream_output, "console", self.console),
+            mock.patch.object(stream_output, "find_ffmpeg", return_value=str(self.ffmpeg)),
+            mock.patch.object(self.output, "_popen", remember),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def wait_until(self, condition):
+        deadline = time.monotonic() + 10
+        while not condition():
+            self.assertLess(time.monotonic(), deadline, self.output.status())
+            time.sleep(0.02)
+
+    def assert_stops_quickly(self):
+        started = time.monotonic()
+        self.output.stop()
+        self.assertLess(time.monotonic() - started, 3)
+        self.assertEqual("off", self.output.status()["state"])
+        self.assertTrue(all(process.returncode is not None for process in self.processes))
+
+    def test_after_the_start(self):
+        feed = self.output._feed
+        results = [RuntimeError("lost secret-key"), MemoryError(), None]
+
+        def fail_twice(*arguments):
+            if (result := results.pop(0)) is not None:
+                raise result
+            feed(*arguments)
+
+        with mock.patch.object(self.output, "_feed", fail_twice):
+            self.output.start()
+            self.wait_until(lambda: len(self.processes) == 3)
+            status = self.output.status()
+            self.assertEqual((True, 2), (status["enabled"], status["restarts"]))
+            self.assertIn("Unexpected error (MemoryError", status["message"])
+            self.assert_stops_quickly()
+        self.assertIn("lost ****", str(self.console.mock_calls))
+        self.assertNotIn("secret-key", str(self.console.mock_calls))
+
+    def test_while_tidying_up(self):
+        with (
+            mock.patch.object(self.output, "_feed", side_effect=lambda *_: time.sleep(0.01)),
+            mock.patch.object(stream_output, "remove_empty_recordings", side_effect=ValueError("secret-key")),
+        ):
+            self.output.start()
+            self.wait_until(lambda: len(self.processes) >= 3)
+            self.assert_stops_quickly()
+        self.assertIn("can't tidy up", str(self.console.mock_calls))
+        self.assertNotIn("secret-key", str(self.console.mock_calls))
+
+    def test_the_overlays_feed_does_not_start(self):
+        self.output._overlay = mock.Mock(latest=b"", problem="")
+        with (
+            mock.patch.object(self.output, "_prepare_overlay", return_value=self.output._overlay),
+            mock.patch.object(stream_output, "OverlayFeed", side_effect=RuntimeError("can't start new thread")),
+        ):
+            descriptors = len(os.listdir("/dev/fd"))
+            self.output.start()
+            self.wait_until(lambda: len(self.processes) >= 3)
+            self.assert_stops_quickly()
+        self.output._overlay.stop.assert_called_once()
+        # The pipe of a mocked feed stays open. Everything else is closed.
+        self.assertLessEqual(len(os.listdir("/dev/fd")) - descriptors, len(self.processes))
 
 
 @unittest.skipUnless(HAS_FFMPEG and os.name == "posix", "ffmpeg is not installed")
@@ -455,10 +562,24 @@ class TestRealFfmpeg(TemporaryProfiles):
         self.assertIn("rtmp://127.0.0.1:1", status["message"])
         self.assertGreater(self.frame_of(video).getpixel((400, 360))[1], 180)
 
+    @unittest.skipUnless(os.name == "posix", "stops ffmpeg with a signal")
+    def test_a_pause_of_the_connection_shows_in_the_state(self):
+        config = Stream(destinations=[str(self.profiles / "a.flv")], overlay=False, resolution="720p")
+        output, emulator = StreamOutput(lambda: config, self.profiles), FakeEmulator()
+        self.addCleanup(output.stop)
+        with mock.patch.object(stream_output, "LIVE_AFTER_SECONDS", 1):
+            output.start()
+            self.run_until(output, emulator, lambda: output.status()["state"] == "live")
+            before = output.status()["pauses"]
+            output._process.send_signal(signal.SIGSTOP)
+            threading.Timer(0.6, output._process.send_signal, [signal.SIGCONT]).start()
+            self.run_until(output, emulator, lambda: output.status()["pauses"] > before)
+        self.assertGreater(output.status()["longest_pause_seconds"], 0.3)
+
     def test_the_overlay_lies_over_the_game(self):
         video = self.profiles / "stream.flv"
         config = Stream(destinations=[str(video)], resolution="720p")
-        overlay = mock.Mock(latest=empty_overlay(1280, 720), problem="")
+        overlay = mock.Mock(latest=empty_overlay(1280, 720), problem="", **{"status.return_value": {}})
         output = StreamOutput(lambda: config, self.profiles)
         self.addCleanup(output.stop)
         with mock.patch.object(output, "_prepare_overlay", return_value=overlay):

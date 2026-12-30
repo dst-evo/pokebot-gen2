@@ -12,16 +12,17 @@ from typing import Generator
 
 from modules.console import console
 from modules.context import context
-from modules.map_gb import Coordinates, Direction, MapKey, NoPathFound, PathNode, find_path
+from modules.map_gb import Coordinates, Direction, MapKey, NoPathFound, PathNode, over_frames, search_path
+from modules.memory import read_symbol
 from modules.modes._interface import BotModeError
 from modules.save_state_file import open_backup
 from ._menus import (
     answer_yes_no,
     find_text_on_screen,
     get_cursor_positions,
-    get_cursor_row_for_column,
     is_text_prompt_visible,
     is_yes_no_menu_visible,
+    get_list_position,
     screen_text_contains,
     select_menu_entry,
 )
@@ -41,6 +42,9 @@ from ._party import party_is_fully_healed
 from ._save import save_game
 from ._storage import MONS_PER_BOX, get_box_counts, get_current_box_number, get_number_of_boxes, has_space_for_pokemon
 from ._util import is_script_running, press_and_wait, tap_and_wait, wait_frames
+
+# A press can go unnoticed, so there are a few more than there are boxes.
+MAX_PRESSES_PER_BOX = 3
 
 
 def heal_in_pokemon_center(**navigation_options) -> Generator:
@@ -132,9 +136,10 @@ def ensure_box_space(return_to: tuple[MapKey, Coordinates] | None = None, *, bef
     destination = return_to or (start.map, start.coordinates)
     facing = get_facing_direction() if return_to is None else None
     try:
-        path = find_path(start, find_pc_destination, avoid_encounters=True)
+        path = yield from over_frames(search_path(start, find_pc_destination, avoid_encounters=True))
         pc = path[-1].to if path else start
-        find_path(pc, lambda node: (node.map, node.coordinates) == destination, avoid_encounters=True)
+        way_back = search_path(pc, lambda node: (node.map, node.coordinates) == destination, avoid_encounters=True)
+        yield from over_frames(way_back)
     except NoPathFound as error:
         raise BotModeError("Cannot walk to a Pokémon Center PC and back. Switch boxes manually.") from error
 
@@ -276,14 +281,22 @@ def _switch_box_gen2(target_box: int) -> Generator:
             yield from wait_frames(4)
 
 
+def _selected_box() -> int:
+    if context.rom.is_gen1:
+        # All twelve boxes fit on the screen. The scroll offset is still that of the last list that scrolled.
+        return read_symbol("wCurrentMenuItem", size=1)[0] + 1
+    return get_list_position() + 1
+
+
 def _choose_box_in_list(target_box: int) -> Generator:
     """Selects a box in the box list, whose entries are called BOX 1, BOX 2, ... by default."""
+    # What only this list shows. The menu that it was opened from also has a cursor, and names can be changed in Gen 2.
+    list_text = "BOX12" if context.rom.is_gen1 else "CURRENT"
     column = None
     for _ in range(100):
-        # The list is the menu whose cursor is furthest to the left (Gen 2 also shows the name
-        # of the current box above it.)
+        # Among the cursors, the one of the list is furthest to the left.
         cursors = get_cursor_positions()
-        if len(cursors) > 0 and screen_text_contains("BOX"):
+        if len(cursors) > 0 and screen_text_contains(list_text):
             column = min(cursors)[0] + 1
             break
         yield from wait_frames(4)
@@ -291,19 +304,17 @@ def _choose_box_in_list(target_box: int) -> Generator:
         raise BotModeError("The PC's box list did not open.")
     yield from wait_frames(20)
 
-    # Boxes can be renamed (Gen 2), so the cursor is moved to the first entry and then down
-    # one row per box. The list may scroll, so the cursor's position on screen does not say
-    # which box it is on: count the presses instead, and press Up until it stops moving.
-    for _ in range(get_number_of_boxes() + 2):
-        before = get_cursor_row_for_column(column)
-        yield from tap_and_wait("Up", 10)
-        if get_cursor_row_for_column(column) == before:
-            # Either the top of the list, or the list scrolled. Gen 1/2 box lists scroll only
-            # once the cursor is at the top/bottom edge of the visible part, so pressing Up
-            # until the whole list has been scrolled through ends at box 1.
-            pass
-    for _ in range(target_box - 1):
-        yield from tap_and_wait("Down", 10)
+    # Boxes can be renamed (Gen 2) and the list scrolls, so the game's own cursor says which box is selected.
+    for _ in range(MAX_PRESSES_PER_BOX * get_number_of_boxes()):
+        box = _selected_box()
+        if box == target_box:
+            break
+        if not 1 <= box <= get_number_of_boxes() + 1 or not any(x == column - 1 for x, _ in get_cursor_positions()):
+            # The last entry can be CANCEL.
+            raise BotModeError("Could not tell which PC box is selected. Check the PC in Manual.")
+        yield from tap_and_wait("Down" if box < target_box else "Up", 10)
+    else:
+        raise BotModeError(f"Could not select box {target_box} at the PC.")
     yield from wait_frames(10)
     yield from tap_and_wait("A", 20)
 

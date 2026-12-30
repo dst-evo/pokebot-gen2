@@ -7,6 +7,12 @@ const SOURCES = [
 const PARAMETERS = {encounter_log: "?current_game=true"};
 const LOG_LENGTH = 10;
 
+// How often to check whether something has to be loaded again.
+const CHECK_MS = 10000;
+// With a working event stream, everything is only loaded again every this many checks, for what has no
+// event: the time of day, and anything an event got lost for.
+const CHECKS_PER_RELOAD = 6;
+
 const list = value => Array.isArray(value) ? value : [];
 const sameEncounter = (a, b) => a?.encounter_id === b?.encounter_id
     && Date.parse(a?.encounter_time) === Date.parse(b?.encounter_time);
@@ -39,7 +45,14 @@ export function connect(render) {
     const data = {};
     const revisions = {};
     const loading = new Set();
+    // Keys to load again as soon as the request that is on its way has been answered.
+    const again = new Set();
+    // Keys to load again with the next check.
+    const later = new Set();
     let live = [];
+    let shinyBattle = false;
+    let lastEvent = -Infinity;
+    let checks = 0;
     let frame;
     function set(key, value) {
         revisions[key] = (revisions[key] || 0) + 1;
@@ -50,38 +63,60 @@ export function connect(render) {
         });
     }
 
+    function load(key) {
+        loading.add(key);
+        const revision = revisions[key];
+        fetchJSON(key).then(value => {
+            loading.delete(key);
+            if (key === "encounter_log" && value === null) {
+                // The encounters shown so far stay, so nothing else would say that the log is missing.
+                later.add(key);
+            } else if (revision === revisions[key]) {
+                // Do not overwrite an event received while this snapshot was in flight.
+                set(key, key === "encounter_log" ? mergeEncounters(list(value), live) : value);
+            }
+            if (again.delete(key)) load(key);
+        });
+    }
+
+    // Something has changed. An answer that is still on its way may be from before that.
     function refresh(keys) {
         for (const key of keys) {
-            if (loading.has(key)) continue;
-            loading.add(key);
-            const revision = revisions[key];
-            fetchJSON(key).then(value => {
-                loading.delete(key);
-                // Do not overwrite an event received while this snapshot was in flight.
-                if (revision === revisions[key]) {
-                    set(key, key === "encounter_log" ? mergeEncounters(list(value), live) : value);
-                } else if (key === "map_encounters" && data.player_avatar) {
-                    // A warp can invalidate this table while its request is still running.
-                    refresh([key]);
-                }
-            });
+            if (loading.has(key)) again.add(key);
+            else load(key);
         }
     }
 
+    // The bot sends an event every second, so without one the stream is broken, even if it looks open.
+    function check() {
+        checks += 1;
+        const everything = checks >= CHECKS_PER_RELOAD || Date.now() - lastEvent > CHECK_MS;
+        if (everything) checks = 0;
+        // Something that couldn't be loaded, such as during a reset, is tried again soon.
+        const keys = SOURCES.filter(key => everything || later.has(key) || data[key] == null);
+        later.clear();
+        for (const key of keys) if (!loading.has(key)) load(key);
+    }
+
     refresh(SOURCES);
-    // Poll even with a working event stream. This restores state on reconnect and refreshes
-    // the period-specific route tables, which have no equivalent GB event.
-    setInterval(() => refresh(SOURCES), 10000);
+    setInterval(check, CHECK_MS);
     if (!window.EventSource) return;
     const topics = ["WildEncounter", "Party", "PlayerAvatar", "GameState", "PerformanceData"];
     const events = new EventSource("/stream_events?" + topics.map(t => "topic=" + t).join("&"));
-    events.onopen = () => refresh(SOURCES);
+    events.onopen = () => {
+        checks = 0;
+        refresh(SOURCES);
+    };
     // After a restart, the bot can run another game.
-    events.onerror = () => { live = []; };
+    events.onerror = () => {
+        live = [];
+        lastEvent = -Infinity;
+    };
     function subscribe(topic, handler) {
         events.addEventListener(topic, event => {
             let value;
             try { value = JSON.parse(event.data); } catch { return; }
+            lastEvent = Date.now();
             handler(value);
         });
     }
@@ -96,12 +131,22 @@ export function connect(render) {
         }
     });
     subscribe("GameState", state => {
-        if (state === "OVERWORLD") refresh(["party"]);
+        if (state !== "OVERWORLD") return;
+        refresh(["party"]);
+        if (!shinyBattle) return;
+        // Whether it was caught, and which shinies are still needed. The bot may only write that down
+        // a moment after the battle, so the next check loads it once more.
+        shinyBattle = false;
+        for (const key of ["stats", "shiny_log", "guide"]) {
+            refresh([key]);
+            later.add(key);
+        }
     });
     subscribe("WildEncounter", entry => {
         if (!entry?.pokemon) return;
         live = mergeEncounters([entry], live);
         set("encounter_log", mergeEncounters(live, list(data.encounter_log)));
-        refresh(entry.pokemon.is_shiny ? ["stats", "shiny_log"] : ["stats"]);
+        shinyBattle = entry.pokemon.is_shiny === true;
+        refresh(shinyBattle ? ["stats", "shiny_log"] : ["stats"]);
     });
 }

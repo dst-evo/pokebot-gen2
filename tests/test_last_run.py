@@ -4,9 +4,10 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from modules.context import BotContext
-from modules.last_run import LAST_RUN_FILE_NAME, load_last_run, save_last_run
+from modules.last_run import LAST_RUN_FILE_NAME, Hunt, Stop, load_last_run, save_last_run
 
 
 class FakeEmulator:
@@ -26,6 +27,9 @@ class FakeEmulator:
         self.throttle = throttle
 
     def reset_held_buttons(self):
+        pass
+
+    def set_video_enabled(self, enabled):
         pass
 
 
@@ -56,6 +60,23 @@ class TestLastRunFile(unittest.TestCase):
         for content in ("not json", "[]", '{"bot_mode": "Spin", "emulation_speed": 5}', '{"emulation_speed": 4}'):
             (self.path / LAST_RUN_FILE_NAME).write_text(content)
             self.assertIsNone(load_last_run(self.path), content)
+
+    def test_the_reason_for_a_stop_is_kept_until_somebody_picks_a_mode(self):
+        hunt, stop = Hunt("Spin", 8), Stop("1", "The box is full.", "2026-12-30T10:00:00+01:00")
+        save_last_run(self.path, "Manual", 1, hunt, stop)
+        last_run = load_last_run(self.path)
+        self.assertEqual((hunt, stop), (last_run.hand_back, last_run.stopped))
+        # As the dashboard's Profiles page does it.
+        save_last_run(self.path, "Manual", 1)
+        last_run = load_last_run(self.path)
+        self.assertEqual((None, None), (last_run.hand_back, last_run.stopped))
+
+    def test_damaged_details_are_ignored(self):
+        details = ('"hand_back": 1, "stopped": 2', '"hand_back": {"bot_mode": "Spin"}, "stopped": {"id": 1}')
+        for text in details:
+            (self.path / LAST_RUN_FILE_NAME).write_text(f'{{"bot_mode": "Manual", "emulation_speed": 1, {text}}}')
+            last_run = load_last_run(self.path)
+            self.assertEqual(("Manual", None, None), (last_run.bot_mode, last_run.hand_back, last_run.stopped))
 
 
 class TestContextRemembers(unittest.TestCase):
@@ -91,6 +112,39 @@ class TestContextRemembers(unittest.TestCase):
         self.assertEqual(self.saved()["bot_mode"], "Manual")
         self.context.toggle_manual_mode()
         self.assertEqual(self.saved()["bot_mode"], "Soft Resets")
+
+    def test_a_stop_keeps_the_hunt_and_alerts_once(self):
+        self.context.bot_mode = "Spin"
+        self.context.emulation_speed = 8
+        self.context.remember_last_run = True
+        self.context.message = "The box is full."
+        with (
+            mock.patch("modules.gui.desktop_notification.desktop_notification"),
+            mock.patch("modules.discord.send_alert", return_value=True) as send,
+        ):
+            self.context.set_manual_mode()
+            self.context.set_manual_mode()
+        send.assert_called_once()
+        self.assertIn("The box is full.", send.call_args.args[0])
+        last_run = load_last_run(self.path)
+        self.assertEqual(("Manual", 1), (last_run.bot_mode, last_run.emulation_speed))
+        self.assertEqual(Hunt("Spin", 8), last_run.hand_back)
+        self.assertEqual("The box is full.", last_run.stopped.reason)
+        with mock.patch("modules.discord.send_alert") as send:
+            self.context.bot_mode = "Spin"
+            send.assert_not_called()
+            self.context.on_hunt_resumed()
+            self.context.on_hunt_resumed()
+        send.assert_called_once()
+        self.assertIsNone(load_last_run(self.path).stopped)
+
+    def test_manual_mode_that_the_user_asked_for_is_no_stop(self):
+        self.context.bot_mode = "Spin"
+        self.context.remember_last_run = True
+        with mock.patch("modules.discord.send_alert") as send:
+            self.context.set_manual_mode(enable_video_and_slow_down=False)
+        send.assert_not_called()
+        self.assertIsNone(load_last_run(self.path).stopped)
 
 
 if __name__ == "__main__":

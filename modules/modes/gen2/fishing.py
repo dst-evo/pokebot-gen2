@@ -65,6 +65,8 @@ class Gen2FishingMode(UsesRematchRound, BotMode):
     called for a rematch and to buy Poké Balls, then comes back and faces the water again.
     """
 
+    may_restart_after_error = True
+
     handles_full_box = True
 
     @staticmethod
@@ -98,9 +100,9 @@ class Gen2FishingMode(UsesRematchRound, BotMode):
         yield from self._wait_until_player_can_move()
         if get_surrounding_collisions()[_get_facing_direction()] not in WATER_COLLISIONS:
             raise BotModeError("The player needs to face water to fish.")
-        spot_map, spot_coordinates = get_current_position()
+        spot_map, spot_coordinates = self.hunting_spot = get_current_position()
         facing = Direction[_get_facing_direction()]
-        self.rematch_round.set_up(spot_map)
+        yield from self.rematch_round.set_up(spot_map)
 
         while True:
             yield from self._wait_until_player_can_move()

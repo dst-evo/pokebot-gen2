@@ -1,12 +1,29 @@
+"""
+The events that clients of the bot's HTTP API can subscribe to (`/stream_events`), such as the dashboard and
+the stream overlay.
+
+One thread (`run_watcher()`) compares the game's state with what it was before, about 60 times per second, and
+puts a message into the queue of every client that subscribed to what has changed. It starts with the first
+client, sleeps while there is none, and ends with the HTTP server (`stop_event_stream()`).
+
+Each client's request sends its queue to the browser (`event_stream_response()`). A client that is too slow
+to keep up is disconnected. Browsers then connect again by themselves and load the current state.
+"""
+
 import asyncio
+import itertools
 import json
 import queue
 import threading
+from concurrent.futures import Future
+from dataclasses import dataclass
 from enum import IntFlag, auto
-from queue import Queue, Empty, Full
+from queue import Queue, Empty
 from threading import Thread
 from time import sleep, time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Iterable, TypeVar
+
+from aiohttp import web
 
 from modules import gb_info
 from modules.console import console
@@ -23,8 +40,17 @@ from modules.pokemon_party import get_party
 if TYPE_CHECKING:
     from modules.stats import Encounter
 
+T = TypeVar("T")
+
 update_interval_in_ms = 1000 / 60
 queue_size = 10
+# How long one message may take to reach a client before it is disconnected.
+SEND_TIMEOUT_SECONDS = 10
+# How long a client that is being disconnected gets for the end of the response.
+CLOSE_TIMEOUT_SECONDS = 1
+WATCHER_STOP_TIMEOUT_SECONDS = 2
+# How long the watcher waits before it goes on after an error in its preparations.
+WATCHER_RETRY_SECONDS = 1
 
 
 class DataSubscription(IntFlag):
@@ -53,112 +79,125 @@ class DataSubscription(IntFlag):
 
 
 class ThreadSafeEvent(asyncio.Event):
+    """An `asyncio.Event` that other threads may set. Has to be created in the event loop it belongs to."""
+
     def __init__(self):
         super().__init__()
-        self._event_loop = asyncio.get_event_loop()
+        self._event_loop = asyncio.get_running_loop()
 
     def set(self):
-        self._event_loop.call_soon_threadsafe(super().set)
+        try:
+            self._event_loop.call_soon_threadsafe(super().set)
+        except RuntimeError:
+            pass  # The server has stopped and closed its event loop, so nobody waits for this any more.
 
 
-class ThreadSafeCounter:
-    def __init__(self, initial_value: int = 0):
-        self._value = initial_value
-        self._lock = threading.Lock()
+@dataclass(eq=False)
+class Subscriber:
+    """One client of `/stream_events`."""
 
-    def __int__(self):
-        return self._value
-
-    def __eq__(self, other):
-        if isinstance(other, (int, ThreadSafeCounter)):
-            return self._value == int(other)
-        else:
-            raise NotImplemented
-
-    def __ne__(self, other):
-        if isinstance(other, (int, ThreadSafeCounter)):
-            return self._value != int(other)
-        else:
-            raise NotImplemented
-
-    def __gt__(self, other):
-        if isinstance(other, (int, ThreadSafeCounter)):
-            return self._value > int(other)
-        else:
-            raise NotImplemented
-
-    def __ge__(self, other):
-        if isinstance(other, (int, ThreadSafeCounter)):
-            return self._value >= int(other)
-        else:
-            raise NotImplemented
-
-    def __lt__(self, other):
-        if isinstance(other, (int, ThreadSafeCounter)):
-            return self._value < int(other)
-        else:
-            raise NotImplemented
-
-    def __le__(self, other):
-        if isinstance(other, (int, ThreadSafeCounter)):
-            return self._value <= int(other)
-        else:
-            raise NotImplemented
-
-    def increment(self) -> int:
-        with self._lock:
-            self._value += 1
-            return self._value
-
-    def decrement(self) -> int:
-        with self._lock:
-            self._value -= 1
-            return self._value
-
-    @property
-    def value(self) -> int:
-        return self._value
+    client_id: int
+    topics: frozenset[str]
+    flags: int
+    messages: queue.Queue[str]
+    new_message: ThreadSafeEvent
+    # Set once the client gets no more messages, because it was too slow or because the bot stops. It is
+    # apart from the messages, so that it also reaches a request that is stuck sending one.
+    closed: ThreadSafeEvent
 
 
-timer_thread: Thread
-subscribers: list[tuple[int, queue.Queue, int, callable, ThreadSafeEvent]] = []
-subscriptions: dict[str, ThreadSafeCounter] = {name: ThreadSafeCounter() for name in DataSubscription.all_names()}
-max_client_id: ThreadSafeCounter = ThreadSafeCounter()
+class EventStreamStoppedError(RuntimeError):
+    """The bot is shutting down, so there are no more events to subscribe to."""
+
+
+# The HTTP server's thread adds and removes subscribers while the watcher's thread sends to them. Whoever
+# changes the three values below (or needs them to match each other) has to hold this lock. Nothing that
+# may take long, such as sending to a client, may happen while holding it.
+_lock = threading.Lock()
+_wake_watcher = threading.Condition(_lock)
+subscribers: list[Subscriber] = []
+subscriptions: dict[str, int] = dict.fromkeys(DataSubscription.all_names(), 0)
+_client_ids = itertools.count(1)
+
+_watcher_thread: Thread | None = None
+_watcher_stop_event = threading.Event()
 custom_events_queue: Queue[str] = Queue()
 
 
-def add_subscriber(subscribed_topics: list[str]) -> tuple[queue.Queue, callable, ThreadSafeEvent]:
-    for topic in subscribed_topics:
+def add_subscriber(subscribed_topics: Iterable[str]) -> Subscriber:
+    """
+    Registers a client (from the HTTP server's event loop), and starts the watcher if this is the first one.
+
+    :raises ValueError: If a topic does not exist.
+    :raises EventStreamStoppedError: If the bot is shutting down.
+    """
+    global _watcher_thread, _watcher_stop_event
+
+    topics = frozenset(subscribed_topics)
+    flags = 0
+    for topic in topics:
         if topic not in DataSubscription.all_names():
             raise ValueError(f"Topic '{topic}' does not exist.")
+        flags |= DataSubscription[topic]
 
-    client_id = max_client_id.increment()
+    subscriber = Subscriber(
+        client_id=next(_client_ids),
+        topics=topics,
+        flags=flags,
+        messages=queue.Queue(maxsize=queue_size),
+        new_message=ThreadSafeEvent(),
+        closed=ThreadSafeEvent(),
+    )
+    with _lock:
+        if _watcher_thread is None or not _watcher_thread.is_alive():
+            _watcher_stop_event = threading.Event()
+            _watcher_thread = Thread(
+                target=run_watcher, args=(_watcher_stop_event,), name="HTTP event watcher", daemon=True
+            )
+            _watcher_thread.start()
+        elif _watcher_stop_event.is_set():
+            raise EventStreamStoppedError("The bot is shutting down.")
+        subscribers.append(subscriber)
+        for topic in topics:
+            subscriptions[topic] += 1
+        _wake_watcher.notify_all()
+    return subscriber
 
-    def unsubscribe():
-        for index in range(len(subscribers)):
-            if subscribers[index][0] == client_id:
-                global subscriptions
-                for topic in subscribed_topics:
-                    subscriptions[topic].decrement()
-                del subscribers[index]
-                return
 
-    global subscriptions
-    subscription_flags = 0
-    for topic in subscribed_topics:
-        subscription_flags |= getattr(DataSubscription, topic)
-        subscriptions[topic].increment()
+def remove_subscriber(subscriber: Subscriber) -> bool:
+    """
+    Ends a subscription and tells its request so. Does nothing if that has happened already.
 
-    message_queue = queue.Queue(maxsize=queue_size)
-    new_message_event = ThreadSafeEvent()
-    subscribers.append((client_id, message_queue, subscription_flags, unsubscribe, new_message_event))
+    :return: Whether the client was still subscribed.
+    """
+    with _lock:
+        if subscriber not in subscribers:
+            return False
+        subscribers.remove(subscriber)
+        for topic in subscriber.topics:
+            subscriptions[topic] -= 1
+    subscriber.closed.set()
+    return True
 
-    if len(subscribers) == 1:
-        global timer_thread
-        timer_thread = Thread(target=run_watcher)
-        timer_thread.start()
 
-    return message_queue, unsubscribe, new_message_event
+def stop_event_stream(timeout: float = WATCHER_STOP_TIMEOUT_SECONDS) -> bool:
+    """
+    Ends the watcher and all subscriptions, for when the HTTP server stops.
+
+    :return: Whether the watcher's thread has ended in time. It is a daemon thread, so it can't keep the bot
+             from exiting either way.
+    """
+    with _lock:
+        thread = _watcher_thread
+        _watcher_stop_event.set()
+        _wake_watcher.notify_all()
+        remaining = list(subscribers)
+    for subscriber in remaining:
+        remove_subscriber(subscriber)
+    if thread is None:
+        return True
+    thread.join(timeout)
+    return not thread.is_alive()
 
 
 def send_custom_http_stream_event(event_data: str) -> None:
@@ -169,11 +208,9 @@ def send_custom_http_stream_event(event_data: str) -> None:
 
     :param event_data: An arbitrary string that can be interpreted by HTTP stream clients.
     """
-    global custom_events_queue
-    try:
+    # Without a listener nothing would empty the queue, and the next one would get events from long ago.
+    if subscriptions["CustomEvent"] > 0:
         custom_events_queue.put_nowait(event_data)
-    except Full:
-        pass
 
 
 def _encounter_key(encounter: "Encounter | None") -> tuple | None:
@@ -181,7 +218,32 @@ def _encounter_key(encounter: "Encounter | None") -> tuple | None:
     return None if encounter is None else (encounter.encounter_id, encounter.encounter_time)
 
 
-def run_watcher():
+def run_watcher(stop_event: threading.Event) -> None:
+    """The watcher's thread: watches the game whenever there are subscribers."""
+    while True:
+        with _lock:
+            _wake_watcher.wait_for(lambda: subscribers or stop_event.is_set())
+        if stop_event.is_set():
+            return
+        try:
+            watch_game(stop_event)
+        except Exception:
+            console.print_exception()
+            stop_event.wait(WATCHER_RETRY_SECONDS)
+
+
+def _wait_for_main_thread(future: Future[T], stop_event: threading.Event) -> T:
+    """Waits for something from the work queue, but not beyond the end of the watcher."""
+    while True:
+        try:
+            return future.result(timeout=0.25)
+        except TimeoutError:
+            if future.done() or stop_event.is_set():
+                raise
+
+
+def watch_game(stop_event: threading.Event) -> None:
+    """Sends events about everything that changes, until there are no subscribers left."""
     update_interval = update_interval_in_ms / 1000
     previous_second = int(time())
 
@@ -218,7 +280,7 @@ def run_watcher():
     }
 
     last_error = None
-    while len(subscribers) > 0:
+    while len(subscribers) > 0 and not stop_event.is_set():
         try:
             current_second = int(time())
             # This thread must not read emulator memory itself. The main loop updates the game
@@ -355,7 +417,9 @@ def run_watcher():
                 if current_map != previous_game_state["map_group_and_number"]:
                     if subscriptions["Map"] > 0:
                         # Read tiles on the emulator thread for the same map as this snapshot.
-                        data = submit_to_work_queue(lambda: gb_info.get_map_dict(*current_map)).result()
+                        data = _wait_for_main_thread(
+                            submit_to_work_queue(lambda: gb_info.get_map_dict(*current_map)), stop_event
+                        )
                         data["player_position"] = current_coords
                         send_message(DataSubscription.Map, data=data, event_type="MapChange")
                     if subscriptions["MapEncounters"] > 0:
@@ -462,11 +526,55 @@ def send_message(
     else:
         message = f"data: {json.dumps(data)}"
 
-    for index in reversed(range(len(subscribers))):
-        if subscription_flag is None or subscribers[index][2] & subscription_flag:
+    with _lock:
+        recipients = [s for s in subscribers if subscription_flag is None or s.flags & subscription_flag]
+    for subscriber in recipients:
+        try:
+            subscriber.messages.put_nowait(message)
+        except queue.Full:
+            if remove_subscriber(subscriber):
+                console.print(f"[yellow]Queue for client [bold]{subscriber.client_id}[/] was full. Disconnecting.[/]")
+        else:
+            subscriber.new_message.set()
+
+
+async def _send_messages(response: web.StreamResponse, subscriber: Subscriber) -> None:
+    await response.write(b"retry: 2500\n\n")
+    while True:
+        await subscriber.new_message.wait()
+        subscriber.new_message.clear()
+        while True:
             try:
-                subscribers[index][1].put_nowait(message)
-                subscribers[index][4].set()
-            except queue.Full:
-                console.print(f"[yellow]Queue for client [bold]{subscribers[index][0]}[/] was full. Disconnecting.[/]")
-                subscribers[index][3]()
+                message = subscriber.messages.get_nowait()
+            except Empty:
+                break
+            await asyncio.wait_for(response.write(message.encode() + b"\n\n"), SEND_TIMEOUT_SECONDS)
+
+
+async def event_stream_response(request: web.Request, subscriber: Subscriber) -> web.StreamResponse:
+    """Answers a request for `/stream_events`: sends events until the client goes away or is too slow."""
+    tasks = []
+    try:
+        response = web.StreamResponse(headers={"Content-Type": "text/event-stream"})
+        await response.prepare(request)
+        sending = asyncio.create_task(_send_messages(response, subscriber))
+        # Watched next to the sending, which may be stuck because the client doesn't read.
+        tasks = [sending, asyncio.create_task(subscriber.closed.wait())]
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        if sending.done():
+            sending.result()
+        response.force_close()
+        await asyncio.wait_for(response.write_eof(), CLOSE_TIMEOUT_SECONDS)
+    except TimeoutError:
+        # Closing the connection normally would wait for the client to read the rest.
+        if request.transport is not None:
+            request.transport.abort()
+    except ConnectionError:
+        pass  # The client has gone away.
+    finally:
+        remove_subscriber(subscriber)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    return response

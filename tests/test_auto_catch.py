@@ -38,7 +38,7 @@ class TestHandleEncounter(unittest.TestCase):
             reload_file=mock.Mock(),
         )
 
-        def set_manual_mode(*, notify=True):
+        def set_manual_mode(*, notify=True, reason=None):
             self.manual_calls += 1
             self.last_notify = notify
 

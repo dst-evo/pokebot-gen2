@@ -14,7 +14,13 @@ from unittest import mock
 import PIL.Image
 import PIL.PngImagePlugin
 
-from modules.save_state_file import SaveStateError, emulator_state, state_from_png
+from modules.save_state_file import (
+    SaveStateError,
+    emulator_state,
+    has_save_in_state_file,
+    save_in_state_file,
+    state_from_png,
+)
 from tests.test_emulation_speed import FAKE_SOUNDDEVICE, NINTENDO_LOGO
 from tests.test_smoke import requires_libmgba
 
@@ -64,7 +70,9 @@ class TestEmulatorLoadsStateFiles(unittest.TestCase):
         rom[0x134:0x13F] = b"STATETEST\x00\x00"
         rom[0x150:0x152] = bytes([0x18, 0xFE])  # jr -2
         (self.work / "test.gb").write_bytes(bytes(rom))
-        profile = types.SimpleNamespace(rom=types.SimpleNamespace(file=self.work / "test.gb"), path=self.work)
+        profile = types.SimpleNamespace(
+            rom=types.SimpleNamespace(file=self.work / "test.gb", is_gen1=False, is_crystal=True), path=self.work
+        )
         with mock.patch.object(libmgba, "sounddevice", FAKE_SOUNDDEVICE), mock.patch.object(libmgba, "console"):
             self.emulator = libmgba.LibmgbaEmulator(profile, lambda: None, is_test_run=True)
         # libmgba keeps the ROM open until the core is freed (see test_emulation_speed.)
@@ -99,24 +107,13 @@ class TestEmulatorLoadsStateFiles(unittest.TestCase):
         with self.assertRaises(MigrationError):
             guess_rom_from_save_state(io.BytesIO(b"too short"), rom)
 
-    def test_same_second_state_and_battery_backups_keep_their_contents(self):
+    def test_same_second_states_keep_their_contents(self):
         from modules.web.save_states import describe_state
 
-        saves = self.work / "saves"
-        saves.mkdir(exist_ok=True)
-        manual = saves / "2026-12-20_10-10-10_before-load.sav"
-        manual.write_bytes(b"original")
-        with (
-            mock.patch("modules.libmgba.time.strftime", return_value="2026-12-21_11-11-11"),
-            mock.patch("modules.libmgba.SAVE_BACKUPS_TO_KEEP", 2),
-        ):
+        with mock.patch("modules.libmgba.time.strftime", return_value="2026-12-21_11-11-11"):
             for n in range(3):
                 self.emulator.write_bytes(0xC000, bytes([n]))
                 self.emulator.create_save_state("Shiny_Pidgey")
-                self.emulator._current_save_path.write_bytes(bytes([n]))
-                self.emulator.backup_current_save_game()
-        self.assertEqual(manual.read_bytes(), b"original")
-        self.assertCountEqual([p.read_bytes() for p in saves.glob("2026-12-21*.sav")], [bytes([1]), bytes([2])])
         states = list((self.work / "states").glob("*Shiny_Pidgey.ss1"))
         self.assertEqual(len(states), 3)
         values = []
@@ -125,6 +122,37 @@ class TestEmulatorLoadsStateFiles(unittest.TestCase):
             self.emulator.load_save_state(path.read_bytes())
             values.append(self.emulator.read_bytes(0xC000, 1)[0])
         self.assertCountEqual(values, [0, 1, 2])
+
+    def test_a_changed_save_is_backed_up_after_the_frame_and_only_once(self):
+        saves = [bytes(0x8000), bytes(0x8000), bytes(0x7FFF) + b"1"]
+        for save in saves:
+            self.emulator._current_save_path.write_bytes(save)
+            self.emulator._on_save_data_updated()
+            # mGBA calls this in the middle of a frame. Nothing may be read or written there.
+            self.assertTrue(self.emulator._save_has_changed)
+            with mock.patch.object(self.emulator, "read_save_data", return_value=save):
+                self.emulator._handle_changed_save()
+            self.assertFalse(self.emulator._save_has_changed)
+        self.assertTrue(self.emulator._background_writer.flush(5))
+        self.assertCountEqual([path.read_bytes() for path in (self.work / "saves").iterdir()], saves[1:])
+
+    def test_the_save_is_in_the_state_file(self):
+        with mock.patch.object(self.emulator, "read_save_data", return_value=b"the save"):
+            self.emulator.create_save_state("Test")
+        (state_file,) = (self.work / "states").iterdir()
+        self.assertEqual(save_in_state_file(state_file.read_bytes()), b"the save")
+        self.assertTrue(has_save_in_state_file(state_file))
+        self.assertIsNone(save_in_state_file(self.emulator.get_save_state()))
+        state_file.write_bytes(png_with_chunks((b"gbAs", b"")))
+        self.assertFalse(has_save_in_state_file(state_file))
+
+    def test_a_refused_position_changes_nothing(self):
+        from modules.recovery_files import Position
+
+        self.emulator.write_bytes(0xC000, b"\x42")
+        with self.assertRaises(SaveStateError):
+            self.emulator.load_position(Position(b"\x00" * 64, b""))
+        self.assertEqual(self.emulator.read_bytes(0xC000), b"\x42")
 
     def test_a_state_file_is_loaded(self):
         self.emulator.write_bytes(0xC000, b"\x42")

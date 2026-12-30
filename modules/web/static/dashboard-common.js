@@ -212,13 +212,14 @@ function renderGamePicker(data, emptyLabel, onChange) {
 /**
  * The burger menu: a button at the start of the header's title row, and a drawer with the pages.
  *
- * @param activePage  "profiles", "live", "history", "shinies", "trainer", "guide", "play", "settings" or "about"
+ * @param activePage  "profiles", "live", "history", "shinies", "fights", "trainer", "guide", "play", "settings" or "about"
  */
 const MENU_PAGES = [
     {section: "Data"},
     {page: "live", href: "/dashboard", label: "Live", icon: "●", keepGame: true},
     {page: "history", href: "/dashboard/history", label: "History", icon: "▤", keepGame: true},
     {page: "shinies", href: "/dashboard/shinies", label: "Shinies", icon: "★", keepGame: true},
+    {page: "fights", href: "/dashboard/fights", label: "Fights", icon: "⚔", keepGame: true},
     {page: "trainer", href: "/dashboard/trainer", label: "Trainer", icon: "◓"},
     {page: "guide", href: "/dashboard/guide", label: "Guide", icon: "⚑"},
     {section: "Bot"},
@@ -300,7 +301,7 @@ function initMenu(activePage) {
 }
 
 /**
- * The note at the top of the Live, History and Shinies pages while the profile has no stats
+ * The note at the top of the Live, History, Shinies and Fights pages while the profile has no stats
  * database yet (the bot creates it at its first start.)
  */
 function renderNoDatabaseNote(data) {
@@ -403,8 +404,8 @@ function botProblem(error) {
     if (error?.status === 503) {
         return {
             short: "Bot API off",
-            long: "The dashboard was started while the bot's HTTP server was off, so it can't ask the bot anything. " +
-                "Turn on Bot API on the Settings page, then restart the bot and the dashboard.",
+            long: "The bot's HTTP server is turned off, so the dashboard can't ask the bot anything. " +
+                "Turn on Bot API on the Settings page, then restart the bot.",
             href: "/dashboard/settings#bot-api",
         };
     }
@@ -433,8 +434,33 @@ function explainDots() {
     });
 }
 
+/** The note at the top of every page after the bot has stopped by itself, until it hunts again. */
+function renderStopAlert() {
+    const alert = statusBar.status?.alert;
+    let note = $("stop-alert");
+    if (!alert || (statusBar.emulator && statusBar.emulator.bot_mode !== "Manual")) {
+        if (note) note.style.display = "none";
+        return;
+    }
+    if (!note) {
+        note = document.createElement("div");
+        note.className = "banner";
+        note.id = "stop-alert";
+        note.setAttribute("role", "status");
+        document.querySelector("header")?.after(note);
+    }
+    const text = `<strong>The bot has stopped</strong> (${escapeHtml(ago(alert.at))}). ${escapeHtml(alert.reason)}` +
+        (alert.is_waiting ? " The Discord message about this could not be sent yet." : "");
+    if (note.dataset.text !== text) {
+        note.dataset.text = text;
+        note.innerHTML = text;
+    }
+    note.style.display = "block";
+}
+
 function renderStatusBar() {
     explainDots();
+    renderStopAlert();
     if (!$("botbar")) return;
     const emulator = statusBar.emulator;
     if (emulator === undefined) return;

@@ -6,6 +6,7 @@ Uses a tiny generated Game Boy ROM (an endless loop) and a fake sound device, so
 libmgba-py but no real ROM and no audio hardware.
 """
 
+import struct
 import tempfile
 import types
 import unittest
@@ -122,6 +123,57 @@ class TestEmulationSpeed(unittest.TestCase):
         at_8x = self.samples_per_frame(emulator)
         self.assertAlmostEqual(at_1x / 8, at_8x, delta=1)
 
+    def test_the_stream_gets_the_sound_of_a_bot_without_audio(self):
+        # One second of real time is always worth as many samples as the sample rate says.
+        for sound_device, frames_per_second in ((FAKE_SOUNDDEVICE, 60), (None, 59.7275)):
+            emulator = self.make_emulator(sound_device)
+            self.assertFalse(emulator.get_audio_enabled())
+            self.assertEqual(b"", emulator.take_captured_sound())
+            emulator.set_sound_captured(True)
+            for speed in (1, 4):
+                with self.subTest(sound_device=sound_device is not None, speed=speed):
+                    self.set_speed(emulator, speed)
+                    with mock.patch.object(emulator, "_wait_for_next_frame"):
+                        self.captured_samples(emulator, frames=10)
+                        per_frame = self.captured_samples(emulator, frames=240) / 240
+                    expected = emulator.get_sample_rate() / frames_per_second / speed
+                    self.assertAlmostEqual(expected, per_frame, delta=expected / 1000 + 0.01)
+            self.set_speed(emulator, 0)
+            self.assertEqual(0, self.captured_samples(emulator, frames=5))
+
+    def test_the_sound_is_never_read_from_freed_memory(self):
+        """mGBA's `StereoBuffer.read()` returns a view of a buffer that Python frees at the same moment."""
+        from mgba import ffi
+
+        class FakeAudio:
+            available = 3
+
+            def read_into(self, buffer, samples):
+                ffi.memmove(buffer, struct.pack("<6h", 1, -1, 2, -2, 3, -3), samples * 4)
+                return samples
+
+        emulator = self.make_emulator(sounddevice=None)
+        emulator.set_sound_captured(True)
+        emulator._gba_audio = FakeAudio()
+        emulator.run_single_frame()
+        self.assertEqual((1, -1, 2, -2, 3, -3), struct.unpack("<6h", emulator.take_captured_sound()))
+
+    def test_frames_that_are_only_tried_out_are_not_heard(self):
+        emulator = self.make_emulator(None)
+        emulator.set_sound_captured(True)
+        usual = self.captured_samples(emulator, frames=10) / 10
+        with emulator.peek_frame(30):
+            pass
+        self.assertLess(self.captured_samples(emulator, frames=1), 2 * usual)
+
+    @staticmethod
+    def captured_samples(emulator, frames) -> int:
+        count = 0
+        for _ in range(frames):
+            emulator.run_single_frame()
+            count += len(emulator.take_captured_sound()) // 4
+        return count
+
     def test_speed_survives_an_audio_error(self):
         from modules import libmgba
 
@@ -173,6 +225,25 @@ class TestEmulationSpeed(unittest.TestCase):
         elapsed = self.run_frames_without_audio(32, frames=1920, oversleep=0.0002)
         expected = 1920 / (GB_FRAMES_PER_SECOND * 32)
         self.assertLess(abs(elapsed - expected), 0.001)
+
+
+@requires_libmgba
+class TestPerformanceTracker(unittest.TestCase):
+    def test_one_emulators_frames_do_not_count_for_another(self):
+        from modules.libmgba import PerformanceTracker
+
+        first, second = PerformanceTracker(), PerformanceTracker()
+        untouched = {name: repr(value) for name, value in vars(second).items()}
+        with mock.patch("modules.libmgba.time") as clock:
+            for second_number in range(1, 4):
+                clock.time.return_value = second_number
+                clock.time_ns.return_value = second_number * 10**9
+                first.track_frame()
+                first.time_spent_emulating += 1000
+
+        self.assertGreater(len(first.fps_history), 1)
+        self.assertGreater(len(first.time_spent_in_bot_fraction_history), 1)
+        self.assertEqual(untouched, {name: repr(value) for name, value in vars(second).items()})
 
 
 if __name__ == "__main__":

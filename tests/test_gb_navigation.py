@@ -28,7 +28,7 @@ class TestSentBack(unittest.TestCase):
         self.steps = 0
         self.sent_back = 0
         patches = {
-            "find_path": self.find_path,
+            "search_path": self.search_path,
             "_take_step": self.take_step,
             "current_node": lambda: self.position,
             "get_current_position": lambda: (self.position.map, self.position.coordinates),
@@ -42,7 +42,8 @@ class TestSentBack(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
 
-    def find_path(self, start, is_destination, blocked, avoid_encounters):
+    def search_path(self, start, is_destination, blocked, avoid_encounters):
+        yield
         if is_destination(start):
             return []
         if (GATE.map, GATE.x, GATE.y) in blocked:

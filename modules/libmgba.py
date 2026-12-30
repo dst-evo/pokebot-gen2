@@ -1,8 +1,7 @@
 import atexit
+import io
 import os
 import queue
-import re
-import threading
 import time
 import zlib
 from collections import deque
@@ -30,10 +29,16 @@ import mgba.log
 import mgba.png
 import mgba.vfs
 from mgba import ffi, lib, libmgba_version_string
-from modules.console import console
+from modules.background_writer import BackgroundWriter
+from modules.battery_save import battery_digest, saved_game_digest
+from modules.console import console, print_if_possible
+from modules.durable_files import remove_leftovers, sync_directory, write_atomically
 from modules.profile_lock import lock_profile
 from modules.profiles import Profile
-from modules.save_state_file import SaveStateError, emulator_state, open_backup
+from modules.recovery import Recovery, StartingPosition, choose_starting_position, put_battery_back, report_write_error
+from modules.recovery_files import Position
+from modules.save_backups import write_save_backup
+from modules.save_state_file import SAVE_CHUNK, STATE_CHUNK, SaveStateError, emulator_state, open_backup
 from modules.tasks import task_is_active
 
 # The Game Boy (and GBA) refresh rate.
@@ -41,9 +46,6 @@ GB_FRAMES_PER_SECOND = 59.727500569606
 SAMPLE_RATE_MULTIPLIER = GB_FRAMES_PER_SECOND / 60
 # Without audio, how far the emulation may fall behind its schedule and still catch up afterwards.
 MAX_CATCH_UP_SECONDS = 0.25
-
-# How many backups of the save game to keep in the profile's `saves/` directory.
-SAVE_BACKUPS_TO_KEEP = 25
 
 input_map = {
     "A": 0x1,
@@ -73,16 +75,17 @@ class PerformanceTracker:
     the emulator to calculate how long it needs to wait to hit a targeted FPS rate.
     """
 
-    last_render_time: int = 0
-    last_frame_time: int = 0
+    def __init__(self) -> None:
+        self.last_render_time: int = 0
+        self.last_frame_time: int = 0
 
-    fps_history: deque[int] = deque([0], maxlen=60)
-    frame_counter: int = 0
-    frame_counter_time: int = 0
+        self.fps_history: deque[int] = deque([0], maxlen=60)
+        self.frame_counter: int = 0
+        self.frame_counter_time: int = 0
 
-    time_spent_in_bot_fraction_history: deque[float] = deque([0.0], maxlen=60)
-    time_spent_emulating: int = 0
-    time_spent_total: int = 0
+        self.time_spent_in_bot_fraction_history: deque[float] = deque([0.0], maxlen=60)
+        self.time_spent_emulating: int = 0
+        self.time_spent_total: int = 0
 
     def track_render(self) -> None:
         self.last_render_time = time.time_ns()
@@ -134,6 +137,8 @@ class LibmgbaEmulator:
     _audio_stream: "sounddevice.RawOutputStream | None" = None
     _audio_sample_rate: int = 32768
     _last_audio_data: Queue[bytes]
+    # The sound of the last frame for `take_captured_sound()`, or `None` while nobody wants it.
+    _captured_sound: bytes | None = None
 
     def __init__(
         self,
@@ -144,7 +149,10 @@ class LibmgbaEmulator:
         load_current_state: bool = True,
     ):
         self._profile_lock = None if is_test_run else lock_profile(profile.path)
+        self._background_writer = BackgroundWriter("save-files", report_write_error)
         try:
+            if not is_test_run:
+                remove_leftovers(profile.path)
             self._load_profile(profile, on_frame_callback, is_test_run, load_current_state)
         except BaseException:
             if self._profile_lock is not None:
@@ -163,9 +171,16 @@ class LibmgbaEmulator:
         if not self._core:
             raise RuntimeError(f"Could not load ROM file {str(profile.rom.file)}")
 
+        self._current_save_path = profile.path / "current_save.sav"
+        self._current_state_path = profile.path / "current_state.ss1"
+        start = StartingPosition()
+        if not is_test_run and load_current_state:
+            start = choose_starting_position(profile)
+            if start.save is not None:
+                put_battery_back(profile, start.save)
+
         # libmgba needs a save file to be loaded, or otherwise it will not save anything
         # to disk if the player saves the game. This can be an empty file.
-        self._current_save_path = profile.path / "current_save.sav"
         self.initial_save_size = self._current_save_path.stat().st_size if self._current_save_path.exists() else 0
         if not is_test_run:
             if not self._current_save_path.exists():
@@ -187,26 +202,18 @@ class LibmgbaEmulator:
         self._frame_data = None
 
         # Whenever the emulator closes, it stores the current state in `current_state.ss1`.
-        # Load this file if it exists, to continue exactly where we left off.
-        self._current_state_path = profile.path / "current_state.ss1"
+        # Continue exactly where we left off, or after a crash from the last position that was noted.
         self.state_load_failed = False
-        if not is_test_run and load_current_state and self._current_state_path.exists():
-            content = self._current_state_path.read_bytes()
+        if start.state is not None:
             try:
-                self.load_save_state(content)
+                self.load_save_state(start.state)
             except SaveStateError as error:
                 self.state_load_failed = True
-                # The file is replaced when the bot stops, but another mGBA version may be able to read it.
-                # Not in `states/`, where the dashboard would offer it as the newest save state.
-                directory = profile.path / "backups" / "unreadable_states"
-                directory.parent.mkdir(exist_ok=True)
-                with open_backup(directory, time.strftime("%Y-%m-%d_%H-%M-%S"), ".ss1") as backup:
-                    backup.write(content)
-                console.print(
-                    f"[yellow]Could not continue from `current_state.ss1`: {error} "
-                    "Starting the game from the beginning (the save game is loaded as usual.) "
-                    f"The file was kept as `backups/unreadable_states/{Path(backup.name).name}`.[/]"
-                )
+                if start.is_checkpoint:
+                    start = StartingPosition(problem=f"The last position could not be loaded: {error}")
+                else:
+                    start = StartingPosition()
+                    self._keep_unreadable_state(error)
 
         self._memory: mgba.gba.GBAMemory | mgba.gb.GBMemory = self._core.memory
         self._is_gb: bool = isinstance(self._core, mgba.gb.GB)
@@ -220,9 +227,37 @@ class LibmgbaEmulator:
         self._pressed_inputs: int = 0
         self._held_inputs: int = 0
 
+        self._save_has_changed = False
+        self._last_battery_digest: str | None = None
+        self._last_saved_game: str | None = None
+        self.recovery: Recovery | None = None
         if not is_test_run:
+            self.recovery = Recovery(profile, self._capture_position, self._background_writer, start)
+            self._last_saved_game = saved_game_digest(self.read_save_data(), profile.rom)
             atexit.register(self.shutdown)
-            self._core._callbacks.savedata_updated.append(self.backup_current_save_game)
+            self._core._callbacks.savedata_updated.append(self._on_save_data_updated)
+
+    def _keep_unreadable_state(self, error: SaveStateError) -> None:
+        """
+        `current_state.ss1` is replaced when the bot stops, but another mGBA version may be able to read it.
+        It is not kept in `states/`, where the dashboard would offer it as the newest save state.
+        """
+        directory = self._profile.path / "backups" / "unreadable_states"
+        directory.parent.mkdir(exist_ok=True)
+        with open_backup(directory, time.strftime("%Y-%m-%d_%H-%M-%S"), ".ss1") as backup:
+            backup.write(self._current_state_path.read_bytes())
+        console.print(
+            f"[yellow]Could not continue from `current_state.ss1`: {error} "
+            "Starting the game from the beginning (the save game is loaded as usual.) "
+            f"The file was kept as `backups/unreadable_states/{Path(backup.name).name}`.[/]"
+        )
+
+    def _capture_position(self) -> Position:
+        # The bot can be stopped in the middle of `peek_frame()`. What it tried out there never happened.
+        if self._state_before_peek is not None:
+            state, battery = self._state_before_peek
+            return Position(state, battery if battery is not None else self.read_save_data())
+        return Position(self.get_save_state(), self.read_save_data())
 
     def _reset_audio(self) -> None:
         """
@@ -239,8 +274,8 @@ class LibmgbaEmulator:
             self._audio_stream = None
 
         if sounddevice is None:
-            self._gba_audio.set_rate(int(32768 * SAMPLE_RATE_MULTIPLIER))
             self._audio_sample_rate = 32768
+            self._set_core_sample_rate()
             return
 
         try:
@@ -252,31 +287,36 @@ class LibmgbaEmulator:
                     "Your audio device does not support stereo. What on earth are you using, a yoghurt pot telephone?!"
                 )
 
-            # At N× speed the game makes only 1/N of the samples per frame, so playing them back paces the
-            # emulation at N×. This must also hold after an audio error, or the speed silently drops to 1×.
-            self._gba_audio.set_rate(int(sample_rate * SAMPLE_RATE_MULTIPLIER / self._speed_factor))
             self._audio_stream = sounddevice.RawOutputStream(channels=2, samplerate=sample_rate, dtype="int16")
             if self._throttled:
                 self._audio_stream.start()
             self._audio_sample_rate = sample_rate
+            # This must also happen after an audio error, or the speed silently drops to 1×.
+            self._set_core_sample_rate()
         except sounddevice.PortAudioError as error:
             console.print(f"[red]{str(error)}[/]")
             console.print("[red bold]Failed to initialise sound![/] [red]Sound will be disabled.[/]")
             self._audio_stream = None
-            self._gba_audio.set_rate(int(32768 * SAMPLE_RATE_MULTIPLIER))
             self._audio_sample_rate = 32768
+            self._set_core_sample_rate()
+
+    def _set_core_sample_rate(self) -> None:
+        """
+        Makes the game produce `_audio_sample_rate` samples per second of real time, whatever the speed: at
+        N× speed only 1/N of the samples per frame.
+
+        With a sound device, playing them back is what paces the emulation, at 60 frames per second.
+        Without one, `_wait_for_next_frame()` does so, at the Game Boy's own rate.
+        """
+        multiplier = SAMPLE_RATE_MULTIPLIER if self._audio_stream is not None else 1
+        self._gba_audio.set_rate(int(self._audio_sample_rate * multiplier / self._speed_factor))
 
     def reset(self) -> None:
         self._core.reset()
 
     def create_save_state(self, suffix: str = "") -> None:
         states_directory = self._profile.path / "states"
-
-        # The bot can be stopped in the middle of `peek_frame()`. What it tried out there never happened.
-        state = self._state_before_peek[0] if self._state_before_peek is not None else self.get_save_state()
-        screenshot = self.get_screenshot()
-        extra_chunks = PIL.PngImagePlugin.PngInfo()
-        extra_chunks.add(b"gbAs", zlib.compress(state))
+        picture = self._make_state_file()
 
         # First, we store the current state as a new file inside the `states/` directory -- so that in case
         # anything goes wrong here (full disk or whatever) we catch it before overriding the current state.
@@ -284,28 +324,37 @@ class LibmgbaEmulator:
         # restore one of the states from this directory.
         label = f"_{suffix}" if suffix else ""
         with open_backup(states_directory, time.strftime("%Y-%m-%d_%H-%M-%S"), label + ".ss1") as state_file:
-            backup_path = Path(state_file.name)
-            screenshot.save(state_file, format="PNG", pnginfo=extra_chunks)
+            state_file.write(picture)
+            state_file.flush()
+            os.fsync(state_file.fileno())
+        sync_directory(states_directory)
 
-        console.print(f"Save state {backup_path} created!")
+        print_if_possible(f"Save state {state_file.name} created!")
 
         # Once that succeeds, override `current_state.ss1` (which is what the bot loads on startup.)
-        # It is written to a temporary file that is then swapped in, so a crash never leaves it half written.
-        if backup_path.stat().st_size > 0:
-            # The thread ID is in the name because the Windows console-close handler runs on its own thread.
-            temporary = self._current_state_path.with_name(
-                f".{self._current_state_path.name}.{os.getpid()}.{threading.get_ident()}.tmp"
-            )
-            try:
-                with open(temporary, "wb") as state_file:
-                    screenshot.save(state_file, format="PNG", pnginfo=extra_chunks)
-                    state_file.flush()
-                    os.fsync(state_file.fileno())
-                os.replace(temporary, self._current_state_path)
-            finally:
-                temporary.unlink(missing_ok=True)
+        self._replace_current_state(picture)
+        print_if_possible("Updated `current_state.ss1`!")
 
-        console.print("Updated `current_state.ss1`!")
+    def store_current_state(self) -> None:
+        """Only replaces `current_state.ss1`, without another file in `states/`."""
+        self._replace_current_state(self._make_state_file())
+
+    def _make_state_file(self) -> bytes:
+        """:return: A picture of the screen with the emulator state and the game's save in it."""
+        position = self._capture_position()
+        extra_chunks = PIL.PngImagePlugin.PngInfo()
+        extra_chunks.add(STATE_CHUNK, zlib.compress(position.state))
+        # The PC boxes are only in the save. mGBA ignores this chunk, but the bot can put both back together.
+        extra_chunks.add(SAVE_CHUNK, zlib.compress(position.save))
+        picture = io.BytesIO()
+        self.get_screenshot().save(picture, format="PNG", pnginfo=extra_chunks)
+        return picture.getvalue()
+
+    def _replace_current_state(self, picture: bytes) -> None:
+        # It is written to a temporary file that is then swapped in, so a crash never leaves it half written.
+        write_atomically(self._current_state_path, picture)
+        if self.recovery is not None:
+            self.recovery.on_current_state_replaced(picture)
 
     def shutdown(self) -> None:
         """
@@ -317,41 +366,48 @@ class LibmgbaEmulator:
         """
         if self._profile_lock is None or self._profile_lock.closed:
             return
-        console.print("[yellow]Shutting down...[/]")
+        print_if_possible("[yellow]Shutting down...[/]")
         try:
-            if self._state_before_peek is not None:
-                # Both have to go back before the screenshot, which emulates another frame if video is off.
-                self._restore(*self._state_before_peek)
-            self.create_save_state()
+            self.save_before_exit()
         finally:
+            self.release()
+
+    def save_before_exit(self) -> None:
+        """:raises OSError: if the state could not be written. The files from before are then still valid."""
+        if self._state_before_peek is not None:
+            # Both have to go back before the screenshot, which emulates another frame if video is off.
+            self._restore(*self._state_before_peek)
+        self.create_save_state()
+
+    def release(self) -> None:
+        """From here on, another bot can use the profile."""
+        self._background_writer.close()
+        if self._profile_lock is not None:
             self._profile_lock.close()
 
-    def backup_current_save_game(self) -> None:
+    def _on_save_data_updated(self) -> None:
         """
-        This is called every time the emulator writes out the save game (which happens when the player
-        uses the 'Save' function in-game.)
-
-        For backup purposes, we keep copies of the newest saves inside the profile's `saves/`
-        directory. Gen 2 games write the save on every soft reset, so keeping every one would fill
-        the disk (about 100 MB an hour), so only the newest `SAVE_BACKUPS_TO_KEEP` are kept.
-        Save states in `states/` (which includes those made for shiny encounters) are never removed.
+        mGBA calls this in the middle of a frame when the game has written to its save (with the 'Save' function,
+        at the PC, or on a soft reset.) Files are only read and written once the frame is done.
         """
-        with open(self._current_save_path, "rb") as save_file:
-            saves_directory = self._profile.path / "saves"
-            with open_backup(saves_directory, time.strftime("%Y-%m-%d_%H-%M-%S"), ".sav") as backup_file:
-                backup_file.write(save_file.read())
+        self._save_has_changed = True
 
-        # The file names are timestamps, so sorting them by name sorts them by age.
-        backups = sorted(
-            (
-                path
-                for path in saves_directory.glob("*.sav")
-                if re.fullmatch(r"\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d(?:-\d{4,})?", path.stem)
-            ),
-            key=lambda path: path.stem,
-        )
-        for old_backup in backups[:-SAVE_BACKUPS_TO_KEEP]:
-            old_backup.unlink(missing_ok=True)
+    def _handle_changed_save(self) -> None:
+        self._save_has_changed = False
+        save = self.read_save_data()
+        contents = battery_digest(save, self._profile.rom)
+        if contents != self._last_battery_digest:
+            self._last_battery_digest = contents
+            # With the clock that mGBA appends.
+            content = self._current_save_path.read_bytes()
+            directory = self._profile.path / "saves"
+            self._background_writer.submit("backup", lambda: write_save_backup(directory, content))
+
+        saved_game = saved_game_digest(save, self._profile.rom)
+        if saved_game != self._last_saved_game:
+            self._last_saved_game = saved_game
+            if self.recovery is not None:
+                self.recovery.on_game_saved()
 
     def get_frame_count(self) -> int:
         """
@@ -457,9 +513,7 @@ class LibmgbaEmulator:
 
     def set_speed_factor(self, speed_factor: float) -> None:
         self._speed_factor = speed_factor
-
-        if self._audio_stream is not None:
-            self._gba_audio.set_rate(int(SAMPLE_RATE_MULTIPLIER * self._audio_stream.samplerate / speed_factor))
+        self._set_core_sample_rate()
 
     def get_save_state(self) -> bytes:
         """
@@ -725,6 +779,22 @@ class LibmgbaEmulator:
     def get_sample_rate(self) -> int:
         return self._audio_sample_rate
 
+    def set_sound_captured(self, is_captured: bool) -> None:
+        """
+        :param is_captured: Whether to keep each frame's sound for `take_captured_sound()`. This also works
+                            while audio is disabled, and does not make it audible.
+        """
+        self._captured_sound = b"" if is_captured else None
+
+    def take_captured_sound(self) -> bytes:
+        """
+        :return: The sound of the last frame, once (16-bit stereo, `get_sample_rate()` samples per second of
+                 real time.) Empty when unthrottled.
+        """
+        sound = self._captured_sound or b""
+        self._captured_sound = b""
+        return sound
+
     @contextmanager
     def peek_frame(self, frames_to_advance: int = 1) -> any:
         """
@@ -748,8 +818,27 @@ class LibmgbaEmulator:
             yield
         finally:
             self._restore(original_emulator_state, original_battery)
+            # What was tried out must not be heard.
+            self._gba_audio.clear()
             if is_outermost:
                 self._state_before_peek = None
+
+    def load_position(self, position: Position) -> None:
+        """
+        Loads a save state together with the game's save. An empty save leaves the current one as it is.
+
+        :raises SaveStateError: if mGBA does not accept the state. Everything is then as it was before.
+        """
+        before = self._capture_position()
+        try:
+            self._restore(position.state, position.save)
+        except SaveStateError:
+            self._restore(before.state, before.save)
+            raise
+        # The save is mapped into memory. This makes sure that the change is on the disk, too.
+        with open(self._current_save_path, "rb+") as save_file:
+            os.fsync(save_file.fileno())
+        self._last_saved_game = saved_game_digest(self.read_save_data(), self._profile.rom)
 
     def _restore(self, state: bytes, battery: bytes | None) -> None:
         if battery and self.read_save_data() != battery:
@@ -774,6 +863,8 @@ class LibmgbaEmulator:
         begin = time.time_ns()
         self._core.run_frame()
         self._performance_tracker.time_spent_emulating += time.time_ns() - begin
+        if self._save_has_changed:
+            self._handle_changed_save()
 
         begin = time.time_ns()
         self._prev_pressed_inputs = self._pressed_inputs
@@ -781,8 +872,14 @@ class LibmgbaEmulator:
 
         samples_available = self._gba_audio.available
         audio_data = bytearray(samples_available * 4)
-        if self._throttled and self._audio_enabled:
-            ffi.memmove(audio_data, self._gba_audio.read(samples_available), len(audio_data))
+        is_captured = self._captured_sound is not None
+        if self._throttled and (self._audio_enabled or is_captured):
+            # Not with `read()`: what it returns points to memory that is already free again.
+            self._gba_audio.read_into(ffi.from_buffer("short[]", audio_data), samples_available)
+            if is_captured:
+                self._captured_sound = bytes(audio_data)
+            if not self._audio_enabled:
+                audio_data = bytearray(len(audio_data))
         else:
             self._gba_audio.clear()
 

@@ -5,6 +5,13 @@ global_webhook_url: ""
 delay: 0
 bot_id: PokéBot Gen2
 
+# The bot has stopped by itself and waits in Manual mode, and when it hunts again
+bot_stopped:
+  enable: true
+  ping_mode:
+  ping_id:
+  #webhook_url:
+
 # Shiny Pokémon encounters
 shiny_pokemon_encounter:
   enable: false

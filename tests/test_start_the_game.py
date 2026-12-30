@@ -189,6 +189,7 @@ class TestTrainerBattles(unittest.TestCase):
         for patch in (
             mock.patch.object(_listeners, "context", self.context),
             mock.patch.object(_listeners, "get_battle_mode", lambda: BATTLE_MODE_TRAINER),
+            mock.patch.object(_listeners, "describe_trainer_fight", mock.Mock()),
             mock.patch.object(_listeners, "is_battle_intro_text_visible", lambda: False),
             mock.patch.object(_listeners, "get_battle_menu_cursor", lambda: "FIGHT"),
         ):

@@ -1,7 +1,6 @@
 import os
 import time
 from pathlib import Path
-from threading import Thread
 from typing import Generator, TYPE_CHECKING
 
 import PIL.Image
@@ -10,6 +9,7 @@ from modules.context import context
 from modules.encounter import EncounterValue
 from modules.modes import BotListener, BotMode, FrameInfo
 from modules.plugin_interface import BotPlugin
+from modules.shutdown import run_until_done
 
 if TYPE_CHECKING:
     from modules.battle_state import BattleOutcome
@@ -115,13 +115,8 @@ class GenerateEncounterMediaPlugin(BotPlugin, BotListener):
             # Set the GIF's path so that other plugins can use it.
             encounter.gif_path = gif_dir / file_name
 
-            Thread(
-                target=self._listener.save_gif,
-                args=(
-                    gif_dir,
-                    file_name,
-                ),
-            ).start()
+            save_gif = self._listener.save_gif
+            run_until_done(f"Saving {file_name}", lambda: save_gif(gif_dir, file_name))
             self._clear()
 
         return None

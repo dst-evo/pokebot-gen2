@@ -1,9 +1,11 @@
 import os
 import shutil
 import threading
+from datetime import datetime
 from typing import Generator, Optional, TYPE_CHECKING, Callable
 
 from modules.config import Config
+from modules.last_run import Hunt, Stop
 from modules.runtime import get_base_path
 
 if TYPE_CHECKING:
@@ -69,7 +71,10 @@ class BotContext:
         # Set once startup is done: from then on, mode and speed changes are saved to the profile's
         # `last_run.json`, so `--resume` can pick them up after a restart.
         self.remember_last_run: bool = False
-        self._last_run_saved: tuple[str, float] | None = None
+        self._last_run_saved: tuple | None = None
+        # Only in Manual mode: what "Hand back" on the Play page goes back to, and why the bot has stopped by itself.
+        self.hand_back_to: Hunt | None = None
+        self.stopped: Stop | None = None
 
     def reload_config(self) -> None:
         """
@@ -129,6 +134,8 @@ class BotContext:
                 self.replace_save_once = False
             self._previous_bot_mode = self._current_bot_mode
             self._current_bot_mode = new_bot_mode
+            if new_bot_mode != "Manual":
+                self.hand_back_to = self.stopped = None
             self._update_gui()
             self.save_last_run()
 
@@ -136,15 +143,38 @@ class BotContext:
         if self._current_bot_mode == "Manual":
             self._current_bot_mode = self._previous_bot_mode
             self._previous_bot_mode = "Manual"
+            self.hand_back_to = self.stopped = None
         else:
             self._previous_bot_mode = self._current_bot_mode
             self.set_manual_mode(enable_video_and_slow_down=False)
         self._update_gui()
         self.save_last_run()
 
-    def set_manual_mode(self, enable_video_and_slow_down: bool = True, *, notify: bool = True) -> None:
+    def current_hunt(self) -> Hunt | None:
+        """What the bot does now, or `None` in Manual mode."""
+        return None if self.bot_mode == "Manual" else Hunt(self.bot_mode, int(self.emulation_speed))
+
+    def set_manual_mode(
+        self, enable_video_and_slow_down: bool = True, *, notify: bool = True, reason: str | None = None
+    ) -> None:
+        """
+        :param enable_video_and_slow_down: `False` if the user has asked for Manual mode. Otherwise the bot stops by
+                                           itself, which the user gets an alert about.
+        :param notify: Whether to show a notification on the desktop, in case that the caller has not done so.
+        :param reason: Why the bot stops, if that is not the current `message`.
+        """
         if self.bot_mode == "Manual":
             return
+
+        if enable_video_and_slow_down:
+            from modules.alerts import new_alert_id
+
+            self.hand_back_to = self.current_hunt()
+            self.stopped = Stop(
+                id=new_alert_id(),
+                reason=reason or self.message or f"{self.bot_mode} has ended.",
+                at=datetime.now().astimezone().isoformat(timespec="seconds"),
+            )
 
         self.bot_mode = "Manual"
         self.emulator.reset_held_buttons()
@@ -155,6 +185,31 @@ class BotContext:
             self.video = True
             if notify:
                 desktop_notification(title="Manual Mode", message="The bot has switched to manual mode.")
+            self._send_stop_alert()
+
+    def _send_stop_alert(self) -> None:
+        if not self.remember_last_run or self.testing or self.stopped is None:
+            return
+        from modules.alerts import add_alert
+        from modules.discord import send_alert
+
+        hunt = f"{self.hand_back_to.bot_mode} in " if self.hand_back_to is not None else ""
+        text = (
+            f"⏸️ The bot has stopped and waits in Manual mode ({hunt}profile {self.profile.path.name}).\n"
+            f"{self.stopped.reason}"
+        )
+        add_alert(self.profile.path, self.stopped.reason, text, send_alert, self.stopped.id)
+
+    def on_hunt_resumed(self) -> None:
+        """Some time after the bot has started a hunt, when it seems to work."""
+        if not self.remember_last_run or self.testing:
+            return
+        from modules.alerts import resolve
+
+        if resolve(self.profile.path) is not None:
+            from modules.discord import send_alert
+
+            send_alert(f"▶️ The bot hunts again ({self.bot_mode}, profile {self.profile.path.name}).")
 
     def debug_stepping_mode(self) -> None:
         if self.debug and self.gui and self.gui._emulator_screen:
@@ -202,7 +257,7 @@ class BotContext:
         """Keeps the profile's `last_run.json` in step with the current mode and speed."""
         if not self.remember_last_run or self.profile is None or self.emulator is None:
             return
-        current = (self._current_bot_mode, self.emulation_speed)
+        current = (self._current_bot_mode, self.emulation_speed, self.hand_back_to, self.stopped)
         if current == self._last_run_saved:
             return
         from modules.last_run import save_last_run as write_last_run_file

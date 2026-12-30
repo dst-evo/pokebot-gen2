@@ -2,7 +2,7 @@ import random
 import re
 import time
 from pathlib import Path
-from tkinter import Canvas, PhotoImage, TclError, Tk, Toplevel, ttk
+from tkinter import Canvas, PhotoImage, TclError, Tk, Toplevel, messagebox, ttk
 
 import PIL.Image
 import PIL.ImageDraw
@@ -10,7 +10,9 @@ import PIL.ImageTk
 
 from modules.context import context
 from modules.gui.scaling import get_integer_ui_scale, scaled
+from modules.load_position import UnpairedStateError, load_position, read_position
 from modules.runtime import get_sprites_path
+from modules.save_state_file import SaveStateError
 
 
 class LoadStateWindow:
@@ -28,10 +30,20 @@ class LoadStateWindow:
             self._load_save_window = None
 
         def load_state(state: Path):
-            context.emulator.load_save_state(state.read_bytes())
-            context.frame = 0
-            if context.bot_mode != "Manual":
-                context.toggle_manual_mode()
+            try:
+                content = state.read_bytes()
+                try:
+                    position = read_position(content, context.rom)
+                except UnpairedStateError as error:
+                    if not messagebox.askokcancel(
+                        "Load a Save State", f"{error}\n\nLoad it anyway?", parent=self._load_save_window
+                    ):
+                        return
+                    position = read_position(content, context.rom, without_save=True)
+                load_position(position)
+            except (OSError, SaveStateError) as error:
+                messagebox.showerror("Load a Save State", str(error), parent=self._load_save_window)
+                return
             self._load_save_window.after(50, remove_window)
 
         self._load_save_window = Toplevel(window)

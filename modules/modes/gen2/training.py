@@ -106,7 +106,7 @@ class Gen2TrainingMode(UsesRematchRound, BotMode):
             )
 
         yield from wait_until_player_can_move()
-        spot_map, spot_coordinates = get_current_position()
+        spot_map, spot_coordinates = self.hunting_spot = get_current_position()
         collisions = get_surrounding_collisions()
         if not tile_can_have_encounters(collisions["Current"]):
             raise BotModeError("Please stand in tall grass (or inside a cave) before starting this mode.")
@@ -117,11 +117,11 @@ class Gen2TrainingMode(UsesRematchRound, BotMode):
         ]
         if len(candidates) == 0:
             raise BotModeError("There is no other grass tile next to the player to walk back and forth on.")
-        assert_pokemon_center_is_reachable()
+        yield from assert_pokemon_center_is_reachable()
 
         console.print(f"[cyan]Training at {get_gb_map(spot_map).name} {spot_coordinates}.[/]")
         self._needs_healing = needs_training_heal()
-        self.rematch_round.set_up(spot_map)
+        yield from self.rematch_round.set_up(spot_map)
 
         while True:
             if self.rematch_round.wants_to_start():
@@ -137,6 +137,7 @@ class Gen2TrainingMode(UsesRematchRound, BotMode):
                 yield from ensure_box_space((spot_map, spot_coordinates))
             else:
                 yield from travel_to_location(spot_map, spot_coordinates)
+            self.rematch_round.finish()
             yield from walk_back_and_forth(candidates, stop_condition=self._should_leave_spot)
 
     def _should_leave_spot(self) -> bool:

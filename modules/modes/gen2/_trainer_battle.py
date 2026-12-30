@@ -3,7 +3,6 @@
 from dataclasses import dataclass
 from typing import Generator
 
-from modules.battle_state import BattleOutcome
 from modules.context import context
 from modules.memory import read_symbol
 from modules.modes._interface import BotModeError

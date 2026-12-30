@@ -37,6 +37,11 @@ GAME_WINDOW = (960, 864)
 PAGE_COLOR = (9, 20, 37)
 
 PICTURE_INTERVAL_SECONDS = 1
+MEMORY_CHECK_SECONDS = 60
+# A browser whose memory has grown by more than this is replaced by a new one, long before a small computer
+# runs out of it. Compared with its own beginning, because that depends on the computer (about 1.2 GB on a
+# PC, with what its processes share counted once for each.)
+MEMORY_GROWTH_LIMIT_MB = 1000
 # The browser's own files, in the temporary folder. The bot's process ID follows.
 FOLDER_PREFIX = "pokebot-overlay-"
 # How long Chromium gets to answer (starting takes the longest on a small computer.)
@@ -73,6 +78,32 @@ def remove_abandoned_folders() -> None:
             shutil.rmtree(folder, ignore_errors=True)
         except OSError:
             pass  # still running, as another user
+
+
+def process_tree_memory(process_id: int) -> tuple[int, int] | None:
+    """
+    :return: The resident memory (in MB) of a process and all its descendants added up, and how many processes
+             that are. `None` if the system doesn't tell (only Linux has `/proc`) or the process has ended.
+    """
+    parents = {}
+    for stat in Path("/proc").glob("[0-9]*/stat"):
+        try:
+            # The name in parentheses can contain anything, so count from its end: state, parent, ...
+            parents[int(stat.parent.name)] = int(stat.read_text(errors="replace").rpartition(")")[2].split()[1])
+        except (OSError, IndexError, ValueError):
+            continue  # It has just ended.
+    if process_id not in parents:
+        return None
+    tree = {process_id}
+    while found := {child for child, parent in parents.items() if parent in tree} - tree:
+        tree |= found
+    pages = 0
+    for member in tree:
+        try:
+            pages += int(Path(f"/proc/{member}/statm").read_text().split()[1])
+        except (OSError, IndexError, ValueError):
+            continue
+    return pages * os.sysconf("SC_PAGE_SIZE") // 1_000_000, len(tree)
 
 
 def empty_overlay(width: int, height: int) -> bytes:
@@ -183,6 +214,10 @@ class Browser:
         answer = self._call("Page.captureScreenshot", {"format": "png", "optimizeForSpeed": True})
         return base64.b64decode(answer["data"])
 
+    def memory(self) -> tuple[int, int] | None:
+        """:return: The memory (in MB) of all the browser's processes, and how many there are, if known."""
+        return process_tree_memory(self._process.pid)
+
     def _call(self, method: str, parameters: dict) -> dict:
         call_id = next(self._ids)
         message = {"id": call_id, "method": method, "params": parameters}
@@ -255,6 +290,9 @@ class OverlayPictures:
         self.latest = empty_overlay(width, height)
         # Why there is no new picture, or an empty string.
         self.problem = "The overlay is loading."
+        self._latest_time: float | None = None
+        self._memory: tuple[int, int] | None = None
+        self._browser_restarts = 0
 
     def start(self) -> None:
         self._thread.start()
@@ -264,21 +302,38 @@ class OverlayPictures:
         if self._thread.is_alive():
             self._thread.join(timeout=2 * STOP_TIMEOUT_SECONDS)
 
+    def status(self) -> dict:
+        """For the HTTP API: how old the newest picture is, and what the browser needs."""
+        age = None if self._latest_time is None else round(time.monotonic() - self._latest_time, 1)
+        memory, processes = self._memory or (None, None)
+        return {
+            "picture_age_seconds": age,
+            "browser_memory_mb": memory,
+            "browser_processes": processes,
+            "browser_restarts": self._browser_restarts,
+        }
+
     def _run(self) -> None:
-        remove_abandoned_folders()
         failures = 0
         while not self._stop_event.is_set():
             started = time.monotonic()
             try:
+                remove_abandoned_folders()
                 self._take_pictures()
-            except (OverlayError, OSError, ValueError, KeyError) as error:
+            except Exception as error:
+                # Whatever it is, the stream goes on with the last picture, and this thread has to go on too.
                 if self._stop_event.is_set():
                     return
+                reason = (
+                    str(error) if isinstance(error, (OverlayError, OSError)) else f"{type(error).__name__}: {error}"
+                )
                 if time.monotonic() - started >= STABLE_AFTER_SECONDS:
                     failures = 0
                 delay = RETRY_DELAYS[min(failures, len(RETRY_DELAYS) - 1)]
                 failures += 1
-                self.problem = f"Overlay: {error} Trying again in {delay} s."
+                self._browser_restarts += 1
+                self._memory = None
+                self.problem = f"Overlay: {reason} Trying again in {delay} s."
                 console.print(f"Stream: {self.problem}", style="yellow", markup=False, highlight=False)
                 self._stop_event.wait(delay)
 
@@ -286,9 +341,21 @@ class OverlayPictures:
         browser = Browser(self._browser_path, self._url, *self._size, self._stop_event)
         try:
             next_picture = time.monotonic()
+            next_memory_check = next_picture + MEMORY_CHECK_SECONDS
+            least_memory = None
             while not self._stop_event.is_set():
                 self.latest = browser.take_picture()
+                self._latest_time = time.monotonic()
                 self.problem = ""
+                if self._latest_time >= next_memory_check:
+                    next_memory_check = self._latest_time + MEMORY_CHECK_SECONDS
+                    self._memory = browser.memory()
+                    if self._memory is not None:
+                        least_memory = min(least_memory or self._memory[0], self._memory[0])
+                        if self._memory[0] - least_memory > MEMORY_GROWTH_LIMIT_MB:
+                            raise OverlayError(
+                                f"The browser's memory has grown from {least_memory} to {self._memory[0]} MB."
+                            )
                 next_picture = max(next_picture + PICTURE_INTERVAL_SECONDS, time.monotonic())
                 self._stop_event.wait(next_picture - time.monotonic())
         finally:

@@ -18,6 +18,11 @@ The main tables:
 - **phase_species** - counts and records per species within each phase. For a shared database, use this table
   for phase statistics and `encounter_summaries` for lifetime statistics.
 - **encounter_exports** - links an encounter ID to the original Pokémon filename, when available.
+- **trainer_fights** - one row per trainer battle the bot fought, with the trainer, result and prize money.
+  `round_id` is the rematch round it belongs to, if any. While `may_be_undone` is 1, it belongs to a Mew Glitch
+  attempt that may still end with a reset. `profile` is the profile that fought it, as several can share a database.
+- **rematch_rounds** - one row per rematch round: when, why, how it ended, and the money and balls before and after.
+- **rematch_round_events** - what else a round did (berries, gifts, phone numbers, Poké Balls) or skipped.
 - **pickup_items** - Pickup items, from the Gen 3 bot. Stays empty in the Game Boy games.
 
 Some columns keep their Gen 3 names:
@@ -70,6 +75,14 @@ when needed. The bot keeps these files until you remove them.
    files together to a separate folder. This preserves encounters logged since the upgrade.
 3. Copy the desired backup into the owner's profile as `stats.db`. Keep the original backup.
 4. Start a bot version compatible with that schema. A newer bot will upgrade the restored copy again.
+
+**Going back from version 7 to 6 without a restore:** version 7 only adds the fight log's tables, so an older bot
+can also use the current file, with everything logged since the upgrade. Stop every bot, copy `stats.db` as a
+backup, run `UPDATE schema_version SET version = 6;` in a database tool and start the older bot. The next upgrade
+finds the fight log again.
+
+Every bot that shares a database should be updated together: one with an older version keeps working until it is
+restarted, and then refuses the upgraded database.
 
 Restoring returns the statistics to the backup time. Game saves and emulator states are separate.
 Continue making your own backups before editing statistics manually.

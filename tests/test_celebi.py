@@ -270,7 +270,9 @@ class TestEvent(unittest.TestCase):
     def test_does_not_wait_for_kurt_with_a_stopped_clock(self):
         config = SimpleNamespace(clock=SimpleNamespace(gen2_time_of_day="night"))
         with (
-            patch.object(event, "context", SimpleNamespace(config=config, message="")),
+            patch.object(
+                event, "context", SimpleNamespace(config=config, message="", bot_mode_instance=SimpleNamespace())
+            ),
             patch.object(event, "kurt_is_busy", return_value=True),
             self.assertRaisesRegex(BotModeError, "gen2_time_of_day"),
         ):

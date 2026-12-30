@@ -27,7 +27,11 @@ picked once a save is loaded.
 
 - **Wild battles:** the bot reads the wild Pokémon's DVs when the battle starts and logs the encounter. A
   non-shiny is run from (Training fights it instead). RUN is chosen until the bot gets away, so lead with a
-  Pokémon that is faster than the wild Pokémon.
+  Pokémon that is faster than the wild Pokémon. If the lead faints on the way, `faint_action` in `battle.yml`
+  decides. When the game insists on another Pokémon, the bot sends out any other one that has not fainted and runs
+  again. A trapped Pokémon (Wrap, Mean Look) attacks until it can leave, but never a shiny one.
+- **Getting stuck:** if a battle or a wait shows nothing new for a minute of game time, the bot switches to Manual
+  mode and says what it was doing and what is on the screen. It never resets the game or leaves a battle for that.
 - **Shinies and custom filter matches:** the bot makes a save state, writes a `.pk2` file (`.pk1` in Gen 1, see
   [logging](Console,%20Logging%20and%20Image%20Config.md)), then catches it: it throws the best Poké Ball in the
   bag (never a Master Ball) until the Pokémon is caught, answers NO to the nickname question, sends out the next
@@ -87,6 +91,10 @@ bring a conscious Pokémon that knows Sweet Scent. Field use costs no PP. With `
 the move when available below a rate of 25/256 or when there is no adjacent encounter tile.
 At Sprout Tower 2F the move averaged 361 frames per encounter versus 1,065 walking. At Silver
 Cave Outside the means were close. Gen 1 always walks with `fastest`.
+
+The bot goes to the closest Pokémon Center and comes back when the lead has fainted, drops below `hp_threshold`, has a
+status problem or runs out of PP for its attacks. If there is no way there and back on foot, it goes on for as long as
+another Pokémon is fit, and then stops in Manual mode. After a lost battle it walks back to the spot.
 
 ## 🏋️ Training
 
@@ -150,7 +158,7 @@ starter when `shiny_starter` is on.
 counter, so plain resets with the same timing give the same few hundred DV spreads over and over. After each reset
 the bot waits a random 1 to 6 seconds on the title screen, then a random 0 to 255 frames in the overworld, and then
 waits until the RNG is in a state that no earlier reset has used. The used states are kept in the profile's
-`soft_reset_frames.json`. Once almost all 65,536 states have been used, the list starts over.
+`soft_reset_frames.bin`. Once almost all 65,536 states have been used, the list starts over.
 
 **Gen 1:** Gen 1 turns the player to face down after loading a save. The bot remembers which way the player faced
 when the mode started and turns back that way after each reset. Gen 1 gifts take longer to reach (the Yellow

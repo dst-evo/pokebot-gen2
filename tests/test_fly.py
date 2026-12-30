@@ -7,7 +7,7 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from modules.map_gb import NoPathFound, PathNode
+from modules.map_gb import PathNode
 from modules.modes.gen2 import _fly
 from modules.modes.gen2._rematch_trainers import FLYPOINTS
 
@@ -21,23 +21,34 @@ def nothing(*args, **kwargs):
     yield
 
 
+def nothing_found():
+    return {}
+    yield
+
+
 class TestPlanRoute(unittest.TestCase):
     def setUp(self):
         # How far the destination is from the fly point; it can't be reached from `START`.
         self.distance = 50
         self.budgets = []
-        for name, value in (("find_path", self.find_path), ("_distances_from_flypoints", {})):
+        for name, value in (
+            ("search_paths", self.search_paths),
+            ("_distances_from_flypoints", {}),
+            ("closed_story_gates", frozenset),
+        ):
             patcher = mock.patch.object(_fly, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
 
-    def find_path(self, start, is_destination, max_cost=None):
+    def search_paths(self, start, identify, wanted, max_cost=None):
+        yield
         if start == START:
-            raise NoPathFound("no way on foot")
+            # There is no way on foot.
+            return {}
         self.budgets.append(max_cost)
         if max_cost is not None and self.distance > max_cost:
-            raise NoPathFound("too far")
-        return [None] * self.distance
+            return {}
+        return {"somewhere": [None] * self.distance}
 
     def plan(self, max_cost):
         return _fly.plan_route(lambda node: False, "somewhere", max_cost=max_cost, start=START, flypoints=[FLYPOINT])
@@ -63,13 +74,19 @@ class TestPlanRoute(unittest.TestCase):
 
     def test_unreachable_without_a_limit_is_final(self):
         self.distance = 10**9
-        with mock.patch.object(_fly, "find_path", side_effect=NoPathFound("no way")) as find_path:
+        with mock.patch.object(_fly, "search_paths", side_effect=lambda *_, **__: nothing_found()) as search:
             self.assertIsNone(self.plan(None))
-            searches = find_path.call_count
+            searches = search.call_count
             self.assertIsNone(self.plan(None))
             self.assertIsNone(self.plan(200))
             # Only the way on foot is looked for again.
-            self.assertEqual(find_path.call_count, searches + 2)
+            self.assertEqual(search.call_count, searches + 2)
+
+    def test_other_gates_make_a_distance_unknown_again(self):
+        self.plan(200)
+        with mock.patch.object(_fly, "closed_story_gates", lambda: frozenset({(10, 1)})):
+            self.plan(200)
+        self.assertEqual(len(self.budgets), 2)
 
 
 class TestFlyTo(unittest.TestCase):

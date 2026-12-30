@@ -6,7 +6,7 @@ A web page that shows what the bot has encountered, and lets you watch and play 
 The menu button (☰, top left) opens the pages:
 
 - **Data**: the [Live](#live-page-dashboard), [History](#history-page-dashboardhistory),
-  [Shinies](#shinies-page-dashboardshinies), Trainer and [Guide](#guide-page-dashboardguide) pages
+  [Shinies](#shinies-page-dashboardshinies), [Fights](#fights-page-dashboardfights), Trainer and [Guide](#guide-page-dashboardguide) pages
 - **Bot**: [Play](#play-page-dashboardplay) (live video, buttons and keyboard, mode and speed)
 - **Setup**: [Profiles](#profiles-page-dashboardprofiles) (create, duplicate, rename, delete and switch profiles),
   [Settings](#settings-page-dashboardsettings) (the bot's settings and config files, restarting it) and About
@@ -99,6 +99,37 @@ A Gen 1 Pokémon counts as shiny if it is shiny once moved to Gen 2 (see
 Gen 1 games (or with a Gen 1 game picked), the count is out of 151, and #152–251 are hidden
 (a button shows them). The shinies come from the stats database, which always keeps shiny
 encounters, even with `log_encounters` off.
+
+## Fights page (`/dashboard/fights`)
+
+What the bot fought, newest first.
+
+- **Rematch rounds** (Crystal, see [Rematch Round](Configuration%20-%20Rematch%20Round.md)), by day. Each one shows
+  the scheduled time it was for (such as `17:45 round`) or why else the bot went (few Poké Balls, little money), when
+  it started and how long it took, every fight with its result and prize, the berries, gifts, phone numbers and Poké
+  Balls it brought, what was skipped and why, and the money and balls before and after.
+  - **done**: the round got to its end. **lost a fight**: the bot ends a round after a lost fight.
+  - **cut short**: the bot mode was changed, the bot was closed, or it stopped with a problem during the round.
+  - A scheduled time at which nothing was waiting has no entry, because the bot doesn't leave its spot then.
+- **All trainer fights**: every trainer battle the bot fought, in a round or not (for example in Start the Game or
+  Money Maker). Battles that start while the bot is in Manual are not logged, but one the bot started and you finished
+  is. Those of a Mew Glitch attempt appear once Mew has been caught; if the bot undoes the attempt with a reset, they
+  are left out.
+
+After a crash, the game goes on from a position a few minutes earlier. What the bot did since then is taken out of the
+log, as it does it again. The round it was on stays as **cut short**, and **Undone by a crash** says how many entries
+were taken out.
+
+If several profiles share a stats database, each round and fight shows its profile, and a second menu next to the
+game's picks one of them.
+
+The log is optional for the bot. It is written in the background, so a locked database or a slow disk does not hold up
+a battle. **Not saved** in a round says how many entries got lost, and a prize is **unknown** if the bot could not read
+the money.
+
+Prize money is what reached your wallet, so without the share Mom saves. The page shows the newest 100 rounds and 300
+fights; the totals at the top count all of them. The log starts with the first bot start after the update to a version
+that has it.
 
 ## Guide page (`/dashboard/guide`)
 
@@ -201,8 +232,7 @@ The [guide API](Configuration%20-%20HTTP%20Server.md#guide-progress) supplies th
   them, with their comments and defaults from the current template.
 
 The bot reads its config when it starts (the shiny choice and the catch block list apply at once). Once
-something else was saved, a bar at the bottom of the page offers to restart the bot (and the dashboard, for Bot
-API). Leaving the page with changes that aren't saved asks first.
+something else was saved, a bar at the bottom of the page offers to restart the bot. Leaving the page with changes that aren't saved asks first.
 
 The dashboard itself never changes anything: it only reads. The Settings page's changes go through
 a separate small program, the **control helper** (`control.py`), which listens on a Unix socket that
@@ -242,7 +272,7 @@ and its size. **Active** marks the profile the bot starts with.
   with an independent database. Choose whether to copy the source's current stats, including shared stats,
   or start empty. To share again, set `shared_stats_database` on the copy.
 - **Rename**.
-- **Delete**: moves the profile to `profiles/_trash/`, with everything in it. Nothing is erased:
+- **Delete**: moves the profile to `profiles/_trash/`, with everything in it and the backups of its config files. Nothing is erased:
   **Deleted profiles** at the bottom of the page restores it. To free the space, remove the folder
   in `profiles/_trash/` yourself. You have to type the profile's name to confirm.
 - **New profile**: a name and one of the ROMs in `roms/`. Start a new game, or upload a save game
@@ -295,7 +325,8 @@ Watch the game and play it yourself:
 
 The buttons, and the mode and speed, need the bot's [HTTP server](Configuration%20-%20HTTP%20Server.md)
 (`http_server.enable: true`, on `127.0.0.1`). The standalone dashboard finds it through the profile's `http.yml`
-(or `--bot-api`), and passes only a few of its calls on: reading the bot's state, `/emulator` (mode and speed),
+(or `--bot-api`) and follows changes of it, so it needs no restart after them. It checks that the bot there runs the
+same profile, and passes only a few of its calls on: reading the bot's state, `/emulator` (mode and speed),
 `/input` (buttons) and `/save_states` (listing and loading the two save states above). The rest of the bot's API can't be reached through the dashboard.
 
 ### Video
@@ -403,8 +434,8 @@ one into `profiles/_dashboard_password` on the computer the dashboard runs on:
 echo 'a long password' > profiles/_dashboard_password
 ```
 
-The dashboard then shows a login page, and remembers each browser that logged in for a year (in a cookie that
-holds no password). Changing the file logs everyone out; removing it turns the login off. Neither needs a restart.
+The dashboard then shows a login page, and remembers each browser that logged in for a week (in a cookie that
+holds no password). After five wrong passwords, it asks to wait before the next try. Changing the file logs everyone out; removing it turns the login off. Neither needs a restart.
 `--password-file` uses another file.
 
 ## Running it on another computer

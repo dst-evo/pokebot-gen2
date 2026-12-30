@@ -12,18 +12,21 @@ and takes whichever is shorter.
 """
 
 from dataclasses import dataclass
-from typing import Callable, Generator
+from functools import partial
+from typing import Callable, Collection, Generator, Hashable, Iterable
 
 from modules.console import console
 from modules.context import context
 from modules.map_gb import (
-    NoPathFound,
     PathNode,
+    closed_story_gates,
     describe_location,
-    find_path,
     gen2_map_environment,
     gen2_map_landmark,
     get_current_position,
+    over_frames,
+    search_paths,
+    without_breaks,
 )
 from modules.memory import read_symbol
 from modules.modes._interface import BotModeError
@@ -61,7 +64,7 @@ def fly_user_index() -> int | None:
 
 def can_fly_from_here() -> bool:
     map_key, _ = get_current_position()
-    return gen2_map_environment(map_key) in OUTDOOR_ENVIRONMENTS and fly_user_index() is not None
+    return fly_user_index() is not None and gen2_map_environment(map_key) in OUTDOOR_ENVIRONMENTS
 
 
 def _is_in_kanto() -> bool:
@@ -107,59 +110,113 @@ class KnownDistance:
         return budget is not None and budget <= self.budget
 
 
-# Walking distances from a fly point's landing spot, by (fly point index, destination key).
-_distances_from_flypoints: dict[tuple[int, str], KnownDistance] = {}
+# Walking distances from a fly point's landing spot, by (fly point index, destination, what was closed at the time).
+_distances_from_flypoints: dict[tuple[int, Hashable, Hashable], KnownDistance] = {}
 
 
-def _steps(start: PathNode, is_destination: Callable[[PathNode], bool], max_cost: int | None) -> int | None:
-    try:
-        return len(find_path(start, is_destination, max_cost=max_cost))
-    except NoPathFound:
-        return None
+def search_routes(
+    identify: Callable[[PathNode], Iterable[Hashable]],
+    wanted: Collection[Hashable],
+    max_cost: int | None = None,
+    start: PathNode | None = None,
+    flypoints: list[Flypoint] | None = None,
+    remember: bool = True,
+) -> Generator[None, None, dict[Hashable, Route]]:
+    """
+    Finds the cheapest routes to several destinations. Each starting point is only searched once for all of them.
+
+    :param identify: Returns the names of the destinations that a tile belongs to.
+    :param wanted: The names of all destinations.
+    :param max_cost: Routes that cost more than this are not looked for.
+    :param start: Where the player is (default: where the player is now.)
+    :param flypoints: The fly points to consider (default: those that can be flown to from here.)
+    :param remember: Whether to only work out the distances from fly points once. The names must then always stand for
+                     the same places.
+    :return: The routes, without the destinations that can't be reached within `max_cost`.
+    """
+    paths = yield from search_paths(
+        start if start is not None else current_node(), identify, len(wanted), max_cost=max_cost
+    )
+    best = {name: Route(None, len(path)) for name, path in paths.items()}
+    if flypoints is None:
+        flypoints = reachable_flypoints()
+    closed = closed_story_gates()
+    for flypoint in flypoints:
+        budgets = {name: _budget(best.get(name), max_cost) for name in wanted}
+        open_questions = [
+            name
+            for name, budget in budgets.items()
+            if (budget is None or budget >= 0)
+            and not (
+                remember
+                and (known := _distances_from_flypoints.get((flypoint.index, name, closed))) is not None
+                and known.answers(budget)
+            )
+        ]
+        steps: dict[Hashable, int | None] = {}
+        if open_questions:
+            limits = [budgets[name] for name in open_questions]
+            limit = None if None in limits else max(limits)
+            landing = PathNode(flypoint.map_key, *flypoint.coordinates, None)
+            paths = yield from search_paths(
+                landing, partial(_only, identify, set(open_questions)), len(open_questions), max_cost=limit
+            )
+            for name in open_questions:
+                steps[name] = len(paths[name]) if name in paths else None
+                if remember:
+                    _distances_from_flypoints[flypoint.index, name, closed] = KnownDistance(steps[name], limit)
+        for name, budget in budgets.items():
+            if name not in steps and remember:
+                known = _distances_from_flypoints.get((flypoint.index, name, closed))
+                steps[name] = known.steps if known is not None else None
+            if steps.get(name) is None or (budget is not None and steps[name] > budget):
+                continue
+            route = Route(flypoint, steps[name])
+            if name not in best or route.cost < best[name].cost:
+                best[name] = route
+    return {name: route for name, route in best.items() if max_cost is None or route.cost <= max_cost}
 
 
-def plan_route(
+def _only(
+    identify: Callable[[PathNode], Iterable[Hashable]], names: set[Hashable], node: PathNode
+) -> Iterable[Hashable]:
+    return [name for name in identify(node) if name in names]
+
+
+def _budget(best: Route | None, max_cost: int | None) -> int | None:
+    """:return: How far a walk after a flight may be to beat what has been found so far. Negative if it can't."""
+    if best is not None:
+        return best.cost - FLY_COST_IN_STEPS - 1
+    return None if max_cost is None else max_cost - FLY_COST_IN_STEPS
+
+
+def search_route(
     is_destination: Callable[[PathNode], bool],
     destination_key: str | None = None,
     max_cost: int | None = None,
     start: PathNode | None = None,
     flypoints: list[Flypoint] | None = None,
-) -> Route | None:
+) -> Generator[None, None, Route | None]:
     """
-    :param destination_key: A name for the destination, so that walking distances from fly points
-                            (which do not change) are only worked out once.
-    :param max_cost: Routes that cost more than this are not looked for.
-    :param start: Where the player is (default: where the player is now.)
-    :param flypoints: The fly points to consider (default: those that can be flown to from here.)
-    :return: The cheapest route, or `None` if there is none within `max_cost`.
+    :param destination_key: A name for the destination, so that walking distances from fly points are only worked out
+                            once.
+    :return: The cheapest route, or `None` if there is none within `max_cost`. See `search_routes()`.
     """
-    best: Route | None = None
-    steps = _steps(start if start is not None else current_node(), is_destination, max_cost)
-    if steps is not None:
-        best = Route(None, steps)
-    if flypoints is None:
-        flypoints = reachable_flypoints()
-    for flypoint in flypoints:
-        budget = None if max_cost is None else max_cost - FLY_COST_IN_STEPS
-        if best is not None:
-            budget = best.cost - FLY_COST_IN_STEPS - 1
-        if budget is not None and budget < 0:
-            continue
-        cache_key = (flypoint.index, destination_key) if destination_key is not None else None
-        known = _distances_from_flypoints.get(cache_key) if cache_key is not None else None
-        if known is None or not known.answers(budget):
-            landing = PathNode(flypoint.map_key, *flypoint.coordinates, None)
-            known = KnownDistance(_steps(landing, is_destination, budget), budget)
-            if cache_key is not None:
-                _distances_from_flypoints[cache_key] = known
-        if known.steps is None or (budget is not None and known.steps > budget):
-            continue
-        route = Route(flypoint, known.steps)
-        if best is None or route.cost < best.cost:
-            best = route
-    if best is not None and max_cost is not None and best.cost > max_cost:
-        return None
-    return best
+    name = destination_key if destination_key is not None else "destination"
+    routes = yield from search_routes(
+        lambda node: (name,) if is_destination(node) else (),
+        (name,),
+        max_cost=max_cost,
+        start=start,
+        flypoints=flypoints,
+        remember=destination_key is not None,
+    )
+    return routes.get(name)
+
+
+def plan_route(is_destination: Callable[[PathNode], bool], *args, **options) -> Route | None:
+    """As `search_route()`, but the game stands still meanwhile."""
+    return without_breaks(search_route(is_destination, *args, **options))
 
 
 def fly_to(flypoint: Flypoint) -> Generator[None, None, bool]:
@@ -302,7 +359,7 @@ def travel_to(
     """
     flypoints = reachable_flypoints()
     if len(flypoints) > 0:
-        route = plan_route(is_destination, destination_key, flypoints=flypoints)
+        route = yield from over_frames(search_route(is_destination, destination_key, flypoints=flypoints))
         if route is not None and route.flypoint is not None:
             yield from fly_to(route.flypoint)
     yield from navigate_to(is_destination, description, avoid_encounters=True, **navigation_options)

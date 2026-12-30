@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Fights · Encounter dashboard</title>
+    <link rel="icon" type="image/svg+xml" href="/static/dashboard-icon.svg">
+    <link rel="stylesheet" href="/static/dashboard-common.css">
+</head>
+<body>
+<main>
+    <header>
+        <div class="title-row">
+            <h1>Fights <span class="profile" id="profile"></span></h1>
+            <select class="game-picker" id="game-picker" style="display: none" title="This stats database has fights from more than one game"></select>
+            <select class="game-picker" id="profile-picker" style="display: none" title="More than one profile uses this stats database"></select>
+        </div>
+        <div class="status"><span class="dot" id="status-dot"></span><span id="status-text">Loading…</span></div>
+    </header>
+
+    <section class="grid kpis">
+        <div class="card kpi">
+            <div class="label">Rounds today</div>
+            <div class="value" id="kpi-today">–</div>
+            <div class="sub" id="kpi-today-sub"></div>
+        </div>
+        <div class="card kpi">
+            <div class="label">Last round</div>
+            <div class="value" id="kpi-last">–</div>
+            <div class="sub" id="kpi-last-sub"></div>
+        </div>
+        <div class="card kpi">
+            <div class="label">Fights won</div>
+            <div class="value" id="kpi-won">–</div>
+            <div class="sub" id="kpi-won-sub"></div>
+        </div>
+        <div class="card kpi">
+            <div class="label">Prize money</div>
+            <div class="value" id="kpi-money">–</div>
+            <div class="sub">without Mom's share</div>
+        </div>
+    </section>
+
+    <section class="card" style="margin-bottom: 12px">
+        <h2>Rematch rounds</h2>
+        <div id="rounds"></div>
+        <div class="note">The bot only goes on a round if a trainer, gift, phone number or berry is waiting, so a scheduled
+            time without anything to do has no entry. Turn rounds on or off on the <a href="/dashboard/settings">Settings</a> page.</div>
+    </section>
+
+    <section class="card">
+        <div class="card-head">
+            <h2>All trainer fights</h2>
+            <div class="scope" id="filter">
+                <button data-filter="all" class="active" type="button">All</button>
+                <button data-filter="round" type="button">In rounds</button>
+                <button data-filter="other" type="button">Others</button>
+            </div>
+        </div>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                <tr>
+                    <th>Trainer</th>
+                    <th>Result</th>
+                    <th class="num">Prize</th>
+                    <th>When</th>
+                    <th>Where</th>
+                    <th id="profile-column" style="display: none">Profile</th>
+                    <th>Bot mode</th>
+                    <th class="num">Took</th>
+                </tr>
+                </thead>
+                <tbody id="fights"></tbody>
+            </table>
+        </div>
+    </section>
+</main>
+
+<script src="/static/dashboard-common.js"></script>
+<script>
+    initMenu("fights");
+
+    const POLL_INTERVAL_MS = 15000;
+    const dayFormat = new Intl.DateTimeFormat(undefined, {weekday: "long", day: "numeric", month: "long"});
+    const REASONS = {balls: "Few Poké Balls", money: "Few balls and little money"};
+    const RESULTS = {
+        done: ["done", "near", ""],
+        lost: ["lost a fight", "lost", "The bot ends a round after a lost fight."],
+        stopped: ["cut short", "warn", "The round did not get to its end: the bot mode was changed, the bot was closed, or it stopped with a problem."],
+        running: ["running", "", ""],
+    };
+    const EVENT_LABELS = {berry: "Picked", gift: "Received", number: "New contact", balls: "Bought", skipped: "Skipped", gap: "Not saved", undone: "Undone by a crash"};
+    let latest = null;
+    let filter = "all";
+
+    const money = value => `₽${numberFormat.format(value)}`;
+    const seconds = entry => (new Date(entry.end_time) - new Date(entry.start_time)) / 1000;
+    const plural = (count, word) => `${numberFormat.format(count)} ${word}${count === 1 ? "" : "s"}`;
+
+    /** A prize of `null` means that the bot could not read the money. */
+    const UNKNOWN_PRIZE = '<span class="muted" title="The bot could not read the money">unknown</span>';
+    const hasProfiles = () => (latest?.profiles || []).length > 1;
+
+    function outcomeBadge(fight) {
+        const won = fight.outcome === "Won";
+        return `<span class="badge ${won ? "near" : "lost"}">${won ? "won" : "lost"}</span>`;
+    }
+
+    function roundTitle(round) {
+        const scheduled = round.slot ? `${round.slot} round` : "Round";
+        return round.reason === "scheduled" ? scheduled : `${REASONS[round.reason]}${round.slot ? ` (${scheduled})` : ""}`;
+    }
+
+    /** "+₽96 (₽3,000 → ₽3,096)", or only where it started if the round was cut short. */
+    function change(before, after, format) {
+        if (after === null) return `${format(before)} at the start`;
+        const difference = after - before;
+        const sign = difference > 0 ? "+" : difference < 0 ? "−" : "±";
+        return `${sign}${format(Math.abs(difference))} <span class="muted">(${format(before)} → ${format(after)})</span>`;
+    }
+
+    function eventLines(events) {
+        return Object.entries(EVENT_LABELS).map(([kind, label]) => {
+            const texts = events.filter(event => event.kind === kind).map(event => event.text)
+                // "Berry (Route30)": the map as on the rest of the page.
+                .map(text => text.replace(/\((\w+)\)$/, (_, map) => `(${prettyMap(map)})`));
+            if (!texts.length) return "";
+            // The bot logs only a number for these.
+            const counted = {balls: ["Poké Ball", "Poké Balls"], gap: ["log entry", "log entries"], undone: ["log entry", "log entries"]}[kind];
+            const text = counted
+                ? texts.map(count => `${numberFormat.format(Number(count))} ${counted[Number(count) === 1 ? 0 : 1]}`).join(", ")
+                : texts.join(" · ");
+            return `<div class="round-line"><span class="muted">${label}</span><span>${escapeHtml(text)}</span></div>`;
+        }).join("");
+    }
+
+    function roundHtml(round) {
+        const [label, badge, tooltip] = RESULTS[round.result || "running"];
+        const fights = round.fights.map(fight => `
+            <div class="round-line">
+                <span>${outcomeBadge(fight)}</span>
+                <span>${escapeHtml(fight.trainer)} <span class="muted">${escapeHtml(prettyMap(fight.map))}</span>
+                    ${fight.prize_money ? `<strong class="prize">+${money(fight.prize_money)}</strong>` : fight.prize_money === null ? `Prize ${UNKNOWN_PRIZE}` : ""}</span>
+            </div>`).join("");
+        return `<div class="round">
+            <div class="round-head">
+                <strong>${escapeHtml(roundTitle(round))}</strong>
+                <span class="badge ${badge}" title="${escapeHtml(tooltip)}">${label}</span>
+                <span class="muted">${hourFormat.format(new Date(round.start_time))}${round.end_time ? `, took ${formatDuration(seconds(round))}` : ""} · game clock ${escapeHtml(round.game_time)} · ${escapeHtml(round.bot_mode)}${hasProfiles() ? ` · ${escapeHtml(round.profile)}` : ""}</span>
+            </div>
+            ${fights || '<div class="round-line"><span class="muted">Fights</span><span class="muted">none</span></div>'}
+            ${eventLines(round.events)}
+            <div class="round-line"><span class="muted">Money</span><span>${change(round.money_before, round.money_after, money)}</span></div>
+            <div class="round-line"><span class="muted">Balls</span><span>${change(round.balls_before, round.balls_after, value => numberFormat.format(value))}</span></div>
+        </div>`;
+    }
+
+    function renderRounds(rounds) {
+        const days = new Map();
+        for (const round of rounds) {
+            const day = dayFormat.format(new Date(round.start_time));
+            days.set(day, [...(days.get(day) || []), round]);
+        }
+        $("rounds").innerHTML = [...days].map(([day, entries]) => {
+            const fights = entries.flatMap(round => round.fights);
+            const won = fights.filter(fight => fight.outcome === "Won").length;
+            const lost = fights.length - won;
+            const prizes = fights.reduce((sum, fight) => sum + fight.prize_money, 0);
+            return `<h3 class="round-day">${escapeHtml(day)} <span class="muted">${plural(entries.length, "round")} · ${won} won${lost ? ` · ${lost} lost` : ""} · ${money(prizes)}</span></h3>
+                <div class="rounds">${entries.map(roundHtml).join("")}</div>`;
+        }).join("") || `<div class="empty">No rounds logged yet. The log starts with the first round after the bot's update.</div>`;
+    }
+
+    function renderFights(fights) {
+        const shown = fights.filter(fight => filter === "all" || (filter === "round") === (fight.round_id !== null));
+        $("fights").innerHTML = shown.map(fight => `<tr>
+            <td>${escapeHtml(fight.trainer)}</td>
+            <td>${outcomeBadge(fight)}</td>
+            <td class="num">${fight.prize_money ? money(fight.prize_money) : fight.prize_money === null ? UNKNOWN_PRIZE : ""}</td>
+            <td>${escapeHtml(dateTimeFormat.format(new Date(fight.start_time)))}</td>
+            <td>${escapeHtml(prettyMap(fight.map))}</td>
+            <td${hasProfiles() ? "" : ' style="display: none"'}>${escapeHtml(fight.profile)}</td>
+            <td>${escapeHtml(fight.bot_mode)}${fight.round_id !== null ? ' <span class="muted">(round)</span>' : ""}</td>
+            <td class="num">${formatDuration(seconds(fight))}</td>
+        </tr>`).join("") || `<tr><td colspan="8" class="empty">No trainer fights logged${filter === "all" ? " yet" : " here"}.</td></tr>`;
+    }
+
+    function renderTotals(data) {
+        const today = new Date().toDateString();
+        const rounds = data.rounds.filter(round => new Date(round.start_time).toDateString() === today);
+        const last = data.rounds[0];
+        const {won, lost, prize_money: prizes} = data.totals;
+        $("kpi-today").textContent = numberFormat.format(rounds.length);
+        $("kpi-today-sub").textContent = `${numberFormat.format(data.totals.rounds)} in total`;
+        $("kpi-last").textContent = last ? ago(last.start_time) : "–";
+        $("kpi-last-sub").textContent = last ? `${roundTitle(last)}, ${plural(last.fights.length, "fight")}` : "";
+        $("kpi-won").textContent = won + lost ? `${numberFormat.format(won)} / ${numberFormat.format(won + lost)}` : "–";
+        $("kpi-won-sub").textContent = lost ? `${numberFormat.format(lost)} lost` : "";
+        $("kpi-money").textContent = money(prizes);
+    }
+
+    function renderProfilePicker(data) {
+        const picker = $("profile-picker");
+        picker.style.display = hasProfiles() ? "" : "none";
+        const signature = JSON.stringify(data.profiles);
+        // Not on every refresh, which would close the menu while it is open.
+        if (picker.dataset.signature !== signature) {
+            picker.innerHTML = [["", "All profiles"], ...(data.profiles || []).map(name => [name, name])]
+                .map(([value, label]) => `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`).join("");
+            picker.dataset.signature = signature;
+        }
+        picker.value = data.selected_profile || "";
+    }
+
+    function dataUrl() {
+        const profile = new URLSearchParams(location.search).get("profile");
+        const url = withGame("/dashboard_fights");
+        return profile ? `${url}${url.includes("?") ? "&" : "?"}profile=${encodeURIComponent(profile)}` : url;
+    }
+
+    function render(data) {
+        latest = data;
+        $("profile").textContent = data.profile ? `· ${data.profile}` : "";
+        renderGamePicker(data, "All games", refresh);
+        renderProfilePicker(data);
+        $("profile-column").style.display = hasProfiles() ? "" : "none";
+        renderNoDatabaseNote(data);
+        renderTotals(data);
+        renderRounds(data.rounds);
+        renderFights(data.fights);
+        $("status-dot").className = data.stale ? "dot idle" : "dot live";
+        $("status-text").title = "";
+        $("status-text").textContent = `Updated ${timeFormat.format(new Date(data.generated_at))}${data.stale ? " · database busy, showing previous data" : ""}`;
+    }
+
+    async function refresh() {
+        try {
+            const response = await fetch(dataUrl(), {cache: "no-store"});
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            render(await response.json());
+        } catch (error) {
+            $("status-dot").className = "dot error";
+            $("status-text").textContent = "Fights not loaded";
+            $("status-text").title = error.message;
+        }
+    }
+
+    $("filter").querySelectorAll("button").forEach(button => button.addEventListener("click", () => {
+        filter = button.dataset.filter;
+        $("filter").querySelectorAll("button").forEach(b => b.classList.toggle("active", b === button));
+        if (latest) renderFights(latest.fights);
+    }));
+    $("profile-picker").addEventListener("change", event => {
+        const url = new URL(location.href);
+        if (event.target.value) url.searchParams.set("profile", event.target.value); else url.searchParams.delete("profile");
+        history.replaceState(null, "", url);
+        refresh();
+    });
+    // Nothing is asked for while the tab is hidden; it catches up as soon as it is shown again.
+    setInterval(() => { if (!document.hidden) refresh(); }, POLL_INTERVAL_MS);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+    refresh();
+</script>
+</body>
+</html>

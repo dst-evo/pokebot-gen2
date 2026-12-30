@@ -8,10 +8,12 @@ import math
 import sqlite3
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from random import Random
 
-from modules.web.dashboard import DashboardData, _phase_length_distribution
+from modules.web.dashboard import DashboardData, _decode, _name_and_dvs, _phase_length_distribution
 
 CYNDAQUIL = 155
 
@@ -27,6 +29,8 @@ def party_struct(species_id: int, dv_bytes: bytes, level: int = 5) -> bytes:
 class TestDashboardData(unittest.TestCase):
     def setUp(self):
         self._directory = tempfile.TemporaryDirectory()
+        # Not in tearDown(), which comes before the other cleanups: Windows can't delete a database that is open.
+        self.addCleanup(self._directory.cleanup)
         self.database_path = Path(self._directory.name) / "stats.db"
         connection = sqlite3.connect(self.database_path)
         connection.executescript("""
@@ -66,9 +70,6 @@ class TestDashboardData(unittest.TestCase):
         )
         connection.commit()
         connection.close()
-
-    def tearDown(self):
-        self._directory.cleanup()
 
     def test_status(self):
         data = DashboardData(self.database_path, "test").status()
@@ -118,6 +119,72 @@ class TestDashboardData(unittest.TestCase):
         self.assertNotIn("records", data)
         # All-time records are on the history page. Shinies do not count as 'closest to shiny' there either.
         self.assertEqual(dashboard.history()["records"]["closest_to_shiny"]["shiny_value"], 1)
+
+    def add_encounters(self, connection, ids, random):
+        species = (CYNDAQUIL, 16, 19, 201)  # with Unown, whose letter comes from its DVs
+        connection.executemany(
+            "INSERT INTO encounters (encounter_id, shiny_phase_id, encounter_time, map, bot_mode, type, data) "
+            "VALUES (?, ?, ?, 'ROUTE_29', 'Spin', 'land', ?)",
+            [
+                (
+                    index,
+                    1 + index // 150,
+                    str(self.start + timedelta(minutes=index + 1)),
+                    party_struct(random.choice(species), random.randbytes(2)),
+                )
+                for index in ids
+            ],
+        )
+        connection.commit()
+
+    def assert_same_as_read_from_scratch(self, dashboard):
+        def without_times(value):
+            if isinstance(value, dict):
+                return {k: without_times(v) for k, v in value.items() if k not in ("generated_at", "duration_seconds")}
+            return [without_times(entry) for entry in value] if isinstance(value, list) else value
+
+        for page in ("history", "snapshot"):
+            with self.subTest(page=page):
+                fresh = getattr(DashboardData(self.database_path, "test"), page)()
+                self.assertEqual(without_times(fresh), without_times(getattr(dashboard, page)()))
+
+    def test_added_up_encounters_match_a_full_read(self):
+        random = Random(1)
+        dashboard = DashboardData(self.database_path, "test")
+        connection = sqlite3.connect(self.database_path)
+        self.addCleanup(connection.close)
+        for first, last in ((100, 150), (150, 151), (151, 500)):
+            self.add_encounters(connection, range(first, last), random)
+            self.assert_same_as_read_from_scratch(dashboard)
+        # An outcome that is written later, by another connection.
+        connection.execute("UPDATE encounters SET outcome = 7 WHERE encounter_id = 499")
+        connection.commit()
+        self.assert_same_as_read_from_scratch(dashboard)
+        # Reset statistics, and by the next look there are more encounters than before.
+        connection.execute("DELETE FROM encounters")
+        self.start += timedelta(seconds=30)
+        self.add_encounters(connection, range(0, 600), random)
+        self.assert_same_as_read_from_scratch(dashboard)
+
+    def test_the_short_way_to_read_a_pokemon_gives_the_same_values(self):
+        random = Random(2)
+        for species_id in range(256):
+            data = party_struct(species_id, random.randbytes(2))
+            with self.subTest(species_id=species_id):
+                try:
+                    pokemon = _decode(data)
+                    expected = (pokemon.species_name_for_stats, pokemon.dvs)
+                except Exception as error:
+                    with self.assertRaises(type(error)):
+                        _name_and_dvs(data)
+                else:
+                    self.assertEqual(expected, _name_and_dvs(data))
+
+    def test_the_status_bar_does_not_wait_for_the_history(self):
+        dashboard = DashboardData(self.database_path, "test")
+        with dashboard._lock, ThreadPoolExecutor(1) as executor:
+            status = executor.submit(dashboard.status).result(timeout=5)
+        self.assertIsNotNone(status["last_encounter"])
 
     def test_history(self):
         data = DashboardData(self.database_path, "test").history()
@@ -236,7 +303,6 @@ class TestPhaseRecords(unittest.TestCase):
     """Phase records are added up as encounters come in; clearing the phase moves its start forward."""
 
     setUp = TestDashboardData.setUp
-    tearDown = TestDashboardData.tearDown
 
     def write(self, sql: str, *parameters):
         import os
@@ -324,7 +390,6 @@ class TestRemovedEncounters(unittest.TestCase):
     """Once the encounters it has read are removed (e.g. the stats were reset), the dashboard starts over."""
 
     setUp = TestDashboardData.setUp
-    tearDown = TestDashboardData.tearDown
     write = TestPhaseRecords.write
     add_encounter = TestPhaseRecords.add_encounter
 

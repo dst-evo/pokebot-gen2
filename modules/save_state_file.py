@@ -15,10 +15,27 @@ from pathlib import Path
 from typing import BinaryIO
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+STATE_CHUNK = b"gbAs"
+# The bot's own chunk: the game's save (SRAM) at the time of the state, which mGBA's Game Boy states don't contain.
+SAVE_CHUNK = b"gbSv"
 
 
 class SaveStateError(Exception):
     pass
+
+
+def _chunk_from_png(content: bytes, wanted: bytes) -> bytes | None:
+    position = len(PNG_SIGNATURE)
+    while position + 8 <= len(content):
+        length = int.from_bytes(content[position : position + 4], "big")
+        if content[position + 4 : position + 8] == wanted:
+            try:
+                return zlib.decompress(content[position + 8 : position + 8 + length])
+            except zlib.error as error:
+                raise SaveStateError(f"The save state in this file is damaged ({error}).") from error
+        # Length, type, data and the CRC that follows it.
+        position += 12 + length
+    return None
 
 
 def state_from_png(content: bytes) -> bytes | None:
@@ -27,18 +44,31 @@ def state_from_png(content: bytes) -> bytes | None:
              `None` if the picture has no such chunk.
     :raises SaveStateError: if the chunk is there but can't be decompressed.
     """
-    position = len(PNG_SIGNATURE)
-    while position + 8 <= len(content):
-        length = int.from_bytes(content[position : position + 4], "big")
-        kind = content[position + 4 : position + 8]
-        if kind == b"gbAs":
-            try:
-                return zlib.decompress(content[position + 8 : position + 8 + length])
-            except zlib.error as error:
-                raise SaveStateError(f"The save state in this file is damaged ({error}).") from error
-        # Length, type, data and the CRC that follows it.
-        position += 12 + length
-    return None
+    return _chunk_from_png(content, STATE_CHUNK)
+
+
+def save_in_state_file(content: bytes) -> bytes | None:
+    """
+    :return: The game's save that belongs to the state in this file, or `None` if there is none in it (raw
+             states, those of mGBA, and those that the bot made before it kept both together.)
+    :raises SaveStateError: if it is there but damaged.
+    """
+    return _chunk_from_png(content, SAVE_CHUNK) if content.startswith(PNG_SIGNATURE) else None
+
+
+def has_save_in_state_file(file: Path) -> bool:
+    """:return: As `save_in_state_file()`, but without reading (or checking) the whole file."""
+    try:
+        with file.open("rb") as handle:
+            if handle.read(len(PNG_SIGNATURE)) != PNG_SIGNATURE:
+                return False
+            while len(header := handle.read(8)) == 8:
+                if header[4:8] == SAVE_CHUNK:
+                    return True
+                handle.seek(int.from_bytes(header[:4], "big") + 4, 1)
+    except OSError:
+        pass
+    return False
 
 
 def emulator_state(content: bytes) -> bytes:

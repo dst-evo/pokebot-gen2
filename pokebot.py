@@ -138,7 +138,10 @@ def parse_arguments(bot_mode_names: list[str]) -> StartupSettings:
     preselected_profile: Profile | None = None
     if args.profile:
         if (PROFILES_DIRECTORY / args.profile / "metadata.yml").is_file():
-            preselected_profile = load_profile_by_name(args.profile)
+            try:
+                preselected_profile = load_profile_by_name(args.profile)
+            except (ProfileRomMissing, InvalidROMError, RuntimeError) as error:
+                parser.exit(1, f"The profile '{args.profile}' cannot be started: {error}\n")
         else:
             message = f"There is no profile called '{args.profile}'. {describe_profile_names()}"
             if args.headless:
@@ -192,7 +195,9 @@ if __name__ == "__main__":
     from modules.main import main_loop
     from modules.modes import get_bot_mode_names
     from modules.plugins import load_plugins
-    from modules.profiles import PROFILES_DIRECTORY, Profile, load_profile_by_name
+    from modules.profiles import PROFILES_DIRECTORY, Profile, ProfileRomMissing, load_profile_by_name
+    from modules.roms import InvalidROMError
+    from modules.shutdown import request_stop, run_until_the_end, wait_until_finished
 
     register_exception_hook()
     load_plugins()
@@ -204,28 +209,31 @@ if __name__ == "__main__":
         import win32api
 
         def win32_signal_handler(signal_type):
+            # Windows calls this in a thread of its own, and ends the process soon after it returns.
             if signal_type == 2 and context.emulator is not None:
-                context.emulator.shutdown()
+                request_stop()
+                wait_until_finished(5)
 
         win32api.SetConsoleCtrlHandler(win32_signal_handler, True)
 
     # SIGTERM is what service managers (systemd, Docker, ...) send to stop the bot. By default,
     # Python would just die without saving the emulator state, so we shut down the same way as
-    # when the window is closed. Python runs signal handlers in the main thread in between two
-    # bytecode instructions, so this never happens in the middle of emulating a frame.
-    # `sys.exit()` is not an option here because it would wait for the (non-daemon) HTTP server
-    # thread to end before running the atexit handlers, i.e. forever.
+    # when the window is closed. Python runs signal handlers in between two instructions of whatever
+    # the main thread is doing, such as writing a save state. So the handler only asks the main loop to end.
     def sigterm_handler(signal_number, stack_frame):
-        # Ignore repeated SIGTERMs so they can't interrupt writing the save state.
-        signal.signal(signal.SIGTERM, signal.SIG_IGN)
-        if context.emulator is not None:
-            context.emulator.shutdown()
-            context.emulator = None
-        sys.stdout.flush()
-        sys.stderr.flush()
-        os._exit(0)
+        if context.emulator is None:
+            # Nothing has been started that would have to be saved.
+            os._exit(0)
+        request_stop()
+
+    # The same for Ctrl+C, once a game runs.
+    def sigint_handler(signal_number, stack_frame):
+        if context.emulator is None:
+            raise KeyboardInterrupt
+        request_stop()
 
     signal.signal(signal.SIGTERM, sigterm_handler)
+    signal.signal(signal.SIGINT, sigint_handler)
 
     def confirm_update() -> None:
         if can_update_and_install_dependencies and not getattr(sys, "frozen", False):
@@ -296,6 +304,10 @@ if __name__ == "__main__":
             bot_mode, emulation_speed = last_run.bot_mode, last_run.emulation_speed
             speed_text = "unthrottled" if emulation_speed == 0 else f"{emulation_speed}x"
             console.print(f"Resuming [cyan]{bot_mode}[/] mode at [cyan]{speed_text}[/] (last used with this profile).")
+            context.hand_back_to, context.stopped = last_run.hand_back, last_run.stopped
+            if last_run.stopped is not None:
+                context.message = last_run.stopped.reason
+                console.print(f"The bot had stopped by itself: {last_run.stopped.reason}", style="yellow", markup=False)
         elif last_run is not None:
             console.print(
                 f"[yellow]Can't resume mode '{last_run.bot_mode}' (not available for {profile.rom.game_name}), "
@@ -319,4 +331,4 @@ if __name__ == "__main__":
         debug.enabled = True
 
     gui.run_profile()
-    main_loop()
+    run_until_the_end(main_loop, before_exit=on_exit)

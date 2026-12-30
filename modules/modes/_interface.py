@@ -52,6 +52,16 @@ class BotMode:
     # A mode may require the player to regain control before another mode takes over.
     manual_handoff_reason: str | None = None
 
+    # Whether this mode could simply start again where the player stands now, e.g. not on the way to a shop.
+    # Otherwise the position is not noted for a restart after a crash (see `modules/recovery.py`.)
+    can_resume_from_here = True
+
+    # Whether this mode may simply start again after an unexpected error, if the player stands free at the hunting spot.
+    may_restart_after_error = False
+
+    # Set this while the mode waits on purpose for something that can take long, such as the next day.
+    is_waiting = False
+
     def on_start(self) -> None:
         """Validate a newly selected mode before any listener can schedule game inputs."""
         pass
@@ -75,7 +85,7 @@ class BotMode:
         """
         raise NotImplementedError
 
-    def on_battle_started(self, encounter: "EncounterInfo | None") -> "BattleAction | BattleStrategy | None":
+    def on_battle_started(self, encounter: "EncounterInfo | None") -> "BattleAction | None":
         """
         This is called when a battle starts, i.e. a wild Pokémon is encountered or a trainer
         battle commenced.
@@ -92,8 +102,6 @@ class BotMode:
                  - `BattleAction.Catch` will attempt to catch the encounter, unless it is a trainer.
                  - `BattleAction.CustomAction` will prevent the BattleListener from doing
                    anything and instead pass all in-battle frames on to the mode's `run()` method.
-                 - an object instance of a `BattleStrategy` will attempt to battle the encounter/trainer
-                   with that strategy.
         """
         return None
 
@@ -235,6 +243,10 @@ class BotMode:
 
 class BotModeError(Exception):
     pass
+
+
+class StuckError(BotModeError):
+    """The game does not get any further, although nothing in particular is wrong. Starting the mode again may help."""
 
 
 @dataclass

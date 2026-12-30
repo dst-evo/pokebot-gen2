@@ -19,6 +19,7 @@ from modules.context import context
 from modules.gui.debug_tabs import EmulatorTab
 from modules.gui.emulator_controls import DebugEmulatorControls, EmulatorControls
 from modules.gui.scaling import get_integer_ui_scale, scaled
+from modules.shutdown import is_stop_requested
 from modules.sprites import generate_placeholder_image
 from modules.version import pokebot_name, pokebot_version
 
@@ -82,7 +83,8 @@ class EmulatorScreen:
 
             if language.startswith("fr_"):
                 app_name = "Un bot qui joue à Pokémon"
-        except:
+        except (AttributeError, KeyError, ValueError):
+            # The system has no language set, or one that Python does not know.
             pass
 
         self.window.title(f"{context.profile.path.name} | {app_name} {pokebot_version}")
@@ -117,7 +119,7 @@ class EmulatorScreen:
             context.emulator._performance_tracker.track_render()
 
         previous_step = self._current_step
-        while self._stepping_mode and previous_step == self._current_step:
+        while self._stepping_mode and previous_step == self._current_step and not is_stop_requested():
             self.window.update_idletasks()
             self.window.update()
             time.sleep(1 / 60)

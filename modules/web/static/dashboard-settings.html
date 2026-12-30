@@ -473,36 +473,28 @@
 
     // --- The one restart offer ----------------------------------------------------------------
 
-    const restartNeeds = new Set();   // "bot", and "dashboard" once the Bot API was switched
+    let restartNeeded = false;
 
-    function needRestart(what = "bot", path = "") {
+    function needRestart(path = "") {
         if (!concernsRunningBot(path)) return;
-        restartNeeds.add("bot");
-        if (what === "dashboard") restartNeeds.add("dashboard");
+        restartNeeded = true;
         renderRestartBar();
     }
 
     function renderRestartBar() {
-        if (!restartNeeds.size) {
+        if (!restartNeeded) {
             $("restart-bar").style.display = "none";
             return;
         }
-        const both = restartNeeds.has("dashboard");
-        $("restart-text").textContent = both
-            ? "Saved. The bot, and then this dashboard, use the new settings once they have restarted."
-            : "Saved. The bot uses the new settings from its next start.";
-        $("restart-now").textContent = both ? "Restart the bot and the dashboard" : "Restart the bot now";
+        $("restart-text").textContent = "Saved. The bot uses the new settings from its next start.";
+        $("restart-now").textContent = "Restart the bot now";
         $("restart-now").style.display = status.systemd ? "" : "none";
         $("restart-bar").style.display = "";
     }
 
     async function restartNow() {
-        if (restartNeeds.has("dashboard")) {
-            await restartBotAndDashboard();
-            return;
-        }
         if (await restartBot("restart-message", "The settings you saved are read when the bot starts.")) {
-            restartNeeds.clear();
+            restartNeeded = false;
             renderRestartBar();
         }
     }
@@ -788,7 +780,7 @@
                 const result = await settingsRequest(`settings/${group}`, {values});
                 const applies = typeof form.applies === "function" ? form.applies(result.path) : form.applies;
                 showMessage(`${group}-message`, "ok", `Saved in ${result.path}. ${applies}`.trim());
-                if (form.restart) needRestart(form.restart, result.path);
+                if (form.restart) needRestart(result.path);
             } catch (error) {
                 showMessage(`${group}-message`, "error", error.message);
                 form.update();
@@ -845,30 +837,6 @@
         $("http-address").textContent = `${values["http_server.ip"]}:${values["http_server.port"]}`;
     }
 
-    async function restartBotAndDashboard() {
-        if (!await restartBot("restart-message", "The bot starts or stops its HTTP server when it starts.")) return;
-        showMessage("restart-message", "warn", "The dashboard is restarting, so it finds the bot's HTTP server. This page reloads…");
-        try {
-            await controlRequest("service/pokebot-dashboard/restart", {});
-        } catch (error) {
-            if (!isLostReply(error)) {
-                showMessage("restart-message", "error", error.message);
-                return;
-            }
-        }
-        const started = Date.now();
-        await sleep(3000);
-        while (Date.now() - started < 60000) {
-            try {
-                if ((await fetch("/dashboard_about", {cache: "no-store"})).ok) { location.reload(); return; }
-            } catch (error) {
-                // Still restarting.
-            }
-            await sleep(1500);
-        }
-        showMessageHtml("restart-message", "error", `The dashboard hasn't come back. See the ${serviceLogLink("pokebot-dashboard")}.`);
-    }
-
     async function refreshObsWarning() {
         try {
             const obs = await settingsRequest("settings/obs");
@@ -883,23 +851,22 @@
 
     function initForms() {
         makeForm("http_server", {
-            applies: path => concernsRunningBot(path) ? "Restart the bot and then the dashboard to use it." : appliesAtStart(path),
             onUpdate: updateBotApi,
-            restart: "dashboard",
+            restart: true,
         });
         makeForm("catch_block", {
             applies: "The bot uses it from the next encounter on.",
             special: {block_list: {get: () => blockList, set: value => { blockList = [...(value || [])]; renderBlockList(); }}},
         });
-        makeForm("discord", {restart: "bot"});
-        makeForm("battle", {restart: "bot"});
-        makeForm("clock", {restart: "bot"});
-        makeForm("breeding", {restart: "bot"});
-        makeForm("safari", {restart: "bot"});
-        makeForm("bug_contest", {restart: "bot"});
-        makeForm("money_maker", {restart: "bot"});
-        makeForm("rematch", {restart: "bot"});
-        makeForm("logging", {restart: "bot"});
+        makeForm("discord", {restart: true});
+        makeForm("battle", {restart: true});
+        makeForm("clock", {restart: true});
+        makeForm("breeding", {restart: true});
+        makeForm("safari", {restart: true});
+        makeForm("bug_contest", {restart: true});
+        makeForm("money_maker", {restart: true});
+        makeForm("rematch", {restart: true});
+        makeForm("logging", {restart: true});
         $("block-add").addEventListener("click", addToBlockList);
         $("block-add-name").addEventListener("keydown", event => {
             if (event.key === "Enter") { event.preventDefault(); addToBlockList(); }
@@ -1047,7 +1014,7 @@
             await openFile(name, scope);
             showMessage("file-message", warnings ? "warn" : "ok",
                 `Saved${data.backup ? " (the old version is kept as a backup)" : ""}. ${appliesAtStart(savedPath)}${warnings}`);
-            needRestart(name === "http.yml" ? "dashboard" : "bot", savedPath);
+            needRestart(savedPath);
         } catch (error) {
             showMessage("file-message", "error", error.message);
             updateFileButtons();
@@ -1062,7 +1029,7 @@
             await refreshStatus();
             await openFile(name, "shared");
             showMessage("file-message", "ok", "Removed (kept as a backup). The profile uses the shared file again from the next restart.");
-            needRestart(name === "http.yml" ? "dashboard" : "bot", `profiles/${status.profile}/${name}`);
+            needRestart(`profiles/${status.profile}/${name}`);
         } catch (error) {
             showMessage("file-message", "error", error.message);
         }

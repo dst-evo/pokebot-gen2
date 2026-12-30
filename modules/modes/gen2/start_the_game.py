@@ -27,6 +27,7 @@ from typing import Callable, Generator
 from modules.battle_state import EncounterType
 from modules.console import console
 from modules.context import context
+from modules.durable_files import write_atomically
 from modules.encounter import EncounterInfo, handle_encounter
 from modules.map_gb import Direction, MapKey, NoPathFound, PathNode, find_path, get_current_position, get_gb_map
 from modules.memory import game_has_started, get_event_flag, read_symbol
@@ -257,7 +258,7 @@ class Gen2StartTheGameMode(BotMode):
     @staticmethod
     def _remember_progress() -> str:
         signature = checkpoint(context.emulator.read_save_data(), read_symbol("wPlayerID", size=2))
-        (context.profile.path / STORY_MARKER).write_text(signature, encoding="utf-8")
+        write_atomically(context.profile.path / STORY_MARKER, signature)
         return signature
 
     def on_game_saved(self) -> None:
@@ -464,7 +465,7 @@ class Gen2StartTheGameMode(BotMode):
     @staticmethod
     def _remember_new_game() -> None:
         identity = player_identity(read_symbol("wGameData", size=PLAYER_DATA_SIZE))
-        (context.profile.path / NEW_GAME_MARKER).write_text(identity, encoding="utf-8")
+        write_atomically(context.profile.path / NEW_GAME_MARKER, identity)
 
     def _go_to_elm(self) -> Generator:
         if get_scene("wPlayersHouse1FSceneID") == SCENE_PLAYERSHOUSE1F_MEET_MOM:
@@ -486,7 +487,7 @@ class Gen2StartTheGameMode(BotMode):
 
         if context.config.new_game.shiny_starter:
             signature = yield from self._save()
-            self._soft_reset_marker().write_text(signature, encoding="utf-8")
+            write_atomically(self._soft_reset_marker(), signature)
             first_attempt = True
             while context.bot_mode != "Manual":
                 if not first_attempt:

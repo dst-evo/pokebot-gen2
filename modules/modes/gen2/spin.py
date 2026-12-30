@@ -11,6 +11,7 @@ from ._partner import BALLS_PER_PIDGEY, Partner
 from ._party import get_party
 from ._pokecenter import ensure_box_space
 from ._rematch import UsesRematchRound
+from ._rest import Rest
 from ._storage import has_space_for_pokemon
 from ._util import (
     WATER_COLLISIONS,
@@ -115,6 +116,8 @@ class Gen2SpinMode(UsesRematchRound, BotMode):
     also catches a Pidgey and trains it (see `_partner.py`.)
     """
 
+    may_restart_after_error = True
+
     @staticmethod
     def name() -> str:
         return "Spin"
@@ -129,6 +132,7 @@ class Gen2SpinMode(UsesRematchRound, BotMode):
     def __init__(self):
         super().__init__()
         self._partner = Partner()
+        self._rest: Rest | None = None
         self.catch_ball_limit: int | None = None
 
     @property
@@ -151,9 +155,10 @@ class Gen2SpinMode(UsesRematchRound, BotMode):
             raise BotModeError("You need at least one Pokémon in your party to hunt for wild encounters.")
 
         yield from self._wait_until_player_can_move()
-        spot_map, spot_coordinates = get_current_position()
-        self.rematch_round.set_up(spot_map)
+        spot_map, spot_coordinates = self.hunting_spot = get_current_position()
+        yield from self.rematch_round.set_up(spot_map)
         self._partner.set_up(spot_map, self.rematch_round.enabled)
+        self._rest = Rest(spot_map, spot_coordinates)
 
         while True:
             if self.rematch_round.wants_to_start():
@@ -161,6 +166,8 @@ class Gen2SpinMode(UsesRematchRound, BotMode):
             elif (step := self._partner.next_step()) is not None:
                 yield from step
                 yield from travel_to_location(spot_map, spot_coordinates)
+            elif self._rest.is_needed():
+                yield from self._rest.take()
 
             yield from ensure_box_space((spot_map, spot_coordinates))
             yield from self._wait_until_player_can_move()
@@ -185,7 +192,10 @@ class Gen2SpinMode(UsesRematchRound, BotMode):
 
     def _should_leave_spot(self) -> bool:
         return (
-            not has_space_for_pokemon() or self.rematch_round.wants_to_start() or self._partner.next_step() is not None
+            not has_space_for_pokemon()
+            or self.rematch_round.wants_to_start()
+            or self._partner.next_step() is not None
+            or self._rest.is_needed()
         )
 
     @staticmethod

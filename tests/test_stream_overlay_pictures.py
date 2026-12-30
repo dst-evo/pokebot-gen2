@@ -33,6 +33,7 @@ from modules.stream_overlay import (
     OverlayPictures,
     empty_overlay,
     find_browser,
+    process_tree_memory,
     remove_abandoned_folders,
 )
 
@@ -120,6 +121,72 @@ class TestFailures(unittest.TestCase):
             pictures.stop()
         self.assertIn("The browser ended.", pictures.problem)
         self.assertIs(first, pictures.latest)
+
+    def test_a_browser_that_needs_more_and_more_memory_is_replaced(self):
+        browsers = []
+
+        class GrowingBrowser:
+            def __init__(self, *_):
+                browsers.append(self)
+                # Falls first, as it does once the page has loaded.
+                self.samples = iter([(1300, 12), (1200, 11), (2100, 11), None, (2201, 11)])
+                self.closed = False
+
+            def take_picture(self):
+                return b"picture %d" % len(browsers)
+
+            def memory(self):
+                return next(self.samples)
+
+            def close(self):
+                self.closed = True
+
+        pictures = OverlayPictures("browser", "http://127.0.0.1:1/", 1280, 720)
+        self.addCleanup(pictures.stop)
+        with (
+            mock.patch.object(stream_overlay, "Browser", GrowingBrowser),
+            mock.patch.object(stream_overlay, "PICTURE_INTERVAL_SECONDS", 0.01),
+            mock.patch.object(stream_overlay, "MEMORY_CHECK_SECONDS", 0.01),
+            mock.patch.object(stream_overlay, "RETRY_DELAYS", (0.05,)),
+            mock.patch.object(stream_overlay, "console") as console,
+        ):
+            pictures.start()
+            self.assertTrue(wait_for(lambda: len(browsers) >= 2 and pictures.latest != b"picture 1"))
+            pictures.stop()
+        self.assertTrue(browsers[0].closed)
+        self.assertIn("memory has grown from 1200 to 2201 MB", console.print.call_args_list[0].args[0])
+        self.assertGreaterEqual(pictures.status()["browser_restarts"], 1)
+
+    def test_an_unexpected_error_does_not_end_the_thread(self):
+        pictures = OverlayPictures("browser", "http://127.0.0.1:1/", 1280, 720)
+        self.addCleanup(pictures.stop)
+        with (
+            mock.patch.object(stream_overlay, "Browser", side_effect=TypeError("surprise")),
+            mock.patch.object(stream_overlay, "RETRY_DELAYS", (0.05,)),
+            mock.patch.object(stream_overlay, "console") as console,
+        ):
+            pictures.start()
+            self.assertTrue(wait_for(lambda: console.print.call_count >= 2))
+            pictures.stop()
+        self.assertIn("TypeError: surprise", pictures.problem)
+
+
+@unittest.skipUnless(Path("/proc/self/statm").exists(), "only Linux has /proc")
+class TestMemory(unittest.TestCase):
+    def test_all_descendants_count(self):
+        script = "import subprocess, sys; print(flush=True) or subprocess.run(['sleep', '30'])"
+        parent = subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE, start_new_session=True)
+        self.addCleanup(parent.stdout.close)
+        self.addCleanup(parent.wait)
+        self.addCleanup(os.killpg, parent.pid, signal.SIGKILL)
+        parent.stdout.readline()
+        self.assertTrue(wait_for(lambda: process_tree_memory(parent.pid)[1] == 2))
+        self.assertGreater(process_tree_memory(parent.pid)[0], 5)
+
+    def test_an_ended_process_has_none(self):
+        ended = subprocess.Popen(["true"])
+        ended.wait()
+        self.assertIsNone(process_tree_memory(ended.pid))
 
 
 @unittest.skipUnless(BROWSER, "Chromium is not installed")

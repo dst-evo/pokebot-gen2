@@ -2,10 +2,10 @@ import random
 from typing import Generator
 
 from modules.context import context
-from modules.files import get_rng_state_history, save_rng_state_history
 from modules.map_gb import Coordinates, Direction, MapKey, get_current_position
 from modules.memory import game_has_started, read_symbol
 from modules.modes._interface import BotModeError
+from modules.rng_history import rng_history
 from ._navigation import get_facing_direction
 from ._pokecenter import ensure_box_space
 from ._storage import assert_space_for_pokemon, has_space_for_pokemon
@@ -143,19 +143,18 @@ def wait_for_unique_rng_state() -> Generator:
     waiting one more frame moves it to a new state.
 
     This is the same approach as `wait_for_unique_rng_value()` in Gen 3: the states that resets
-    started from are stored in the profile's `soft_reset_frames.json`, and the bot waits until
+    started from are stored in the profile's `soft_reset_frames.bin`, and the bot waits until
     the current state is not one of them.
     """
-    rng_history = get_rng_state_history()
-    if len(rng_history) >= MAX_RNG_HISTORY_SIZE:
-        rng_history = set()
+    history = rng_history(context.profile.path)
+    if len(history) >= MAX_RNG_HISTORY_SIZE:
+        history.start_over()
 
     context.message = "Waiting for a unique frame before continuing..."
     rng_state = get_rng_state()
-    while rng_state in rng_history:
+    while rng_state in history:
         yield
         rng_state = get_rng_state()
     context.message = ""
 
-    rng_history.add(rng_state)
-    save_rng_state_history(rng_history)
+    history.add(rng_state)

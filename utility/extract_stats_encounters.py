@@ -15,7 +15,7 @@ from modules.console import console
 from modules.battle_state import BattleOutcome
 from modules.game import set_rom
 from modules.modes import get_bot_mode_names
-from modules.profiles import load_profile_by_name
+from modules.profiles import ProfileRomMissing, load_profile_by_name
 from modules.runtime import get_base_path
 from modules.stats import Encounter
 from modules.stats_paths import stats_database_path
@@ -217,7 +217,10 @@ if __name__ == "__main__":
             f"Profile `{args.profile}` does not contain a `stats.db` file. Maybe it hasn't experienced any encounters yet? Or maybe it's a very old profile that has not been converted to the new format? (Just try running the profile and generating one encounter.)",
         )
 
-    profile = load_profile_by_name(args.profile)
+    try:
+        profile = load_profile_by_name(args.profile)
+    except ProfileRomMissing as error:
+        fail(str(error))
     set_rom(profile.rom)
 
     # Exporting must not initialize or migrate the user's statistics database.

@@ -16,6 +16,7 @@ from modules.memory import GameState, game_has_started, get_game_state, read_sym
 from modules.modes._interface import BotMode, BotModeError
 from ._pokecenter import ensure_box_space
 from ._soft_reset import mash_button
+from ._progress import Deadline, look_at_screen
 from ._util import (
     TILE_CURSOR,
     assert_game_has_started,
@@ -88,6 +89,8 @@ class Gen1FishingMode(BotMode):
     top of the bag.) Wild Pokémon are handled by the battle listener, like in the Spin mode.
     """
 
+    may_restart_after_error = True
+
     handles_full_box = True
 
     @staticmethod
@@ -149,8 +152,10 @@ class Gen1FishingMode(BotMode):
 
     @staticmethod
     def _wait_until_player_can_move() -> Generator:
+        deadline = Deadline("waiting for the player to be in control again", look_at_screen)
         while get_game_state() != GameState.OVERWORLD or get_battle_mode() != 0 or is_script_running():
             context.emulator.reset_held_buttons()
+            deadline.on_frame()
             yield
 
     @staticmethod

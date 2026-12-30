@@ -218,7 +218,7 @@ class TestTurnOnRematchRound(unittest.TestCase):
 
         def open_on_a_full_disk(file, mode="r", *args, **kwargs):
             opened = real_open(file, mode, *args, **kwargs)
-            if "w" in mode:
+            if "w" in mode or "x" in mode:
                 opened.write = mock.Mock(side_effect=OSError(errno.ENOSPC, "No space left on device"))
             return opened
 

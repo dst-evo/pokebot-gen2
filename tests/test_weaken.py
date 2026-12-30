@@ -102,7 +102,7 @@ class WeakenTests(unittest.TestCase):
                 patch.object(_catch, "get_party_count", return_value=1),
                 patch.object(_catch, "get_current_box_count", return_value=0),
                 patch.object(_catch, "press_and_wait", press),
-                patch.object(_catch, "_send_out_next", send_out),
+                patch.object(_catch, "send_out_replacement", send_out),
                 patch.object(_catch, "_stop", return_value=()),
             ):
                 list(_catch.catch_wild_battle())

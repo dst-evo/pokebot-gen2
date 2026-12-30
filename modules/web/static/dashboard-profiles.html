@@ -287,18 +287,29 @@
     }
 
     function askLoad(profile, source, label, kind) {
+        const load = async extra => {
+            const result = await controlRequest("profiles/load", {name: profile.name, ...source, ...extra});
+            const kept = result.kept.length ? ` Kept: ${result.kept.join(", ")}.` : "";
+            await done(`Loaded ${result.source} into ${profile.name}. The bot starts in Manual mode.${kept}`);
+        };
         const running = profile.running || profile.active;
         openPopup(`Load into ${profile.name}`, `
             <p><strong>${escapeHtml(label)}</strong> becomes the current ${kind === "save" ? "save game" : "save state"} of
                <strong>${escapeHtml(profile.name)}</strong>.</p>
             <p>${kind === "save"
                 ? "The current save game and state are kept as <code>saves/…_before-load.sav</code> and <code>states/before-load_….ss1</code>. Without a state, the bot starts from this save game: it begins on the title screen and continues the game where it was saved."
-                : "The current state is kept as <code>states/before-load_….ss1</code>. The bot continues exactly where this state was made."}</p>
+                : "The current state and save game are kept as <code>states/before-load_….ss1</code> and <code>saves/…_before-load.sav</code>. The game continues exactly where this state was made, with the PC boxes from then."}
+                The bot starts in Manual mode, so you can look at it first.</p>
             ${running ? `<p class="message warn" style="display: block">The bot writes this profile's state when it stops. ${overview.systemd ? "If it is running, stop it on the Settings page first; this is refused while it runs." : "Close the bot before loading, and start it again afterwards."}</p>` : ""}`,
             [{label: "Load", kind: "primary", action: async () => {
-                const result = await controlRequest("profiles/load", {name: profile.name, ...source});
-                const kept = result.kept.length ? ` Kept: ${result.kept.join(", ")}.` : "";
-                await done(`Loaded ${result.source} into ${profile.name}.${kept}`);
+                try {
+                    await load({});
+                } catch (error) {
+                    // 428: there is no save game in this older state, so somebody has to agree first.
+                    if (error.status !== 428) throw error;
+                    openPopup(`Load into ${profile.name}`, `<p>${escapeHtml(error.message)}</p>`,
+                        [{label: "Load anyway", kind: "primary", action: () => load({without_save: true})}]);
+                }
             }}]);
     }
 

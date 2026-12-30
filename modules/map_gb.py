@@ -18,10 +18,11 @@ group is always 0 there (like in `modules/map_gen1.py`.)
 """
 
 import heapq
-from dataclasses import dataclass, field
+import time
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from functools import cache, cached_property
-from typing import Callable, Iterable
+from typing import Callable, Generator, Hashable, Iterable, TypeVar
 
 from modules.context import context
 from modules.game import get_symbol
@@ -83,7 +84,7 @@ class GbConnection:
     offset: int
 
 
-@dataclass
+@dataclass(frozen=True)
 class GbTile:
     type: TileType
     # Gen 2: the collision type (`COLL_*`); Gen 1: the tile ID that the game checks.
@@ -108,6 +109,15 @@ GEN2_OBSTACLE_SPRITES = frozenset({0x59, 0x5A})
 GEN2_BLOCKING_POKEMON_SPRITES = frozenset({0xF4, 0x33})
 # An object's event flag of -1: it is always there.
 NO_EVENT_FLAG = 0xFFFF
+
+
+@cache
+def _shared_tile(*args, **options) -> GbTile:
+    """
+    The maps of a longer search have over 100,000 tiles, but only about 50 different ones. With an object for each, Python's
+    garbage collector holds up the game for over 100 ms every now and then.
+    """
+    return GbTile(*args, **options)
 
 
 @dataclass(frozen=True)
@@ -137,6 +147,11 @@ def _closed_gate_tiles(key: MapKey) -> frozenset[Coordinates]:
     if gate is None or read_symbol(gate.scene_symbol, size=1)[0] != gate.closed_scene:
         return frozenset()
     return gate.tiles
+
+
+def closed_story_gates() -> frozenset[MapKey]:
+    """:return: The maps with a closed gate. Distances that were measured with other gates closed are out of date."""
+    return frozenset(key for key in GEN2_STORY_GATES if _closed_gate_tiles(key))
 
 
 def _event_flag_is_set(flag: int) -> bool:
@@ -395,7 +410,7 @@ def _load_gen2_map(key: MapKey) -> GbMap:
                 all_tiles_have_encounters and tile_type is TileType.Land and collision not in (0x23, 0x2B)
             )
             row.append(
-                GbTile(
+                _shared_tile(
                     tile_type,
                     collision,
                     has_encounters=has_encounters,
@@ -591,7 +606,7 @@ def _load_gen1_map(key: MapKey) -> GbMap:
                 and (tile_id, tile_ids[y + d.dy][x + d.dx]) in pairs
             )
             row.append(
-                GbTile(
+                _shared_tile(
                     tile_type,
                     tile_id,
                     has_encounters=has_encounters,
@@ -607,7 +622,7 @@ def _load_gen1_map(key: MapKey) -> GbMap:
     if gb_map.is_pokemon_center:
         pc_x, pc_y = GEN1_POKECENTER_PC
         if gb_map.tile(pc_x, pc_y) is not None:
-            gb_map.tiles[pc_y][pc_x].is_pc = True
+            gb_map.tiles[pc_y][pc_x] = replace(gb_map.tiles[pc_y][pc_x], is_pc=True)
     return gb_map
 
 
@@ -724,6 +739,14 @@ class NoPathFound(Exception):
     pass
 
 
+Result = TypeVar("Result")
+
+# How many tiles a search looks at before it checks the time.
+NODES_BETWEEN_BREAKS = 8
+# At 1x speed, a frame lasts 16.7 ms, and the game and the stream need most of that.
+SECONDS_PER_FRAME_FOR_SEARCHES = 0.004
+
+
 def _resolve_warp_destination(warp: GbWarp, node: PathNode) -> PathNode | None:
     destination_key = warp.destination_map if warp.destination_map is not None else node.previous_map
     if destination_key is None:
@@ -749,15 +772,25 @@ def _step_allowed(gb_map: GbMap, x: int, y: int, direction: Direction) -> bool:
     return True
 
 
-def _neighbours(
-    node: PathNode, blocked: set[tuple[MapKey, int, int]], avoid_encounters: bool
-) -> Iterable[tuple[PathStep, int]]:
-    gb_map = get_gb_map(node.map)
-    current_tile = gb_map.tile(node.x, node.y)
+def _find_obstacles(gb_map: GbMap) -> frozenset[Coordinates] | set[Coordinates]:
     obstacles = gb_map.obstacle_tiles
     if gb_map.blocking_pokemon:
         obstacles = obstacles | gb_map.blocking_pokemon_tiles()
-    obstacles = obstacles | _closed_gate_tiles(node.map)
+    return obstacles | _closed_gate_tiles(gb_map.key)
+
+
+def _neighbours(
+    node: PathNode,
+    blocked: set[tuple[MapKey, int, int]],
+    avoid_encounters: bool,
+    obstacles_by_map: dict[MapKey, frozenset[Coordinates] | set[Coordinates]],
+) -> Iterable[tuple[PathStep, int]]:
+    """:param obstacles_by_map: What has been read from the game so far in this search."""
+    gb_map = get_gb_map(node.map)
+    current_tile = gb_map.tile(node.x, node.y)
+    if node.map not in obstacles_by_map:
+        obstacles_by_map[node.map] = _find_obstacles(gb_map)
+    obstacles = obstacles_by_map[node.map]
 
     for direction in Direction:
         new_x, new_y = node.x + direction.dx, node.y + direction.dy
@@ -837,57 +870,59 @@ def _neighbours(
         yield PathStep(direction, PathNode(node.map, new_x, new_y, node.previous_map)), cost
 
 
-def find_path(
+def search_paths(
     start: PathNode,
-    is_destination: Callable[[PathNode], bool],
+    identify: Callable[[PathNode], Iterable[Hashable]],
+    wanted: int = 1,
     blocked: set[tuple[MapKey, int, int]] | None = None,
     avoid_encounters: bool = False,
     max_maps: int = 120,
     max_nodes: int = 60000,
     max_cost: int | None = None,
-) -> list[PathStep]:
+) -> Generator[None, None, dict[Hashable, list[PathStep]]]:
     """
-    Finds the shortest path from `start` to any tile for which `is_destination` returns True,
-    crossing map connections and warps.
+    Finds the shortest paths from `start` to several destinations in one go, crossing map connections and warps. That
+    can take a second, so this is a generator that takes a break now and then, see `over_frames()`.
 
+    :param identify: Returns the names of the destinations that a tile belongs to.
+    :param wanted: How many destinations there are. The search ends once it has found them all.
     :param blocked: Tiles to treat as walls, as (map, x, y), e.g. ones that NPCs stand on.
     :param avoid_encounters: Makes tiles with wild encounters more expensive, so that the path
                              goes around grass if that is not much longer.
     :param max_cost: Give up on paths that cost more than this (keeps searches for far-away or
                      unreachable places short.)
-    :return: The steps to take. An empty list if the player already is at a destination.
+    :return: The steps to each destination that can be reached. The list is empty if the player already is there.
     """
-    if blocked is None:
-        blocked = set()
-
-    if is_destination(start):
-        return []
-
-    counter = 0
-    queue: list[tuple[int, int, PathNode]] = [(0, counter, start)]
-    best_cost: dict[tuple[MapKey, int, int, MapKey | None], int] = {}
-    came_from: dict[PathNode, tuple[PathNode, PathStep]] = {}
-    visited_maps: set[MapKey] = {start.map}
+    blocked = blocked or set()
+    found: dict[Hashable, list[PathStep]] = {}
+    is_gen1 = context.rom.is_gen1
 
     def state_key(node: PathNode) -> tuple[MapKey, int, int, MapKey | None]:
         # Where the player came from only matters for Gen 1 `LAST_MAP` warps.
-        return node.map, node.x, node.y, node.previous_map if context.rom.is_gen1 else None
+        return node.map, node.x, node.y, node.previous_map if is_gen1 else None
 
-    best_cost[state_key(start)] = 0
-    while queue and counter < max_nodes:
+    counter = 0
+    visited = 0
+    queue: list[tuple[int, int, PathNode]] = [(0, counter, start)]
+    best_cost: dict[tuple[MapKey, int, int, MapKey | None], int] = {state_key(start): 0}
+    came_from: dict[PathNode, tuple[PathNode, PathStep]] = {}
+    visited_maps: set[MapKey] = {start.map}
+    obstacles_by_map: dict[MapKey, frozenset[Coordinates] | set[Coordinates]] = {}
+
+    while queue:
         cost, _, node = heapq.heappop(queue)
         if cost > best_cost.get(state_key(node), cost):
             continue
-        if is_destination(node):
-            steps: list[PathStep] = []
-            while node != start:
-                previous, step = came_from[node]
-                steps.append(step)
-                node = previous
-            steps.reverse()
-            return steps
+        for name in identify(node):
+            if name not in found:
+                found[name] = _trace_back(came_from, start, node)
+        if len(found) >= wanted or counter >= max_nodes:
+            break
+        visited += 1
+        if visited % NODES_BETWEEN_BREAKS == 0:
+            yield
 
-        for step, step_cost in _neighbours(node, blocked, avoid_encounters):
+        for step, step_cost in _neighbours(node, blocked, avoid_encounters, obstacles_by_map):
             if step.to.map not in visited_maps:
                 if len(visited_maps) >= max_maps:
                     continue
@@ -901,8 +936,60 @@ def find_path(
                 came_from[step.to] = (node, step)
                 counter += 1
                 heapq.heappush(queue, (new_cost, counter, step.to))
+    return found
 
-    raise NoPathFound(f"Could not find a path from {map_name_for_key(start.map)} ({start.x}, {start.y}).")
+
+def _trace_back(
+    came_from: dict[PathNode, tuple[PathNode, PathStep]], start: PathNode, node: PathNode
+) -> list[PathStep]:
+    steps: list[PathStep] = []
+    while node != start:
+        node, step = came_from[node]
+        steps.append(step)
+    steps.reverse()
+    return steps
+
+
+def search_path(
+    start: PathNode, is_destination: Callable[[PathNode], bool], **options
+) -> Generator[None, None, list[PathStep]]:
+    """
+    Finds the shortest path from `start` to any tile for which `is_destination` returns True.
+
+    :param options: See `search_paths()`.
+    :return: The steps to take. An empty list if the player already is at a destination.
+    :raises NoPathFound: if there is none.
+    """
+    found = yield from search_paths(start, lambda node: ("destination",) if is_destination(node) else (), **options)
+    if "destination" not in found:
+        raise NoPathFound(f"Could not find a path from {map_name_for_key(start.map)} ({start.x}, {start.y}).")
+    return found["destination"]
+
+
+def find_path(start: PathNode, is_destination: Callable[[PathNode], bool], **options) -> list[PathStep]:
+    """As `search_path()`, but the game stands still meanwhile. Only for short ways, or before a hunt begins."""
+    return without_breaks(search_path(start, is_destination, **options))
+
+
+def without_breaks(search: Generator[None, None, Result]) -> Result:
+    while True:
+        try:
+            next(search)
+        except StopIteration as end:
+            return end.value
+
+
+def over_frames(search: Generator[None, None, Result]) -> Generator[None, None, Result]:
+    """Spreads a search over as many frames as it takes, so that the game and the stream don't stop for it."""
+    started = time.perf_counter()
+    while True:
+        try:
+            next(search)
+        except StopIteration as end:
+            return end.value
+        if time.perf_counter() - started >= SECONDS_PER_FRAME_FOR_SEARCHES:
+            yield
+            started = time.perf_counter()
 
 
 def get_nurse_counter_tile(gb_map: GbMap) -> Coordinates | None:

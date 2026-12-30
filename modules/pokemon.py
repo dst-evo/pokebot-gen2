@@ -12,7 +12,7 @@ import numpy
 from modules.context import context
 from modules.game import decode_string
 from modules.items import Item, get_item_by_index, get_item_by_move_id, get_item_by_name
-from modules.memory import pack_uint32, read_symbol, unpack_uint16, unpack_uint32
+from modules.memory import unpack_uint16, unpack_uint32
 from modules.roms import ROMLanguage
 from modules.runtime import get_data_path
 

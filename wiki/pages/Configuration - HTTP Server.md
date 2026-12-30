@@ -37,6 +37,9 @@ Scripts only need to add the header:
 curl -X POST -H "Content-Type: application/json" -H "X-Pokebot: 1" -d '{"bot_mode": "Manual"}' http://127.0.0.1:8888/emulator
 ```
 
+A script can also name the profile that a request is meant for, with an `X-Pokebot-Profile: <profile>` header. If the
+bot runs another profile by then, it answers HTTP 409 and changes nothing.
+
 ## Live view
 `live_view` turns on the optional live video on the [encounter dashboard's Play page](Encounter%20Dashboard.md#play-page-dashboardplay).
 It doesn't need the HTTP server.

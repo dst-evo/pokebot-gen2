@@ -194,6 +194,7 @@ def give_gs_ball_to_kurt() -> Generator:
 
 def wait_for_kurt() -> Generator:
     """Waits until the game's clock has passed midnight."""
+    context.bot_mode_instance.is_waiting = True
     while kurt_is_busy():
         if context.config.clock.gen2_time_of_day != "real":
             raise BotModeError(
@@ -207,6 +208,7 @@ def wait_for_kurt() -> Generator:
         )
         yield from wait_until_player_can_move()
         yield from wait_frames(60)
+    context.bot_mode_instance.is_waiting = False
     context.message = ""
 
 

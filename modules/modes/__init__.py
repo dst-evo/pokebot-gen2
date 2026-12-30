@@ -2,7 +2,8 @@
 
 from typing import TYPE_CHECKING, Type
 
-from ._interface import BattleAction, BotListener, BotMode, BotModeError, FrameInfo
+# Bot modes and plugins import all of these from here.
+from ._interface import BattleAction, BotListener, BotMode, BotModeError, FrameInfo, StuckError  # noqa: F401
 from ..plugins import plugin_get_additional_bot_listeners, plugin_get_additional_bot_modes
 
 if TYPE_CHECKING:

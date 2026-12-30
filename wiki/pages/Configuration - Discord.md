@@ -37,6 +37,7 @@ the user or role > **Copy ID**.
 
 | Setting | Posts | Works in Gen 1/2 |
 |---------|-------|:---:|
+| `bot_stopped` | The bot has stopped by itself and waits in Manual mode, and later that it hunts again. On by default if there is a webhook. It is sent before all other messages, and again after a restart if Discord could not be reached | ✅ |
 | `shiny_pokemon_encounter` | Each shiny, with its sprite, level, map, DV table, held item and encounter counts | ✅ |
 | `blocked_shiny_encounter` | Shinies on the [catch block list](Configuration%20-%20Catch%20Block%20List.md), which the bot ran from | ✅ |
 | `custom_filter_pokemon_encounter` | Pokémon that matched a [custom catch filter](Configuration%20-%20Custom%20Catch%20Filters.md), with the filter's message | ✅ |

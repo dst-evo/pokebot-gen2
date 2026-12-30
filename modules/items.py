@@ -2,10 +2,14 @@ import json
 from dataclasses import dataclass
 from enum import Enum
 from functools import cached_property
+from typing import TYPE_CHECKING
 
 from modules.context import context
 from modules.memory import get_save_block, unpack_uint16, decrypt16
 from modules.runtime import get_data_path
+
+if TYPE_CHECKING:
+    from modules.pokemon import Move
 
 
 class ItemType(Enum):

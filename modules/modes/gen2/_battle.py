@@ -33,6 +33,7 @@ from ._menus import (
     select_menu_entry,
 )
 from ._navigation import player_can_move
+from ._progress import battle_with_deadline
 from ._party import PartyMon, get_move_data, get_move_score, get_party, is_usable_damaging_move
 from ._util import get_battle_menu_cursor, get_battle_mode, press_and_wait, wait_frames
 
@@ -48,13 +49,16 @@ BATTLE_MENU_LAYOUT = {
     "ROCK": (0, 1),
 }
 
-TurnDecision = Literal["fight", "run", "switch", "stop"]
+TurnDecision = Literal["fight", "run", "switch", "stop", "any_move"]
 
 # `wBattleMode` in a trainer battle (1 is a wild battle.)
 BATTLE_MODE_TRAINER = 2
 
 # Bit 7 of the opponent's fifth substatus byte: it used Mean Look or Spider Web on the player.
 SUBSTATUS_CANT_RUN = 0x80
+
+# A press can go unnoticed, so choosing a Pokémon in the party menu is tried this often.
+MAX_PARTY_SELECTIONS = 3
 
 
 def _get_types(symbol: str) -> tuple[int, int]:
@@ -126,6 +130,17 @@ def _find_replacement() -> int | None:
     return candidates[0].index
 
 
+def find_conscious_replacement() -> int | None:
+    """:return: Party index of the Pokémon to send out when the game insists on one, even if it can only stand there."""
+    replacement = _find_replacement()
+    if replacement is not None:
+        return replacement
+    current = _get_current_battle_mon_index()
+    return next(
+        (mon.index for mon in get_party() if mon.index != current and not mon.is_egg and not mon.has_fainted), None
+    )
+
+
 def _get_current_battle_mon_index() -> int:
     symbol = "wPlayerMonNumber" if context.rom.is_gen1 else "wCurBattleMon"
     return read_symbol(symbol, size=1)[0]
@@ -166,10 +181,13 @@ def _decide_turn() -> TurnDecision:
     if choose_best_move() is not None:
         return "fight"
     action = context.config.battle.lead_cannot_battle_action
-    if action == "rotate" and _find_replacement() is not None:
-        return "switch"
     if action == "stop":
         return "stop"
+    if active_mon_is_trapped():
+        # The game neither lets it run nor switch, and refusing does not use up the turn.
+        return "any_move"
+    if action == "rotate" and _find_replacement() is not None:
+        return "switch"
     return "run"
 
 
@@ -246,6 +264,19 @@ def _select_move(index: int, *, required_move: int | None = None) -> Generator[N
             yield from press_and_wait("A", 10)
             pressed = True
     return False
+
+
+def use_any_move() -> Generator:
+    """Uses up a turn with the best move, or whichever one is left. Without any, the game selects Struggle itself."""
+    index = choose_best_move()
+    if index is None:
+        disabled = _get_disabled_move_id()
+        moves = zip(read_symbol("wBattleMonMoves", size=4), read_symbol("wBattleMonPP", size=4))
+        index = next(
+            (slot for slot, (move, pp) in enumerate(moves) if move != 0 and pp & 0x3F and move != disabled), None
+        )
+    if (yield from _select_battle_menu_option("FIGHT")) and index is not None:
+        yield from _select_move(index)
 
 
 def _choose_party_member(party_index: int) -> Generator[None, None, bool]:
@@ -383,6 +414,25 @@ def _is_evolution_visible() -> bool:
     return find_text_on_screen("is evolving") is not None
 
 
+def send_out_replacement() -> Generator[None, None, bool]:
+    """
+    Chooses the next Pokémon in the party menu after one has fainted, which can't be closed without that.
+
+    :return: False if the bot should switch to manual mode.
+    """
+    replacement = find_conscious_replacement()
+    if replacement is None:
+        context.message = "The game asks for another Pokémon, but none that can battle was found. Choose in Manual."
+        return False
+    for _ in range(MAX_PARTY_SELECTIONS):
+        if (yield from _choose_party_member(replacement)) or not _is_party_menu_visible():
+            return True
+        # Closes the menu of a Pokémon that opened too late.
+        yield from press_and_wait("B", 10)
+    context.message = "Party selection failed. Choose the replacement in Manual."
+    return False
+
+
 def _continue_to_battle_menu() -> Generator[None, None, bool]:
     """
     Deals with whatever is on screen during a battle other than the battle menu: confirms texts,
@@ -397,14 +447,11 @@ def _continue_to_battle_menu() -> Generator[None, None, bool]:
         return True
 
     if _is_party_menu_visible():
-        replacement = _find_replacement()
-        if replacement is not None:
-            if not (yield from _choose_party_member(replacement)):
-                context.message = "Party selection failed. Choose the replacement in Manual."
-                return False
-        else:
+        if not active_mon_has_fainted():
+            # The game has refused an optional switch and gone back to the list. Trying again would never end.
             yield from press_and_wait("B", 10)
-        return True
+            return True
+        return (yield from send_out_replacement())
 
     if _is_evolution_visible() and not context.config.battle.stop_evolution:
         yield from wait_frames(4)
@@ -419,6 +466,10 @@ def fight_wild_battle(training_target: int | None = None) -> Generator:
     Fights the current battle (wild, or trainer for modes that fight those) until it is over, then
     handles level-ups and evolutions.
     """
+    yield from battle_with_deadline(_fight_wild_battle(training_target), "fighting a wild Pokémon")
+
+
+def _fight_wild_battle(training_target: int | None) -> Generator:
     context.emulator.reset_held_buttons()
     while get_battle_mode() != 0:
         if get_battle_menu_cursor() is not None:
@@ -442,6 +493,8 @@ def fight_wild_battle(training_target: int | None = None) -> Generator:
                 replacement = _find_replacement()
                 if replacement is not None and (yield from _select_battle_menu_option("PKMN")):
                     yield from _choose_party_member(replacement)
+            elif decision == "any_move":
+                yield from use_any_move()
             elif decision == "stop" or get_battle_mode() == BATTLE_MODE_TRAINER:
                 # There is no running from a trainer battle.
                 context.message = "The Pokémon in battle has no attacking moves left, switching to manual mode."
@@ -464,6 +517,10 @@ def resume_wild_battle() -> Generator:
     last save state was made after the opponent had fainted) until the battle menu opens or the
     battle is over. From the battle menu on, the battle listener takes over.
     """
+    yield from battle_with_deadline(_resume_wild_battle(), "going on with a battle that had already started")
+
+
+def _resume_wild_battle() -> Generator:
     context.emulator.reset_held_buttons()
     while get_battle_mode() != 0:
         if get_battle_menu_cursor() is not None:

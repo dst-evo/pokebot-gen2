@@ -19,16 +19,19 @@ from modules.map_gb import (
     PathNode,
     PathStep,
     describe_location,
-    find_path,
     get_current_position,
     get_gb_map,
     get_last_map_key,
     get_nurse_counter_tile,
     get_pc_tile,
+    over_frames,
+    search_path,
+    without_breaks,
 )
 from modules.memory import GameState, get_game_state, read_symbol
 from modules.modes._interface import BotModeError
 from ._menus import is_text_prompt_visible
+from ._progress import stuck_error
 from ._util import (
     get_battle_mode,
     get_gen1_facing_direction,
@@ -85,7 +88,7 @@ def wait_until_player_can_move(frames_in_a_row: int = 3) -> Generator:
                 context.emulator.press_button("B")
         waited += 1
         if waited > MAX_WAITING_FRAMES and get_battle_mode() == 0:
-            raise BotModeError("The bot has been waiting for the player to be able to move for a minute.")
+            raise stuck_error("waiting for the player to be able to move", "that has taken over a minute of game time")
         yield
 
 
@@ -189,8 +192,10 @@ def navigate_to(
             return
         start = current_node()
         try:
-            path = find_path(
-                start, is_destination, blocked=blocked | closed | avoid_tiles, avoid_encounters=avoid_encounters
+            path = yield from over_frames(
+                search_path(
+                    start, is_destination, blocked=blocked | closed | avoid_tiles, avoid_encounters=avoid_encounters
+                )
             )
         except NoPathFound:
             if len(blocked) > 0:
@@ -205,6 +210,10 @@ def navigate_to(
             )
         if len(path) == 0:
             return
+        if get_battle_mode() != 0 or is_script_running():
+            # A phone call can come in while the bot thinks.
+            yield from wait()
+            continue
 
         for step in path:
             arrived = yield from _take_step(step, while_interrupted)
@@ -350,19 +359,19 @@ def find_pc_destination(node: PathNode) -> bool:
     return pc is not None and pc[0] == node.coordinates
 
 
-def path_length_to(
+def search_path_length(
     is_destination: Callable[[PathNode], bool],
     avoid_encounters: bool = False,
     start: PathNode | None = None,
     max_cost: int | None = None,
-) -> int | None:
+) -> Generator[None, None, int | None]:
     """
     :param start: Where to start (default: where the player is.)
     :param max_cost: Treat places that are further away than this as unreachable.
     :return: How many steps it takes to reach a destination, or `None` if it cannot be reached.
     """
     try:
-        path = find_path(
+        path = yield from search_path(
             start if start is not None else current_node(),
             is_destination,
             avoid_encounters=avoid_encounters,
@@ -373,11 +382,16 @@ def path_length_to(
     return len(path)
 
 
-def assert_pokemon_center_is_reachable() -> None:
+def path_length_to(is_destination: Callable[[PathNode], bool], **options) -> int | None:
+    """As `search_path_length()`, but the game stands still meanwhile."""
+    return without_breaks(search_path_length(is_destination, **options))
+
+
+def assert_pokemon_center_is_reachable() -> Generator:
     """Raises a `BotModeError` if there is no Pokémon Center that the player can walk to."""
     start = current_node()
     try:
-        find_path(start, find_pokemon_center_destination)
+        yield from over_frames(search_path(start, find_pokemon_center_destination))
     except NoPathFound:
         raise BotModeError(
             f"Could not find a Pokémon Center that can be reached on foot from "

@@ -1,18 +1,18 @@
 import asyncio
-import io
-import queue
 import re
 import sqlite3
 import sys
+from dataclasses import asdict
 from threading import Thread
 from typing import Callable, TypeVar
 
-import aiohttp.client_exceptions
 from aiohttp import web
 from apispec import APISpec
 from apispec.yaml_utils import load_operations_from_docstring
+from PIL import Image
 
 from modules import gb_info
+from modules.alerts import alert_for_dashboard
 from modules.game import get_current_game_data
 
 from modules.console import console
@@ -28,10 +28,13 @@ from modules.player import get_player, get_player_avatar
 from modules.pokedex import get_pokedex
 from modules.pokemon_party import get_party
 from modules.pokemon_storage import get_pokemon_storage
+from modules.recovery import running_recovery
 from modules.runtime import get_base_path
+from modules.shutdown import on_shutdown
 from modules.state_cache import StateCacheItem
 from modules.version import pokebot_version, pokebot_name
-from modules.web.http_stream import add_subscriber
+from modules.web.http_stream import EventStreamStoppedError, add_subscriber, event_stream_response, stop_event_stream
+from modules.web.video_stream import SharedVideo, parse_fps
 
 try:
     from modules.web import webrtc
@@ -44,9 +47,8 @@ except ModuleNotFoundError as error:
 
 custom_state: dict = {}
 
-# The mode and speed the bot had before the Play page took control (`take_control` on POST /emulator,
-# or loading a save state), so "Hand back" (`hand_back`) works from any device. Kept while the bot runs.
-hand_back_to: dict | None = None
+# How many seconds a request waits for its turn in the main thread.
+WORK_QUEUE_TIMEOUT = 20
 
 T = TypeVar("T")
 
@@ -97,8 +99,20 @@ async def _run_via_work_queue(callback: Callable[[], T]) -> T:
 
     :param callback: The function that should be run in the main thread.
     :return: Whatever the callback returned.
+    :raises web.HTTPServiceUnavailable: if the bot is too busy, or ends.
     """
-    return await asyncio.wrap_future(submit_to_work_queue(callback))
+    future = submit_to_work_queue(callback)
+    try:
+        return await asyncio.wait_for(asyncio.wrap_future(future), WORK_QUEUE_TIMEOUT)
+    except TimeoutError:
+        if future.done() and not future.cancelled():
+            # The callback itself has raised it.
+            raise
+    except asyncio.CancelledError:
+        # Either the bot has dropped the callback, or this request itself has been cancelled.
+        if asyncio.current_task().cancelling():
+            raise
+    raise web.HTTPServiceUnavailable(text="The bot is busy or shutting down. Please try again.")
 
 
 async def _update_via_work_queue(
@@ -136,6 +150,8 @@ async def _update_via_work_queue(
 
     try:
         await _run_via_work_queue(update_callback)
+    except web.HTTPServiceUnavailable:
+        raise
     except Exception:
         console.print_exception()
 
@@ -181,6 +197,11 @@ def _get_webrtc_error() -> str | None:
         )
 
     return None
+
+
+def _copy_screen() -> Image.Image | None:
+    """A copy of the screen's pixels (for the main thread), or `None` while video is turned off."""
+    return context.emulator.get_current_screen_image().convert("RGB") if context.video else None
 
 
 def _query(request: web.Request) -> str:
@@ -787,7 +808,8 @@ def http_server(host: str, port: int) -> web.AppRunner:
         """
 
         game = request.query.get("game") or getattr(context.stats, "game", None) or None
-        return web.json_response(await asyncio.to_thread(get_dashboard_data().status, game))
+        status = await asyncio.to_thread(get_dashboard_data().status, game)
+        return web.json_response(status | {"alert": alert_for_dashboard(context.profile.path)})
 
     @route.get("/dashboard_shinies")
     async def http_get_dashboard_shinies(request: web.Request):
@@ -812,6 +834,40 @@ def http_server(host: str, port: int) -> web.AppRunner:
 
         data = get_dashboard_data()
         return web.json_response(await asyncio.to_thread(data.shinies, request.query.get("game") or None))
+
+    @route.get("/dashboard_fights")
+    async def http_get_dashboard_fights(request: web.Request):
+        """
+        ---
+        get:
+          description: The newest rematch rounds and trainer battles that the bot logged, as the dashboard's Fights page (`/dashboard/fights`) shows them (read-only.)
+          parameters:
+            - in: query
+              name: game
+              schema:
+                type: string
+              required: false
+              description: Only this game's rounds and fights, in a stats database that several games share.
+            - in: query
+              name: profile
+              schema:
+                type: string
+              required: false
+              description: Only this profile's rounds and fights, in a stats database that several profiles share.
+          responses:
+            200:
+              content:
+                application/json: {}
+          tags:
+            - stats
+        """
+
+        data = get_dashboard_data()
+        return web.json_response(
+            await asyncio.to_thread(
+                data.fights, request.query.get("game") or None, request.query.get("profile") or None
+            )
+        )
 
     @route.get("/dashboard_shiny_export")
     async def http_get_dashboard_shiny_export(request: web.Request):
@@ -943,6 +999,7 @@ def http_server(host: str, port: int) -> web.AppRunner:
         if context.emulator is None:
             return web.json_response(None)
         else:
+            recovery = running_recovery()
             return web.json_response(
                 {
                     "emulation_speed": context.emulation_speed,
@@ -954,7 +1011,12 @@ def http_server(host: str, port: int) -> web.AppRunner:
                     "current_fps": context.emulator.get_current_fps(),
                     "current_time_spent_in_bot_fraction": context.emulator.get_current_time_spent_in_bot_fraction(),
                     "profile": {"name": context.profile.path.name},
-                    "hand_back": hand_back_to if context.bot_mode == "Manual" else None,
+                    # The mode and speed from before Manual mode, unless the user has picked Manual like any mode.
+                    "hand_back": asdict(context.hand_back_to) if context.hand_back_to else None,
+                    # Why the bot has switched to Manual by itself.
+                    "stopped": asdict(context.stopped) if context.stopped else None,
+                    # How far the game would go back after a crash.
+                    "seconds_since_checkpoint": round(recovery.seconds_since_checkpoint) if recovery else None,
                     "game": {
                         "title": context.rom.game_title,
                         "name": context.rom.game_name,
@@ -1002,8 +1064,6 @@ def http_server(host: str, port: int) -> web.AppRunner:
             - emulator
         """
 
-        global hand_back_to
-
         new_settings = await _json_payload(request)
         if not isinstance(new_settings, dict):
             return web.Response(text="This endpoint expects a JSON object as its payload.", status=422)
@@ -1013,20 +1073,19 @@ def http_server(host: str, port: int) -> web.AppRunner:
             if shortcut in new_settings:
                 if new_settings != {shortcut: True}:
                     return web.Response(text=f"`{shortcut}` must be `true`, and sent on its own.", status=422)
-        if new_settings.get("take_control"):
-            if context.bot_mode != "Manual":
-                hand_back_to = {"bot_mode": context.bot_mode, "emulation_speed": context.emulation_speed}
+        takes_control = new_settings.get("take_control") is True
+        if takes_control:
             new_settings = {"bot_mode": "Manual", "emulation_speed": 1}
         elif new_settings.get("hand_back"):
             if context.bot_mode != "Manual":
                 return web.Response(text="The bot isn't in Manual mode, so there is nothing to hand back.", status=409)
-            if hand_back_to is None or hand_back_to["bot_mode"] not in get_bot_mode_names():
+            hunt = context.hand_back_to
+            if hunt is None or hunt.bot_mode not in get_bot_mode_names():
                 return web.Response(
-                    text="There is no mode to hand back to (control wasn't taken on the Play page since the bot "
-                    "started). Pick a bot mode instead.",
+                    text="There is no mode to hand back to. Pick a bot mode instead.",
                     status=409,
                 )
-            new_settings = dict(hand_back_to)
+            new_settings = asdict(hunt)
 
         # All settings are validated before any of them is applied, so that an invalid
         # request does not leave the settings half-changed.
@@ -1063,6 +1122,8 @@ def http_server(host: str, port: int) -> web.AppRunner:
         # These setters change the emulator's audio/video setup and update the GUI,
         # so this must run in the main thread to avoid race conditions.
         def apply_settings():
+            if takes_control and context.bot_mode != "Manual":
+                context.hand_back_to = context.current_hunt()
             if "emulation_speed" in new_settings:
                 context.emulation_speed = new_settings["emulation_speed"]
             if "bot_mode" in new_settings:
@@ -1074,10 +1135,6 @@ def http_server(host: str, port: int) -> web.AppRunner:
 
         # If the client goes away while waiting, the settings should still be applied.
         await asyncio.shield(_run_via_work_queue(apply_settings))
-        if new_settings.get("bot_mode", "Manual") != "Manual":
-            # The bot plays again: there is nothing to hand back until control is taken again.
-            hand_back_to = None
-
         return await http_get_emulator(request)
 
     @route.get("/input")
@@ -1177,7 +1234,9 @@ def http_server(host: str, port: int) -> web.AppRunner:
         post:
           description: Loads a save state from the profile's `states/` directory and switches the bot to
             Manual mode at 1x speed. The current position is saved as a new save state first, so it is
-            never lost. No save state is ever deleted.
+            never lost. No save state is ever deleted. The game's save (with the PC boxes) goes back to
+            what it was at the time of the state. Older states have no save in them and are refused with
+            428, unless `without_save` is true. The save then stays as it is.
           requestBody:
             description: JSON payload
             content:
@@ -1187,6 +1246,9 @@ def http_server(host: str, port: int) -> web.AppRunner:
                   load:
                     summary: Load a save state
                     value: {"name": "2026-12-11_17-21-28_Shiny_Wooper.ss1"}
+                  load_without_save:
+                    summary: Load an older save state and keep the game's current save
+                    value: {"name": "2026-12-11_17-21-28_Shiny_Wooper.ss1", "without_save": true}
           responses:
             200:
               content:
@@ -1194,36 +1256,30 @@ def http_server(host: str, port: int) -> web.AppRunner:
           tags:
             - emulator
         """
-        from modules.save_state_file import SaveStateError, emulator_state
+        from modules.load_position import UnpairedStateError, load_position, read_position
+        from modules.save_state_file import SaveStateError
         from modules.web.save_states import describe_state, find_save_state
 
         payload = await _json_payload(request)
         name = payload.get("name") if isinstance(payload, dict) else None
+        without_save = isinstance(payload, dict) and payload.get("without_save") is True
         file = find_save_state(context.profile.path, name)
         if file is None:
             return web.Response(text="There is no such save state.", status=404)
         try:
-            state = await asyncio.to_thread(lambda: emulator_state(file.read_bytes()))
+            position = await asyncio.to_thread(
+                lambda: read_position(file.read_bytes(), context.rom, without_save=without_save)
+            )
+        except UnpairedStateError as error:
+            return web.Response(text=str(error), status=428)
         except SaveStateError as error:
             return web.Response(text=str(error), status=422)
         loaded = describe_state(file)
 
-        if context.bot_mode != "Manual":
-            previous_mode = {"bot_mode": context.bot_mode, "emulation_speed": context.emulation_speed}
-        else:
-            previous_mode = None
-
         def load_state():
-            global hand_back_to
-            # Keep where the game is now, in case loading was a mistake.
-            context.emulator.create_save_state("BeforeLoad")
-            # If mGBA refuses the state, this raises and the bot carries on as before.
-            context.emulator.load_save_state(state)
-            if previous_mode is not None:
-                hand_back_to = previous_mode
-            context.set_manual_mode(enable_video_and_slow_down=False)
-            context.emulator.reset_held_buttons()
-            context.frame = 0
+            previous_hunt = context.current_hunt() or context.hand_back_to
+            load_position(position)
+            context.hand_back_to = previous_hunt
             context.emulation_speed = 1
 
         # If the client goes away while waiting, the state should still be loaded completely.
@@ -1231,6 +1287,8 @@ def http_server(host: str, port: int) -> web.AppRunner:
             await asyncio.shield(_run_via_work_queue(load_state))
         except SaveStateError as error:
             return web.Response(text=str(error), status=422)
+        except OSError as error:
+            return web.Response(text=f"Nothing was loaded, because no backup could be made: {error}", status=507)
 
         return web.json_response({"loaded": loaded})
 
@@ -1244,31 +1302,13 @@ def http_server(host: str, port: int) -> web.AppRunner:
             )
 
         try:
-            message_queue, unsubscribe, new_message_event = add_subscriber(subscribed_topics)
+            subscriber = add_subscriber(subscribed_topics)
         except ValueError as e:
             return web.Response(text=str(e), status=422)
+        except EventStreamStoppedError as e:
+            return web.Response(text=str(e), status=503)
 
-        response = web.StreamResponse(headers={"Content-Type": "text/event-stream"})
-        await response.prepare(request)
-        try:
-            await response.write(b"retry: 2500\n\n")
-            while True:
-                await new_message_event.wait()
-                try:
-                    while True:
-                        message = message_queue.get(block=False)
-                        await response.write(str.encode(message) + b"\n\n")
-                except queue.Empty:
-                    pass
-                new_message_event.clear()
-        except GeneratorExit:
-            await response.write_eof()
-        except aiohttp.client_exceptions.ClientError:
-            pass
-        finally:
-            unsubscribe()
-
-        return response
+        return await event_stream_response(request, subscriber)
 
     @route.get("/rtc/config")
     async def http_get_rtc_config(request: web.Request):
@@ -1394,8 +1434,10 @@ def http_server(host: str, port: int) -> web.AppRunner:
         get:
           description: >
             The state of the bot's own stream (ffmpeg, set up in `stream.yml`): `enabled`, `state` (off,
-            starting, live or retrying), `message`, `since`, `restarts`, `fps`, `resolution`,
-            `destinations` (with the stream keys hidden) and `overlay`.
+            starting, live, retrying or stopping), `message`, `since`, `restarts`, `pauses` (how often the
+            connection or the CPU held up the stream) and `longest_pause_seconds`, `fps`, `resolution`,
+            `destinations` (with the stream keys hidden), `overlay`, and in `overlay_browser` how old the
+            overlay's newest picture is and how much memory its browser needs.
           responses:
             200:
               content:
@@ -1455,53 +1497,45 @@ def http_server(host: str, port: int) -> web.AppRunner:
             return web.json_response({"error": str(error)}, status=422)
         return web.json_response(stream_output.status())
 
+    shared_video: SharedVideo | None = None
+
     @route.get("/stream_video")
     async def http_get_video_stream(request: web.Request):
         """
         ---
         get:
-          description: Stream emulator video.
+          description: Stream emulator video, as PNG pictures that replace each other.
           parameters:
             - in: query
               name: fps
               schema:
                 type: integer
-              required: true
-              description: fps
-              default: 30
+                minimum: 1
+                maximum: 60
+                default: 30
+              required: false
+              description: The most pictures per second.
           responses:
             200:
               content:
-                text/event-stream:
+                multipart/x-mixed-replace:
                   schema:
-                    type: array
+                    type: string
+                    format: binary
+            422:
+              description: "`fps` is not a whole number from 1 to 60."
           tags:
             - streams
         """
-        fps = request.query.getone("fps", "30")
-        fps = int(fps) if fps.isdigit() else 30
-        fps = min(fps, 60)
-
-        response = web.StreamResponse(headers={"Content-Type": "multipart/x-mixed-replace; boundary=frame"})
-        await response.prepare(request)
-
-        sleep_after_frame = 1 / fps
-        png_data = io.BytesIO()
         try:
-            while True:
-                if context.video:
-                    png_data.seek(0)
-                    context.emulator.get_current_screen_image().convert("RGB").save(png_data, format="PNG")
-                    png_data.seek(0)
-                    await response.write(b"\r\n--frame\r\nContent-Type: image/png\r\n\r\n" + png_data.read())
-                await asyncio.sleep(sleep_after_frame)
-        except aiohttp.client_exceptions.ClientError:
-            pass
+            fps = parse_fps(request.query.get("fps"))
+        except ValueError as error:
+            return web.Response(text=str(error), status=422)
 
-        return response
-
-    swagger_url = "/docs"
-    api_url = f"http://{host}:{port}/docs"
+        nonlocal shared_video
+        if shared_video is None:
+            shared_video = SharedVideo(lambda: _run_via_work_queue(_copy_screen))
+        return await shared_video.stream(request, fps)
 
     spec = APISpec(
         title=f"{pokebot_name} API",
@@ -1614,6 +1648,7 @@ def http_server(host: str, port: int) -> web.AppRunner:
 
     route.static("/static", get_base_path() / "modules" / "web" / "static")
 
+    from modules.web.bot_profile import is_meant_for_profile
     from modules.web.request_checks import default_host_names, host_check, is_changing_request_allowed
 
     @web.middleware
@@ -1628,11 +1663,27 @@ def http_server(host: str, port: int) -> web.AppRunner:
             )
         return await handler(request)
 
+    @web.middleware
+    async def only_for_this_profile(request: web.Request, handler):
+        profile = context.profile.path.name if context.profile is not None else ""
+        if not is_meant_for_profile(request, profile):
+            return web.json_response(
+                {"ok": False, "error": f"This bot runs the profile '{profile}', so nothing was changed."}, status=409
+            )
+        return await handler(request)
+
     allowed_hosts = default_host_names() | set(context.config.http.http_server.allowed_hosts)
-    server = web.Application(middlewares=[host_check(allowed_hosts), changes_only_from_scripts])
+    server = web.Application(middlewares=[host_check(allowed_hosts), changes_only_from_scripts, only_for_this_profile])
     server.add_routes(route)
 
-    return web.AppRunner(server)
+    async def end_event_stream(_: web.Application) -> None:
+        # Its requests never end by themselves, so without this, closing the server would wait for them.
+        await asyncio.to_thread(stop_event_stream)
+
+    server.on_shutdown.append(end_event_stream)
+
+    # How long requests that are still being answered may take once the bot ends.
+    return web.AppRunner(server, shutdown_timeout=2)
 
 
 def start_http_server(host: str, port: int):
@@ -1655,6 +1706,14 @@ def start_http_server(host: str, port: int):
             loop.run_until_complete(runner.cleanup())
             loop.close()
             return
+        on_shutdown("The HTTP server", lambda seconds: _stop_loop(loop, thread, seconds))
         loop.run_forever()
+        loop.run_until_complete(runner.cleanup())
 
-    Thread(target=run_server, args=(web_app,)).start()
+    thread = Thread(target=run_server, args=(web_app,), daemon=True)
+    thread.start()
+
+
+def _stop_loop(loop: asyncio.AbstractEventLoop, thread: Thread, seconds: float) -> None:
+    loop.call_soon_threadsafe(loop.stop)
+    thread.join(seconds)

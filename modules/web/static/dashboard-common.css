@@ -447,3 +447,17 @@ tr.clickable:focus-visible { outline: 2px solid var(--accent); outline-offset: -
 .restart-bar .message { margin-top: 8px; }
 /* Room for the bar, so it never covers the end of the page. */
 body:has(.restart-bar:not([style*="display: none"])) main { padding-bottom: 90px; }
+
+/* The Fights page: the rematch rounds of each day, side by side where there is room. */
+.badge.lost { color: var(--critical); font-weight: 600; }
+.badge.warn { color: var(--warning); font-weight: 600; }
+.round-day { font-size: 13px; font-weight: 600; margin: 16px 0 8px; }
+.round-day:first-child { margin-top: 0; }
+.round-day .muted { font-weight: 400; margin-left: 6px; }
+.rounds { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr)); gap: 12px; align-items: start; }
+.round { background: var(--surface-2); border-radius: 8px; padding: 10px 12px; display: grid; gap: 4px; min-width: 0; }
+.round-head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin-bottom: 4px; }
+.round-head .muted { flex-basis: 100%; font-size: 12px; }
+.round .prize { white-space: nowrap; }
+.round .badge { background: var(--surface-1); }
+.round-line { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 8px; font-size: 13px; overflow-wrap: anywhere; }

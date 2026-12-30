@@ -6,7 +6,7 @@ from modules.encounter import EncounterInfo, handle_encounter
 from modules.memory import game_has_started
 from modules.modes._interface import BattleAction, BotMode, BotModeError
 from ._soft_reset import ResetHunt, mash_button
-from ._util import assert_game_has_started, get_battle_mode, is_script_running
+from ._util import assert_game_has_started, get_battle_mode, is_script_running, wait_for_battle_listener
 from .headbutt import party_knows_move
 
 MOVE_ROCK_SMASH = 0xF9
@@ -83,8 +83,7 @@ class Gen2RockSmashMode(ResetHunt, BotMode):
 
                 if get_battle_mode() != 0:
                     context.emulator.reset_held_buttons()
-                    while not self._battle_encounter_handled:
-                        yield
+                    yield from wait_for_battle_listener(lambda: self._battle_encounter_handled)
                     resets_without_encounter = 0
                     break
 

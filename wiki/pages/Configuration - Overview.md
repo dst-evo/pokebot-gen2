@@ -18,7 +18,7 @@ the profile:
 | `states/`               | Save states, including the ones made for shinies (never deleted) |
 | `pokemon/`              | `.pk2` files (`.pk1` in Gen 1) of shinies and custom filter matches |
 | `screenshots/`          | Screenshots (`F12`) and OBS screenshots |
-| `soft_reset_frames.json`| RNG states that Soft Resets and Rock Smash have already used |
+| `soft_reset_frames.bin` | RNG states that Soft Resets and Rock Smash have already used |
 
 ## Config files
 

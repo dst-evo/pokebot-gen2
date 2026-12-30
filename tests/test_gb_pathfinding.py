@@ -5,10 +5,12 @@ is needed.)
 Run with: python -m unittest tests.test_gb_pathfinding
 """
 
+import itertools
 import unittest
 from types import SimpleNamespace
 from unittest import mock
 
+from modules import map_gb
 from modules.map_gb import (
     Direction,
     GbConnection,
@@ -20,6 +22,10 @@ from modules.map_gb import (
     TileType,
     find_path,
     get_nurse_counter_tile,
+    over_frames,
+    search_path,
+    search_paths,
+    without_breaks,
 )
 
 LAND = 0x00
@@ -97,6 +103,35 @@ class TestGbPathfinding(unittest.TestCase):
         self.assertEqual(path[-1].to.coordinates, (2, 4))
         # The direct way down is blocked by the wall at (3, 3), so it goes round.
         self.assertEqual([step.direction for step in path], [Direction.Down, Direction.Down])
+
+    def test_one_search_finds_the_same_ways_as_many(self):
+        self.maps[(1, 1)] = _make_map((1, 1), "Room", [".....", ".###.", ".#...", ".#.#.", "...#."])
+        start = PathNode((1, 1), 2, 2)
+        wanted = {(4, 4), (0, 0), (2, 4), (2, 2), (2, 1)}
+        search = search_paths(start, lambda node: {node.coordinates} & wanted, len(wanted))
+        found = without_breaks(search)
+        # (2, 1) is a wall.
+        self.assertEqual(set(found), wanted - {(2, 1)})
+        for name, path in found.items():
+            self.assertEqual(path, find_path(start, lambda node, name=name: node.coordinates == name))
+        near = without_breaks(search_paths(start, lambda node: {node.coordinates} & wanted, len(wanted), max_cost=2))
+        self.assertEqual(set(near), {(2, 4), (2, 2)})
+
+    def test_a_long_search_is_spread_over_frames(self):
+        self.maps[(1, 1)] = _make_map((1, 1), "Field", ["." * 40] * 40)
+        corner = search_path(PathNode((1, 1), 0, 0), lambda node: node.coordinates == (39, 39))
+        # Each look at the clock is a millisecond later than the last one.
+        with mock.patch.object(map_gb.time, "perf_counter", side_effect=(n / 1000 for n in itertools.count())):
+            frames = 0
+            steps = over_frames(corner)
+            while True:
+                try:
+                    next(steps)
+                except StopIteration as end:
+                    self.assertEqual(len(end.value), 78)
+                    break
+                frames += 1
+        self.assertGreater(frames, 20)
 
     def test_no_path(self):
         self.maps[(1, 1)] = _make_map((1, 1), "Room", ["..#..", "..#..", "..#.."])

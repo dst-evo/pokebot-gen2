@@ -51,6 +51,8 @@ class Gen2HeadbuttMode(UsesRematchRound, BotMode):
     trainers who called for a rematch and to buy Poké Balls, then comes back and faces it again.
     """
 
+    may_restart_after_error = True
+
     handles_full_box = True
 
     @staticmethod
@@ -69,9 +71,9 @@ class Gen2HeadbuttMode(UsesRematchRound, BotMode):
         yield from self._wait_until_player_can_move()
         if get_surrounding_collisions()[get_facing_direction()] != COLLISION_HEADBUTT_TREE:
             raise BotModeError("The player needs to face a tree that can be headbutted.")
-        spot_map, spot_coordinates = get_current_position()
+        spot_map, spot_coordinates = self.hunting_spot = get_current_position()
         facing = Direction[get_facing_direction()]
-        self.rematch_round.set_up(spot_map)
+        yield from self.rematch_round.set_up(spot_map)
 
         headbutts_without_encounter = 0
         while True:

@@ -23,7 +23,6 @@ from modules.modes.gen2._navigation import direction_towards, is_next_to
 from modules.modes.gen2._party import PartyMon
 from modules.modes.gen2._rematch import (
     RematchRound,
-    balls_to_buy,
     contact_value,
     get_pending_visits,
     is_call_due,
@@ -31,8 +30,7 @@ from modules.modes.gen2._rematch import (
     needs_money_urgently,
     needs_poison_cure,
     plan_contacts,
-    should_start_round,
-    wants_to_shop,
+    round_reason,
 )
 from modules.modes.gen2._rematch_trainers import (
     FLYPOINTS,
@@ -41,6 +39,7 @@ from modules.modes.gen2._rematch_trainers import (
     flag_is_set,
     rematch_team,
 )
+from modules.modes.gen2._shopping import balls_to_buy, wants_to_shop
 from modules.modes.gen2.fishing import Gen2FishingMode
 from modules.modes.gen2.headbutt import Gen2HeadbuttMode
 from modules.modes.gen2.spin import Gen2SpinMode
@@ -143,7 +142,7 @@ class TestPendingVisits(unittest.TestCase):
 
     def test_a_skip_lasts_until_the_flag_is_cleared(self):
         round_ = RematchRound()
-        round_._skipped = {(JOEY.name, "rematch"), (ALAN.name, "gift")}
+        round_.memory.skipped = {(JOEY.name, "rematch"), (ALAN.name, "gift")}
         state = {"rematch": flags(6), "items": flags(4)}
         with (
             mock.patch.object(_rematch, "read_rematch_flags", lambda: state["rematch"]),
@@ -164,19 +163,23 @@ class TestRound(unittest.TestCase):
             return
             yield
 
+        def find_routes(targets, max_cost):
+            return {target.name: SimpleNamespace(cost=1) for target in targets}
+            yield
+
         round_ = RematchRound()
         round_._costs_from_spot = {"Alan": 50}
+        round_._shopping = mock.Mock(is_needed=lambda: False, shop=none)
         config = SimpleNamespace(rematch=Rematch(), clock=SimpleNamespace(gen2_time_of_day="real"))
         # One patch for all: Python 3.11 allows only 20 nested blocks.
         with mock.patch.multiple(
             _rematch,
-            context=SimpleNamespace(config=config),
+            context=SimpleNamespace(config=config, bot_mode="Spin", stats=mock.Mock()),
             # Alan's rematch flag is never cleared: talking to him does not start the rematch.
             read_rematch_flags=lambda: flags(ALAN.rematch_bit),
             read_phone_item_flags=lambda: flags(4),
             read_phone_list=lambda: phone_list(ALAN.phone_id),
-            plan_route=lambda *args, **kwargs: SimpleNamespace(cost=1),
-            reachable_flypoints=lambda: [],
+            _find_routes=find_routes,
             lead_needs_healing=lambda: False,
             let_strongest_lead=none,
             get_party=lambda: [],
@@ -194,14 +197,14 @@ class TestRound(unittest.TestCase):
             console=mock.Mock(),
         ):
             list(round_.run())
-        self.assertIn((ALAN.name, "rematch"), round_._skipped)
-        self.assertIn((ALAN.name, "gift"), round_._skipped)
+        self.assertIn((ALAN.name, "rematch"), round_.memory.skipped)
+        self.assertIn((ALAN.name, "gift"), round_.memory.skipped)
         self.assertFalse(round_.running)
 
 
 class TestWhenToGo(unittest.TestCase):
     def go(self, scheduled=False, urgent=False, rematches=0, other_stops=0, shopping=False) -> bool:
-        return should_start_round(scheduled, urgent, rematches, other_stops, shopping)
+        return round_reason(scheduled, urgent, rematches, other_stops, shopping)
 
     def test_a_scheduled_round_needs_something_to_do(self):
         self.assertFalse(self.go(scheduled=True))
@@ -245,7 +248,8 @@ class TestWhenToGo(unittest.TestCase):
             ),
         ):
             self.assertTrue(round_._is_round_scheduled())
-            round_._last_scheduled_round = round_._scheduled_round()
+            round_.memory.start(round_._scheduled_round())
+            round_.memory.finish()
             now["time"] = (11, 44)
             self.assertFalse(round_._is_round_scheduled())
             now["time"] = (11, 45)
@@ -500,6 +504,7 @@ class TestTrainerBattles(unittest.TestCase):
         self.context = BotContext()
         self.context._current_bot_mode = "Spin"
         self.context.set_manual_mode = mock.Mock()
+        self.context.stats = mock.Mock()
         self.listener = Gen2BattleListener()
         self.battle_mode = BATTLE_MODE_TRAINER
         for patch in (
@@ -508,6 +513,8 @@ class TestTrainerBattles(unittest.TestCase):
             mock.patch.object(_listeners, "is_battle_intro_text_visible", lambda: False),
             mock.patch.object(_listeners, "get_battle_menu_cursor", lambda: "FIGHT"),
             mock.patch.object(_listeners, "get_last_battle_outcome", lambda ran_away: BattleOutcome.Lost),
+            mock.patch.object(_listeners, "describe_trainer_fight", mock.Mock()),
+            mock.patch.object(_listeners, "log_trainer_fight", mock.Mock()),
         ):
             patch.start()
             self.addCleanup(patch.stop)
@@ -557,6 +564,7 @@ class TestPhoneCalls(unittest.TestCase):
             mock.patch.object(_util, "get_battle_mode", lambda: 0),
             mock.patch.object(_util, "is_script_running", script_running),
             mock.patch.object(_util, "is_text_prompt_visible", lambda: True),
+            mock.patch.object(_util, "look_at_screen", lambda: frames["count"]),
         ):
             for _ in _util.wait_until_overworld_control():
                 frames["count"] += 1

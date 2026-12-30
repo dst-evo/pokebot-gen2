@@ -36,10 +36,18 @@ import time
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
+from typing import TYPE_CHECKING, NamedTuple
 
-from modules.battle_state import BattleOutcome
+from modules.battle_types import BattleOutcome
 from modules.stats_time import from_database
+from modules.web.dashboard_fights import FightsMixin
+
+if TYPE_CHECKING:
+    from aiohttp import web
+
+    from modules.pokemon_gen2 import DVs
 
 # Gen 2 shiny odds: Def, Spe and Spc DV must be 10 (1/16 each), and Atk one of 8 values (1/2).
 SHINY_ODDS = 8192
@@ -48,6 +56,8 @@ RECENT_ENCOUNTERS = 25
 RATE_SAMPLE_SIZE = 100
 HISTORY_HOURS = 24
 LOAD_CHUNK_SIZE = 5000
+# The length of a Gen 2 Pokémon in the `data` column (`party_struct`.)
+GEN2_DATA_LENGTH = 48
 # The history page's hourly series covers at most this many days (the rest is summed up by day.)
 HISTORY_HOURLY_DAYS = 120
 # The history page's phase length distribution: this many encounters per bar, and this many bars
@@ -75,9 +85,8 @@ HIDDEN_POWER_TYPES = [
 ]
 
 
-@dataclass(frozen=True, slots=True)
-class _EncounterRow:
-    """The few values of an encounter that the aggregates need, kept in memory."""
+class _EncounterRow(NamedTuple):
+    """The few values of an encounter that the aggregates need. (A tuple, as the first load makes so many.)"""
 
     encounter_id: int
     shiny_phase_id: int
@@ -182,21 +191,46 @@ def _poisson_at_most(count: int, expected: float) -> float:
     return 1 - _poisson_at_least(count + 1, expected)
 
 
+@lru_cache(maxsize=256)
+def _species_name(species_id: int) -> str:
+    from modules.pokemon import get_species_by_national_dex
+
+    return get_species_by_national_dex(species_id).name
+
+
+def _name_and_dvs(data: bytes) -> "tuple[str, DVs] | None":
+    """
+    The species' name and the DVs of a stored Pokémon, or `None` if it can't be read. The first load reads
+    every encounter there ever was, so this doesn't restore the whole Pokémon (as `_decode()` does) if
+    it doesn't have to.
+    """
+    from modules.pokemon_gen2 import SPECIES_UNOWN, DVs
+
+    if len(data) == GEN2_DATA_LENGTH and 1 <= data[0] <= ALL_SPECIES and data[0] != SPECIES_UNOWN:
+        # See `PokemonGen2.from_party_struct()`.
+        return _species_name(data[0]), DVs.from_bytes(data[0x15:0x17])
+    pokemon = _decode(data)
+    return None if pokemon is None else (pokemon.species_name_for_stats, pokemon.dvs)
+
+
 def _row_from(encounter_id: int, shiny_phase_id: int, encounter_time: str, data: bytes, game: str | None):
     """The values of one `encounters` row that the pages need, or `None` if its Pokémon can't be read."""
-    pokemon = _decode(data)
-    if pokemon is None:
+    name_and_dvs = _name_and_dvs(data)
+    if name_and_dvs is None:
         return None
+    species_name, dvs = name_and_dvs
+    values = (dvs.hp, dvs.attack, dvs.defense, dvs.speed, dvs.special)
+    dvs_off = dvs.shiny_distance
     return _EncounterRow(
         encounter_id=encounter_id,
         shiny_phase_id=shiny_phase_id,
         timestamp=_parse_time(encounter_time).timestamp(),
-        species_name=pokemon.species_name_for_stats,
-        dv_sum=pokemon.dvs.sum,
-        shiny_value=pokemon.dvs.shiny_value,
-        dvs_off=pokemon.dvs.shiny_distance,
-        is_shiny=pokemon.is_shiny,
-        dvs=_dvs_tuple(pokemon),
+        species_name=species_name,
+        dv_sum=sum(values),
+        shiny_value=dvs.shiny_value,
+        dvs_off=dvs_off,
+        is_shiny=dvs_off == 0,
+        dvs=values,
         game=game,
     )
 
@@ -672,7 +706,7 @@ _EMPTY_DATABASE_SCHEMA = """
 """
 
 
-class DashboardData(ShiniesMixin):
+class DashboardData(ShiniesMixin, FightsMixin):
     """
     Builds the dashboard's data from a `stats.db` file.
 
@@ -688,10 +722,15 @@ class DashboardData(ShiniesMixin):
         self._database_path = Path(database_path).resolve()
         self._profile_name = profile_name
         self._lock = threading.Lock()
+        # The status bar doesn't need what the other pages have added up, so it has a lock of its own and
+        # goes on while they load the encounters for the first time.
+        self._status_lock = threading.Lock()
         # Totals of all games (key `None`) and of each game.
         self._totals: dict[str | None, _EncounterTotals] = {None: _EncounterTotals()}
         self._newest_game: str | None = None
         self._last_encounter_id: int = -1
+        # Tells whether that encounter is still the same one.
+        self._last_encounter_time: str | None = None
         self._has_game_column = False
         # Last good result per (page, game), shown again while the database is locked.
         self._last_results: dict[tuple[str, str | None], dict] = {}
@@ -736,12 +775,10 @@ class DashboardData(ShiniesMixin):
         :param game: Only look at this game's encounters (in a database that several games write
                      to.) `None` takes the newest encounter of any game.
         """
-        return self._read(lambda connection: self._build_status(connection, game), ("status", game))
+        return self._read(lambda connection: self._build_status(connection, game), ("status", game), self._status_lock)
 
     def _build_status(self, connection: sqlite3.Connection, game: str | None) -> dict:
-        self._has_game_column = any(
-            row[1] == "game" for row in connection.execute("PRAGMA table_info(encounters)")
-        ) and any(row[1] == "game" for row in connection.execute("PRAGMA table_info(shiny_phases)"))
+        self._detect_game_column(connection)
         if game is not None and game not in self._games(connection):
             game = None
         condition, parameters = self._game_filter(game)
@@ -823,8 +860,8 @@ class DashboardData(ShiniesMixin):
                 version.append(None)
         return tuple(version)
 
-    def _read(self, build, cache_key: tuple) -> dict:
-        with self._lock:
+    def _read(self, build, cache_key: tuple, lock: "threading.Lock | None" = None) -> dict:
+        with lock or self._lock:
             version = self._database_version()
             previous = self._last_results.get(cache_key)
             built = self._result_versions.get(cache_key)
@@ -857,6 +894,11 @@ class DashboardData(ShiniesMixin):
                 self._result_versions[cache_key] = (time.monotonic(), version)
         return dict(data)
 
+    def _detect_game_column(self, connection: sqlite3.Connection) -> None:
+        self._has_game_column = any(
+            row[1] == "game" for row in connection.execute("PRAGMA table_info(encounters)")
+        ) and any(row[1] == "game" for row in connection.execute("PRAGMA table_info(shiny_phases)"))
+
     def _games(self, connection: sqlite3.Connection) -> list[str]:
         if not self._has_game_column:
             return []
@@ -880,24 +922,18 @@ class DashboardData(ShiniesMixin):
         return self._totals.get(game) or _EncounterTotals()
 
     def _load_new_encounters(self, connection: sqlite3.Connection) -> None:
-        self._has_game_column = any(
-            row[1] == "game" for row in connection.execute("PRAGMA table_info(encounters)")
-        ) and any(row[1] == "game" for row in connection.execute("PRAGMA table_info(shiny_phases)"))
+        self._detect_game_column(connection)
         game_column = "game" if self._has_game_column else "NULL"
-        newest_id = connection.execute("SELECT MAX(encounter_id) FROM encounters").fetchone()[0]
-        newest_id = newest_id if newest_id is not None else -1
-        last_seen_is_gone = (
-            self._last_encounter_id >= 0
-            and connection.execute(
-                "SELECT 1 FROM encounters WHERE encounter_id = ?", (self._last_encounter_id,)
+        if self._last_encounter_id >= 0:
+            last_seen = connection.execute(
+                "SELECT encounter_time FROM encounters WHERE encounter_id = ?", (self._last_encounter_id,)
             ).fetchone()
-            is None
-        )
-        if newest_id < self._last_encounter_id or last_seen_is_gone:
-            # Rows have been removed (e.g. the profile's stats were reset), so start over.
-            self._totals = {None: _EncounterTotals()}
-            self._newest_game = None
-            self._last_encounter_id = -1
+            if last_seen is None or last_seen[0] != self._last_encounter_time:
+                # Rows have been removed (e.g. the profile's stats were reset), or it's another database now
+                # (e.g. a restored backup, which may have grown past that number since), so start over.
+                self._totals = {None: _EncounterTotals()}
+                self._newest_game = None
+                self._last_encounter_id = -1
 
         # Read in chunks, so that the bot never has to wait long for the read lock to be released.
         while True:
@@ -913,6 +949,7 @@ class DashboardData(ShiniesMixin):
             ).fetchall()
             for encounter_id, shiny_phase_id, encounter_time, data, game in chunk:
                 self._last_encounter_id = encounter_id
+                self._last_encounter_time = encounter_time
                 row = _row_from(encounter_id, shiny_phase_id, encounter_time, data, game)
                 if row is None:
                     continue
@@ -1431,6 +1468,7 @@ DASHBOARD_PAGES = {
     "/dashboard": "dashboard.html",
     "/dashboard/history": "dashboard-history.html",
     "/dashboard/shinies": "dashboard-shinies.html",
+    "/dashboard/fights": "dashboard-fights.html",
     "/dashboard/trainer": "dashboard-trainer.html",
     "/dashboard/guide": "dashboard-guide.html",
     "/dashboard/play": "dashboard-play.html",

@@ -288,3 +288,127 @@ test("the periodic refresh keeps the live fishing encounter and its table", asyn
     // Other games in a shared database must not decide the method.
     assert(paths.has("/encounter_log?current_game=true"));
 });
+
+// Runs the overlay's connection with a fake server, clock and event stream.
+async function overlay(t, input, {events = true} = {}) {
+    let now = 1_000_000;
+    let check;
+    const requests = [];
+    const failing = new Set();
+    const stream = new EventTarget();
+    t.after(() => {
+        delete globalThis.window;
+        delete globalThis.EventSource;
+        delete globalThis.requestAnimationFrame;
+    });
+    globalThis.window = globalThis;
+    if (events) globalThis.EventSource = function () { return stream; };
+    globalThis.requestAnimationFrame = callback => setImmediate(callback);
+    t.mock.method(Date, "now", () => now);
+    t.mock.method(globalThis, "setInterval", callback => { check = callback; });
+    t.mock.method(globalThis, "fetch", async path => {
+        const key = path.slice(1).split("?")[0];
+        requests.push(key);
+        return {ok: !failing.has(key), json: () => input[key] ?? {}};
+    });
+    const settle = () => new Promise(resolve => setImmediate(() => setImmediate(resolve)));
+    const send = (topic, value) => stream.dispatchEvent(new MessageEvent(topic, {data: JSON.stringify(value)}));
+    let shown;
+    connect(data => { shown = data; });
+    await settle();
+    requests.length = 0;
+    return {
+        requests, failing, send, settle, stream,
+        data: () => shown,
+        // Lets time pass, with or without the event that the bot sends every second.
+        async pass(seconds, alive) {
+            for (let second = 1; second <= seconds; second++) {
+                now += 1000;
+                if (alive) send("PerformanceData", {encounter_rate: 60});
+                if (second % 10 === 0) check();
+                await settle();
+            }
+            return requests.splice(0);
+        },
+    };
+}
+
+test("with working events, everything is loaded once a minute instead of every ten seconds", async t => {
+    const {pass} = await overlay(t, sample("crystal"));
+    const requests = await pass(600, true);
+    assert.equal(requests.length, 90);
+    assert.equal(new Set(requests).size, 9);
+});
+
+test("a silent or missing event stream brings back the refresh every ten seconds", async t => {
+    const connected = await overlay(t, sample("crystal"));
+    await connected.pass(60, true);
+    // The first check comes when the last event is only ten seconds old.
+    assert.equal((await connected.pass(70, false)).length, 54);
+    assert.equal((await connected.pass(10, true)).length, 0);
+    connected.stream.onerror();
+    assert.equal((await connected.pass(10, false)).length, 9);
+});
+
+test("a browser without event streams still refreshes every ten seconds", async t => {
+    const {pass} = await overlay(t, sample("crystal"), {events: false});
+    assert.equal((await pass(60, false)).length, 54);
+});
+
+test("what could not be loaded is tried again within ten seconds", async t => {
+    const {pass, failing} = await overlay(t, sample("crystal"));
+    failing.add("stats");
+    await pass(60, true);
+    assert.deepEqual(await pass(20, true), ["stats", "stats"]);
+    failing.clear();
+    assert.deepEqual(await pass(20, true), ["stats"]);
+});
+
+test("a failed encounter log keeps the encounters and is tried again within ten seconds", async t => {
+    const {pass, failing, data} = await overlay(t, sample("crystal"));
+    const shown = data().encounter_log;
+    assert(shown.length > 0);
+    failing.add("encounter_log");
+    await pass(60, true);
+    assert.deepEqual(data().encounter_log, shown);
+    assert.deepEqual(await pass(20, true), ["encounter_log", "encounter_log"]);
+    failing.clear();
+    assert.deepEqual(await pass(20, true), ["encounter_log"]);
+    assert.deepEqual(await pass(10, true), []);
+});
+
+test("a reconnect loads everything at once", async t => {
+    const {requests, settle, stream} = await overlay(t, sample("crystal"));
+    stream.onopen();
+    await settle();
+    assert.equal(requests.length, 9);
+});
+
+test("the end of a shiny battle loads its outcome, also if the bot writes it down later", async t => {
+    const input = sample("crystal");
+    const {pass, requests, send, settle} = await overlay(t, input);
+    await pass(10, true);
+    const [entry] = input.encounter_log;
+    send("WildEncounter", {...entry, pokemon: {...entry.pokemon, is_shiny: true}});
+    await settle();
+    assert.deepEqual(requests.splice(0), ["stats", "shiny_log"]);
+    send("GameState", "OVERWORLD");
+    await settle();
+    assert.deepEqual(requests.splice(0), ["party", "stats", "shiny_log", "guide"]);
+    assert.deepEqual(await pass(10, true), ["stats", "shiny_log", "guide"]);
+    // The next battle is a normal one.
+    send("WildEncounter", {...entry, pokemon: {...entry.pokemon, is_shiny: false}});
+    send("GameState", "OVERWORLD");
+    await settle();
+    assert.deepEqual(requests.splice(0), ["stats", "party"]);
+});
+
+test("a change while an answer is on its way is not lost", async t => {
+    const input = sample("crystal");
+    const {requests, send, settle} = await overlay(t, input);
+    const [entry] = input.encounter_log;
+    for (let i = 0; i < 5; i++) send("WildEncounter", entry);
+    await settle();
+    await settle();
+    assert.deepEqual(requests, ["stats", "stats"]);
+});

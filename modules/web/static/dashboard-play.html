@@ -436,10 +436,9 @@
             playingMode = emulator.bot_mode;
             return;
         }
-        // `hand_back` is set by "Take control" and loading a save state. Picking Manual on another device
-        // can't be told apart from the bot stopping, so the text doesn't claim to know who did it.
-        if (playingMode && !emulator.hand_back && emulator.current_message) {
-            showMessage("control-message", "warn", `The bot went from ${playingMode} to Manual. Its last message: ${emulator.current_message}`);
+        // The banner at the top of the page says the same, but not right away.
+        if (playingMode && emulator.stopped) {
+            showMessage("control-message", "warn", `The bot went from ${playingMode} to Manual. ${emulator.stopped.reason}`);
         } else if (!wasReachable) {
             clearMessage("control-message");
         }
@@ -592,7 +591,19 @@
         releaseAll();
         showMessage("savestate-message", "warn", "Loading…");
         try {
-            const result = await botRequest("save_states/load", {name});
+            let result;
+            try {
+                result = await botRequest("save_states/load", {name});
+            } catch (error) {
+                // 428: there is no save game in this older state, so somebody has to agree first.
+                if (error.status !== 428) throw error;
+                if (!await confirmAction("Load a save state", `<p>${escapeHtml(error.message)}</p>`, "Load anyway")) {
+                    showMessage("savestate-message", "warn", "Nothing was loaded.");
+                    await refreshSaveStates();
+                    return;
+                }
+                result = await botRequest("save_states/load", {name, without_save: true});
+            }
             const loaded = result.loaded || {};
             showMessage("savestate-message", "ok",
                 `Loaded ${loaded.label || "the save state"} from ${formatCreated(loaded.created)}. You're in control.`);

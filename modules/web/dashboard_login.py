@@ -7,64 +7,106 @@ It is on when the password file (`profiles/_dashboard_password` by default) exis
     echo 'a long password' > profiles/_dashboard_password
 
 Then every page and every call needs a cookie, which the login page (`/dashboard_login`) sets once
-the password was typed in. The cookie holds no password, only an HMAC of it, so changing the file
-logs everyone out. The file is read again whenever it changes, so no restart is needed.
+the password was typed in. The cookie is a random number that this server knows for a week (or as long
+as `--login-hours` says). Logging out ends it at once, and changing the password logs everyone out. The
+file is read again whenever it changes, so no restart is needed.
+
+After five wrong passwords, a client has to wait before the next try (see modules/web/login_guard.py).
 """
 
 import asyncio
 import hashlib
 import hmac
 import html
+import math
+import secrets
+import sys
+import time
 from pathlib import Path
+from typing import Callable
 from urllib.parse import quote, urlsplit
 
 from aiohttp import web
 
+from modules.web.live_view import live_view_base_directory
+from modules.web.login_guard import AttemptLimiter, Network, SessionStore, client_address, is_encrypted
+from modules.web.request_checks import is_from_another_site
+
 PASSWORD_FILE_NAME = "_dashboard_password"
 COOKIE_NAME = "pokebot_dashboard"
-COOKIE_MAX_AGE = 365 * 24 * 3600
+DEFAULT_LOGIN_HOURS = 7 * 24
+MAXIMUM_LOGIN_HOURS = 365 * 24
 WRONG_PASSWORD_DELAY_SECONDS = 1.0
 # What the login page itself needs.
 OPEN_PATHS = ("/dashboard_login", "/static/dashboard-common.css", "/static/dashboard-icon.svg", "/favicon.ico")
 
 
+def _sessions_file(password_file: Path) -> Path | None:
+    """In a folder that only this user can open, and that is empty again after the computer restarts (on Linux.)"""
+    name = hashlib.sha256(str(password_file.resolve()).encode()).hexdigest()[:16]
+    try:
+        return live_view_base_directory() / f".dashboard-logins-{name}.json"
+    except OSError:
+        return None
+
+
 class DashboardLogin:
-    def __init__(self, password_file: Path):
+    def __init__(
+        self,
+        password_file: Path,
+        login_hours: float = DEFAULT_LOGIN_HOURS,
+        trusted_proxies: list[Network] | None = None,
+        sessions_file: Path | None = None,
+        clock: Callable[[], float] = time.time,
+        monotonic_clock: Callable[[], float] = time.monotonic,
+    ):
+        """
+        :param trusted_proxies: The addresses of the user's own reverse proxies, whose `X-Forwarded-For` and
+                                `X-Forwarded-Proto` headers count.
+        """
         self.password_file = password_file
-        self._cached: tuple[float, str] | None = None
+        self._cached: tuple[tuple[int, int], str] | None = None
+        self._lifetime = login_hours * 3600
+        self._trusted_proxies = trusted_proxies or []
+        self._sessions = SessionStore(sessions_file or _sessions_file(password_file), self._lifetime, clock)
+        self._limiter = AttemptLimiter(monotonic_clock)
+        # What nobody can type in, for while the password can't be read.
+        self._unknown_password = secrets.token_urlsafe(32)
+        self._problem = ""
 
     def password(self) -> str | None:
         """The password, or None while there is no (or an empty) password file: then no login is needed."""
         try:
-            modified = self.password_file.stat().st_mtime
-        except OSError:
+            stat = self.password_file.stat()
+            version = (stat.st_mtime_ns, stat.st_size)
+            if self._cached is None or self._cached[0] != version:
+                self._cached = (version, self.password_file.read_text(encoding="utf-8").strip())
+        except FileNotFoundError:
             self._cached = None
             return None
-        if self._cached is None or self._cached[0] != modified:
-            try:
-                self._cached = (modified, self.password_file.read_text(encoding="utf-8").strip())
-            except OSError:
-                return None
+        except (OSError, UnicodeError) as error:
+            # There is one, so somebody wants a login. Better nobody gets in than everybody.
+            self._cached = None
+            if str(error) != self._problem:
+                self._problem = str(error)
+                print(f"Nobody can log in, {self.password_file} can't be read: {error}", file=sys.stderr)
+            return self._unknown_password
+        self._problem = ""
         return self._cached[1] or None
 
     @property
     def enabled(self) -> bool:
         return self.password() is not None
 
-    @staticmethod
-    def _cookie_value(password: str) -> str:
-        return hmac.new(password.encode("utf-8"), b"pokebot-dashboard-login", hashlib.sha256).hexdigest()
-
     def is_logged_in(self, request: web.Request) -> bool:
         password = self.password()
-        if password is None:
-            return True
-        cookie = request.cookies.get(COOKIE_NAME, "")
-        return hmac.compare_digest(cookie.encode(), self._cookie_value(password).encode())
+        return password is None or self._sessions.is_valid(request.cookies.get(COOKIE_NAME, ""), password)
 
     def check_password(self, attempt: str) -> bool:
         password = self.password()
-        return password is not None and hmac.compare_digest(attempt.encode("utf-8"), password.encode("utf-8"))
+        return password is not None and hmac.compare_digest(
+            attempt.encode("utf-8", errors="replace"), password.encode("utf-8")
+        )
 
     # --- HTTP ---------------------------------------------------------------------------------
 
@@ -94,26 +136,44 @@ class DashboardLogin:
             target = _local_path(str(form.get("next", "/dashboard")))
             if not self.enabled:
                 raise web.HTTPFound(target)
+            if is_from_another_site(request):
+                # Not counted, or any page could lock the user out with wrong passwords.
+                error = "This login came from another web page. Open the dashboard itself, and log in there."
+                return self._page("/dashboard", error, status=403)
+            client = client_address(request, self._trusted_proxies)
+            # Nothing in here waits between looking and counting, so attempts at the same time count too.
+            if (wait := self._limiter.seconds_to_wait(client)) > 0:
+                return self._please_wait(target, wait)
             if not self.check_password(str(form.get("password", ""))):
+                self._limiter.failed(client)
                 # Slows down guessing.
                 await asyncio.sleep(WRONG_PASSWORD_DELAY_SECONDS)
                 return self._page(target, "That's not the password.", status=403)
+            self._limiter.succeeded(client)
             response = web.HTTPFound(target)
             response.set_cookie(
                 COOKIE_NAME,
-                self._cookie_value(self.password()),
-                max_age=COOKIE_MAX_AGE,
+                self._sessions.open(self.password()),
+                max_age=int(self._lifetime),
                 httponly=True,
                 samesite="Strict",
-                secure=request.secure,
+                secure=is_encrypted(request, self._trusted_proxies),
             )
             raise response
 
         @routes.post("/dashboard_logout")
         async def logout(request: web.Request):
+            self._sessions.close(request.cookies.get(COOKIE_NAME, ""))
             response = web.json_response({"ok": True})
             response.del_cookie(COOKIE_NAME)
             return response
+
+    def _please_wait(self, target: str, seconds: float) -> web.Response:
+        minutes = math.ceil(seconds / 60)
+        wait = f"{math.ceil(seconds)} seconds" if seconds <= 60 else f"{minutes} minutes"
+        response = self._page(target, f"Too many wrong passwords. Try again in {wait}.", status=429)
+        response.headers["Retry-After"] = str(math.ceil(seconds))
+        return response
 
     def _page(self, target: str, error: str, status: int = 200) -> web.Response:
         target = _local_path(target)

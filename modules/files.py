@@ -1,12 +1,12 @@
-import contextlib
-import json
 import os
 import string
 import uuid
 from pathlib import Path
 from typing import Callable, TYPE_CHECKING
 
+from modules.console import console
 from modules.context import context
+from modules.durable_files import write_atomically
 from modules.pokemon import Pokemon
 
 if TYPE_CHECKING:
@@ -30,37 +30,21 @@ def read_file(file: Path) -> str | None:
         return None
 
 
-def write_file(file: Path, value: str, mode: str = "w") -> bool:
+def write_file(file: Path, value: str) -> bool:
     """
-    Simple function to write data to a file, will create the file if doesn't exist.
-    Writes to a temp file, then performs os.replace to prevent corruption of files (atomic operations).
+    Replaces the contents of a file (see `write_atomically()`), and creates it and its directory if they don't exist.
+    An error is printed. Use `write_atomically()` itself where the caller cannot go on without the file.
 
     :param file: File to write to
     :param value: Value to write to file
-    :param mode: Write mode
     :return: True if file was written to successfully, otherwise False (bool)
     """
-
-    tmp_file = str(f"{file}.tmp")
     try:
-        directory = os.path.dirname(tmp_file)
-        if not os.path.exists(directory):
-            os.makedirs(directory)
-        with open(tmp_file, mode=mode, encoding="utf-8") as save_file:
-            save_file.write(value)
-            save_file.flush()
-            os.fsync(save_file.fileno())
-
-        os.replace(tmp_file, file)
-
-    except Exception:
+        file.parent.mkdir(parents=True, exist_ok=True)
+        write_atomically(file, value)
+    except OSError as error:
+        console.print(f"Could not write {file.name}: {error}", style="yellow", markup=False)
         return False
-
-    finally:
-        if os.path.exists(tmp_file):
-            with contextlib.suppress(Exception):
-                os.unlink(tmp_file)
-
     return True
 
 
@@ -153,21 +137,6 @@ def save_pk1(pokemon: "PokemonGen1") -> str:
     `25 ★ - Pikachu [40] - AAAA - <unique id>.pk1`
     """
     return _save_gb_pokemon_file(pokemon, "pk1", pokemon.to_pk1)
-
-
-def get_rng_state_history() -> set:
-    default = set()
-    try:
-        file = read_file(context.profile.path / "soft_reset_frames.json")
-        return set(json.loads(file)) if file else default
-    except SystemExit:
-        raise
-    except Exception:
-        return default
-
-
-def save_rng_state_history(data: set) -> bool:
-    return bool(write_file(context.profile.path / "soft_reset_frames.json", json.dumps(list(data))))
 
 
 def get_profile_flags() -> set[str]:

@@ -44,6 +44,8 @@ class TestTrees(unittest.TestCase):
         tree = FRUIT_TREES[0]
         with (
             mock.patch.object(_rematch, "travel_to", finished),
+            mock.patch.object(_rematch, "map_name_for_key", return_value="Route29"),
+            mock.patch.object(_rematch.RematchRound, "_log_event"),
             mock.patch.object(_berries, "talk_to_object", finished),
             mock.patch.object(_berries, "wait_until_player_can_move", finished),
             mock.patch.object(_berries, "map_name_for_key", return_value="Route29"),
@@ -54,11 +56,11 @@ class TestTrees(unittest.TestCase):
             round_ = _rematch.RematchRound()
             with mock.patch.object(_rematch, "pick_fruit", _berries.pick_fruit):
                 list(round_._pick(tree))
-                self.assertIn((tree.name, "fruit"), round_._skipped)
-                round_._skipped.clear()
+                self.assertIn((tree.name, "fruit"), round_.memory.skipped)
+                round_.memory.skipped.clear()
                 ripe.return_value = []
                 list(round_._pick(tree))
-                self.assertEqual(round_._skipped, set())
+                self.assertEqual(round_.memory.skipped, set())
 
     def test_ripe_trees_in_reach_are_tried_again_the_next_day(self):
         round_ = _rematch.RematchRound()
@@ -69,7 +71,7 @@ class TestTrees(unittest.TestCase):
             mock.patch.object(_rematch, "read_weekday", return_value=2) as weekday,
         ):
             self.assertEqual(round_.ripe_trees(), [near])
-            round_._skipped.add((near.name, "fruit"))
+            round_.memory.skipped.add((near.name, "fruit"))
             self.assertEqual(round_.ripe_trees(), [])
             weekday.return_value = 3
             self.assertEqual(round_.ripe_trees(), [near])

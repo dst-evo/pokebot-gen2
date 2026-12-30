@@ -18,6 +18,12 @@ from modules.modes.gen2.rock_smash import Gen2RockSmashMode
 from modules.modes.gen2.soft_resets import Gen2SoftResetsMode
 
 
+def at_once(result):
+    """Stands in for `over_frames()`, with a search that is done already."""
+    return result
+    yield
+
+
 class TestReturnFromPC(unittest.TestCase):
     def setUp(self):
         def stub(name, result):
@@ -29,7 +35,8 @@ class TestReturnFromPC(unittest.TestCase):
         self.boxes = stub("get_box_counts", [20, 0])
         self.location = stub("current_node", self.origin)
         self.facing = stub("get_facing_direction", Direction.Left)
-        self.route = stub("find_path", [PathStep(Direction.Up, self.counter)])
+        self.route = stub("search_path", [PathStep(Direction.Up, self.counter)])
+        self.enterContext(patch.object(pc, "over_frames", at_once))
         self.switch = stub("change_box_at_pc", ())
         self.walk = stub("navigate_to_location", ())
         self.turn = stub("face_direction", ())

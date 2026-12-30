@@ -8,7 +8,7 @@ from rich.theme import Theme
 if TYPE_CHECKING:
     from modules.encounter import EncounterInfo
     from modules.pokemon import Pokemon
-    from modules.stats import GlobalStats, EncounterSummary
+    from modules.stats import EncounterSummary, EncounterTotals, GlobalStats, SpeciesRecord
 
 theme = Theme(
     {
@@ -363,3 +363,14 @@ def format_hunt_status(stats: "GlobalStats", encounter: "EncounterInfo", encount
 
 
 console = Console(theme=theme)
+
+
+def print_if_possible(message: str) -> None:
+    """
+    For messages while something important goes on that must not be cut short, e.g. because the terminal is gone.
+    Rich ends the program if nobody reads its output any more.
+    """
+    try:
+        console.print(message)
+    except (OSError, ValueError, SystemExit):
+        pass

@@ -23,10 +23,19 @@ from modules.web import live_view
 BOT_HEADERS = {"X-Pokebot": "1"}
 
 
-def png_state(state: bytes) -> bytes:
-    """A minimal PNG with mGBA's `gbAs` chunk, like the bot's own `.ss1` files."""
-    chunk = zlib.compress(state)
-    return b"\x89PNG\r\n\x1a\n" + len(chunk).to_bytes(4, "big") + b"gbAs" + chunk + b"\0\0\0\0"
+ROM = b"the ROM"
+# The start of a Game Boy state: its version and the checksum of the ROM.
+STATE = b"\x03\x00\x40\x00" + zlib.crc32(ROM).to_bytes(4, "little") + b"the state"
+
+
+def png_state(state: bytes, save: bytes | None = None) -> bytes:
+    """A minimal PNG with mGBA's `gbAs` chunk and the bot's own `gbSv` chunk, like the bot's `.ss1` files."""
+    content = b"\x89PNG\r\n\x1a\n"
+    for kind, data in ((b"gbAs", state), (b"gbSv", save)):
+        if data is not None:
+            chunk = zlib.compress(data)
+            content += len(chunk).to_bytes(4, "big") + kind + chunk + b"\0\0\0\0"
+    return content
 
 
 class FakeEmulator:
@@ -211,6 +220,132 @@ class TestBotForwarding(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(dashboard.is_plain_path(tail), expected)
 
 
+class TestBotConnection(unittest.IsolatedAsyncioTestCase):
+    """The dashboard follows the profile's `http.yml`, and only talks to the bot of its own profile."""
+
+    async def asyncSetUp(self):
+        import dashboard
+
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.profiles = Path(folder.name) / "profiles"
+        (self.profiles / "red").mkdir(parents=True)
+        (self.profiles / "red" / "metadata.yml").write_text(
+            "version: 1\nrom:\n  file_name: a.gb\n  game_code: RED\n  revision: 0\n  language: E\n"
+        )
+        patcher = mock.patch.object(dashboard, "get_base_path", return_value=Path(folder.name))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.received = []
+        self.dashboard = dashboard
+
+    async def start_bot(self, name: str, profile: str) -> TestServer:
+        bot = web.Application()
+
+        bot["profile"] = profile
+
+        async def about(request):
+            return web.json_response({"profile": bot["profile"]})
+
+        async def emulator(request):
+            self.received.append((name, request.method))
+            self.expected_profile = request.headers.get("X-Pokebot-Profile")
+            return web.json_response({"bot": name})
+
+        bot.router.add_get("/dashboard_about", about)
+        bot.router.add_route("*", "/emulator", emulator)
+        server = TestServer(bot)
+        await server.start_server()
+        self.addAsyncCleanup(server.close)
+        return server
+
+    async def start_dashboard(self, fixed_address: str | None = None):
+        connection = self.dashboard.BotConnection("red", fixed_address)
+        app = web.Application()
+        app.router.add_route("*", "/bot/{tail:.*}", connection.forward)
+        app.on_cleanup.append(lambda _: connection.close())
+        client = TestClient(TestServer(app))
+        await client.start_server()
+        self.addAsyncCleanup(client.close)
+        return connection, client
+
+    def configure(self, port: int, enable: bool = True):
+        (self.profiles / "red" / "http.yml").write_text(
+            f"http_server:\n  enable: {str(enable).lower()}\n  ip: 127.0.0.1\n  port: {port}\n"
+        )
+
+    async def command(self, client) -> int:
+        response = await client.post("/bot/emulator", json={}, headers={"X-Dashboard": "1"})
+        return response.status
+
+    async def test_changed_port_is_followed_and_the_old_connection_closed(self):
+        old, new = await self.start_bot("old", "red"), await self.start_bot("new", "red")
+        self.configure(old.port)
+        connection, client = await self.start_dashboard()
+        self.assertEqual(await self.command(client), 200)
+        obsolete = connection._forwarder
+
+        self.configure(new.port)
+        self.assertEqual(await self.command(client), 200)
+        self.assertEqual(self.received, [("old", "POST"), ("new", "POST")])
+        self.assertTrue(obsolete._session.closed)
+
+    async def test_disabling_and_enabling_again(self):
+        bot = await self.start_bot("bot", "red")
+        self.configure(bot.port)
+        connection, client = await self.start_dashboard()
+        self.assertTrue(await connection.is_available())
+        self.configure(bot.port, enable=False)
+        self.assertFalse(await connection.is_available())
+        self.assertEqual(await self.command(client), 503)
+        self.assertEqual(self.received, [])
+        self.configure(bot.port)
+        self.assertTrue(await connection.is_available())
+        self.assertEqual(await self.command(client), 200)
+
+    async def test_no_command_reaches_the_bot_of_another_profile(self):
+        previous = await self.start_bot("previous", "blue")
+        self.configure(previous.port)
+        _, client = await self.start_dashboard()
+        self.assertEqual(await self.command(client), 502)
+        self.assertEqual(self.received, [])
+
+    async def test_a_command_right_after_the_bot_was_replaced_is_refused(self):
+        bot = await self.start_bot("bot", "red")
+        self.configure(bot.port)
+        _, client = await self.start_dashboard()
+        self.assertEqual(await self.command(client), 200)
+        self.assertEqual(self.expected_profile, "red")
+        bot.app["profile"] = "gold"
+        self.assertEqual(await self.command(client), 502)
+        self.assertEqual((await client.get("/bot/emulator")).status, 502)
+        self.assertEqual(self.received, [("bot", "POST")])
+
+    async def test_other_calls_stay_refused(self):
+        bot = await self.start_bot("bot", "red")
+        self.configure(bot.port)
+        _, client = await self.start_dashboard()
+        self.assertEqual((await client.get("/bot/memory")).status, 403)
+        self.assertEqual((await client.get("/bot/dashboard_about")).status, 403)
+        self.assertEqual((await client.post("/bot/emulator", json={})).status, 403)
+
+    async def test_an_explicit_address_wins(self):
+        explicit, configured = await self.start_bot("explicit", "blue"), await self.start_bot("configured", "red")
+        self.configure(configured.port)
+        _, client = await self.start_dashboard(f"http://127.0.0.1:{explicit.port}")
+        self.assertEqual(await self.command(client), 200)
+        self.configure(configured.port, enable=False)
+        self.assertEqual(await self.command(client), 200)
+        self.assertEqual({name for name, _ in self.received}, {"explicit"})
+
+    async def test_stopped_bot_is_reported(self):
+        self.configure(1)
+        _, client = await self.start_dashboard()
+        response = await client.get("/bot/emulator")
+        self.assertEqual(response.status, 502)
+        self.assertIn("not reachable", (await response.json())["error"])
+
+
 class TestSaveStates(unittest.TestCase):
     def setUp(self):
         self._directory = tempfile.TemporaryDirectory()
@@ -271,7 +406,9 @@ class TestBotSaveStateApi(unittest.IsolatedAsyncioTestCase):
         profile = Path(self._directory.name)
         (profile / "states").mkdir()
         self.state = profile / "states" / "2026-12-01_10-00-00_Shiny_Wooper.ss1"
-        self.state.write_bytes(png_state(b"the state"))
+        self.state.write_bytes(png_state(STATE, b"the save"))
+        rom = mock.Mock(file=profile / "rom.gbc")
+        rom.file.write_bytes(ROM)
         self.calls = []
         self.refuse_load = False
 
@@ -284,24 +421,31 @@ class TestBotSaveStateApi(unittest.IsolatedAsyncioTestCase):
             def create_save_state(self, suffix=""):
                 test.calls.append(("save", suffix))
 
-            def load_save_state(self, state):
+            def load_position(self, position):
                 from modules.save_state_file import SaveStateError
 
                 if test.refuse_load:
                     raise SaveStateError("mGBA could not load this save state.")
-                test.calls.append(("load", state))
+                test.calls.append(("load", position.state, position.save))
+
+            def store_current_state(self):
+                test.calls.append("store")
 
         async def run_now(callback):
             return callback()
 
         for patch in (
-            mock.patch.object(context, "profile", mock.Mock(path=profile), create=True),
+            mock.patch.object(context, "profile", mock.Mock(path=profile, rom=rom), create=True),
             mock.patch.object(context, "emulator", Emulator(), create=True),
             mock.patch.object(context, "_current_bot_mode", "Soft Resets"),
             mock.patch.object(type(context), "emulation_speed", mock.PropertyMock()),
             mock.patch.object(context, "_update_gui", lambda: None),
+            mock.patch.object(context, "controller_stack", []),
+            mock.patch.object(context, "bot_listeners", []),
+            mock.patch("modules.modes.get_bot_listeners", return_value=["fresh"]),
             mock.patch.object(http, "_run_via_work_queue", run_now),
-            mock.patch.object(http, "hand_back_to", None),
+            mock.patch.object(context, "hand_back_to", None),
+            mock.patch.object(context, "stopped", None),
         ):
             patch.start()
             self.addCleanup(patch.stop)
@@ -317,7 +461,7 @@ class TestBotSaveStateApi(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["latest_shiny"]["name"], self.state.name)
         response = await self.client.get("/save_states/preview", params={"name": self.state.name})
         self.assertEqual(response.status, 200)
-        self.assertEqual(await response.read(), png_state(b"the state"))
+        self.assertEqual(await response.read(), png_state(STATE, b"the save"))
         response = await self.client.get("/save_states/preview", params={"name": "../x.ss1"})
         self.assertEqual(response.status, 404)
 
@@ -331,7 +475,8 @@ class TestBotSaveStateApi(unittest.IsolatedAsyncioTestCase):
         saves = [call for call in self.calls if call != "release"]
         # The emulator gets the state itself, not the PNG around it: mGBA can only read PNG save
         # states if it was built with libpng, and the Raspberry Pi build is not.
-        self.assertEqual(saves, [("save", "BeforeLoad"), ("load", b"the state")])
+        self.assertEqual(saves, [("save", "BeforeLoad"), ("load", STATE, b"the save"), "store"])
+        self.assertEqual(context.bot_listeners, ["fresh"])
         self.assertTrue(self.state.exists())
 
     async def test_a_file_without_a_state_is_not_loaded(self):
@@ -346,7 +491,6 @@ class TestBotSaveStateApi(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_state_the_emulator_refuses_leaves_the_bot_as_it_was(self):
         from modules.context import context
-        from modules.web import http
 
         self.refuse_load = True
         response = await self.client.post("/save_states/load", json={"name": self.state.name}, headers=BOT_HEADERS)
@@ -355,7 +499,27 @@ class TestBotSaveStateApi(unittest.IsolatedAsyncioTestCase):
         # Only the backup of the current position was made.
         self.assertEqual(self.calls, [("save", "BeforeLoad")])
         self.assertEqual(context.bot_mode, "Soft Resets")
-        self.assertIsNone(http.hand_back_to)
+        self.assertIsNone(context.hand_back_to)
+
+    async def test_a_state_without_its_save_needs_a_yes(self):
+        self.state.write_bytes(png_state(STATE))
+        listed = await (await self.client.get("/save_states")).json()
+        self.assertFalse(listed["latest"]["has_save"])
+        body = {"name": self.state.name}
+        response = await self.client.post("/save_states/load", json=body, headers=BOT_HEADERS)
+        self.assertEqual(response.status, 428)
+        self.assertIn("PC boxes", await response.text())
+        self.assertEqual(self.calls, [])
+        response = await self.client.post("/save_states/load", json=body | {"without_save": True}, headers=BOT_HEADERS)
+        self.assertEqual(response.status, 200)
+        self.assertIn(("load", STATE, b""), self.calls)
+
+    async def test_a_state_from_another_rom_is_refused(self):
+        self.state.write_bytes(png_state(STATE[:4] + b"\0\0\0\0" + STATE[8:], b"the save"))
+        response = await self.client.post("/save_states/load", json={"name": self.state.name}, headers=BOT_HEADERS)
+        self.assertEqual(response.status, 422)
+        self.assertIn("another ROM", await response.text())
+        self.assertEqual(self.calls, [])
 
     async def test_load_refuses_unknown_names(self):
         response = await self.client.post("/save_states/load", json={"name": "../../stats.db"}, headers=BOT_HEADERS)
@@ -393,7 +557,8 @@ class BotApiTestCase(unittest.IsolatedAsyncioTestCase):
             mock.patch.object(context, "_current_bot_mode", "Spin"),
             mock.patch.object(context, "_update_gui", lambda: None),
             mock.patch.object(http, "_run_via_work_queue", run_now),
-            mock.patch.object(http, "hand_back_to", None),
+            mock.patch.object(context, "hand_back_to", None),
+            mock.patch.object(context, "stopped", None),
         ):
             patch.start()
             self.addCleanup(patch.stop)
@@ -406,6 +571,20 @@ class BotApiTestCase(unittest.IsolatedAsyncioTestCase):
 
     async def post(self, body):
         return await self.client.post("/emulator", json=body, headers=BOT_HEADERS)
+
+
+class TestExpectedProfile(BotApiTestCase):
+    async def test_the_bot_refuses_what_is_meant_for_another_profile(self):
+        from modules.context import context
+
+        mode = context.bot_mode
+        for profile, status in (("gold", 409), ("Testing", 200)):
+            headers = BOT_HEADERS | {"X-Pokebot-Profile": profile}
+            response = await self.client.post("/emulator", json={"bot_mode": "Manual"}, headers=headers)
+            self.assertEqual(response.status, status, await response.text())
+            self.assertEqual(context.bot_mode, mode if status == 409 else "Manual")
+        response = await self.client.get("/dashboard_about", headers={"X-Pokebot-Profile": "gold"})
+        self.assertEqual("testing", (await response.json())["profile"])
 
 
 class TestHandBack(BotApiTestCase):
@@ -425,6 +604,17 @@ class TestHandBack(BotApiTestCase):
         self.assertIsNone(state["hand_back"])
         # Nothing to hand back now.
         self.assertEqual((await self.post({"hand_back": True})).status, 409)
+
+    async def test_a_bot_that_stopped_by_itself_says_why_and_can_go_on(self):
+        from modules.context import context
+
+        context.message = "The box is full."
+        context.set_manual_mode(notify=False)
+        state = await (await self.client.get("/emulator")).json()
+        self.assertEqual("The box is full.", state["stopped"]["reason"])
+        self.assertEqual({"bot_mode": "Spin", "emulation_speed": 8}, state["hand_back"])
+        state = await (await self.post({"hand_back": True})).json()
+        self.assertEqual(("Spin", 8, None), (state["bot_mode"], state["emulation_speed"], state["stopped"]))
 
     async def test_nothing_to_hand_back_without_take_control(self):
         await self.post({"bot_mode": "Manual"})

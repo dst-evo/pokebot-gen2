@@ -11,6 +11,7 @@ from typing import Generator
 
 from modules.context import context
 from modules.game import encode_string
+from modules.memory import read_symbol
 from ._util import (
     SCREEN_HEIGHT_TILES,
     TILE_CURSOR,
@@ -56,6 +57,14 @@ def get_cursor_row_for_column(text_column: int) -> int | None:
     if len(candidates) == 0:
         return None
     return max(candidates, key=lambda position: position[0])[1]
+
+
+def get_list_position() -> int:
+    """:return: Which entry of the open scrolling list the cursor is on, counting from 0."""
+    if context.rom.is_gen1:
+        return read_symbol("wCurrentMenuItem", size=1)[0] + read_symbol("wListScrollOffset", size=1)[0]
+    # The pack's own cursor variables are only updated when it is closed.
+    return read_symbol("wMenuCursorY", size=1)[0] - 1 + read_symbol("wMenuScrollPosition", size=1)[0]
 
 
 def is_yes_no_menu_visible() -> bool:

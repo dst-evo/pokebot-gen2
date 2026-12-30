@@ -2,6 +2,8 @@ from dataclasses import dataclass
 from enum import Enum, Flag, KEEP, auto
 from typing import Literal
 
+# Plugins import these two from here.
+from modules.battle_types import BattleOutcome, EncounterType
 from modules.context import context
 from modules.fishing import FishingRod
 from modules.game import get_symbol_name_before
@@ -843,67 +845,12 @@ def get_battle_controller_callback(battler_index: int) -> str:
     return get_callback_for_pointer_symbol("gBattlerControllerFuncs", offset=4 * battler_index)
 
 
-class BattleOutcome(Enum):
-    InProgress = 0
-    Won = 1
-    Lost = 2
-    Draw = 3
-    RanAway = 4
-    PlayerTeleported = 5
-    OpponentFled = 6
-    Caught = 7
-    NoSafariBallsLeft = 8
-    Forfeited = 9
-    OpponentTeleported = 10
-    LinkBattleRanAway = 128
-
-
 def get_last_battle_outcome() -> BattleOutcome:
     return BattleOutcome(read_symbol("gBattleOutcome", size=1)[0])
 
 
 def get_battle_type() -> BattleType:
     return BattleType(unpack_uint32(read_symbol("gBattleTypeFlags", size=0x04)))
-
-
-class EncounterType(Enum):
-    Trainer = "trainer"
-    Tutorial = "tutorial"
-    Roamer = "roamer"
-    Static = "static"
-    Land = "land"
-    Surfing = "surfing"
-    FishingWithOldRod = "fishing_old_rod"
-    FishingWithGoodRod = "fishing_good_rod"
-    FishingWithSuperRod = "fishing_super_rod"
-    RockSmash = "rock_smash"
-    Headbutt = "headbutt"
-    Egg = "egg"
-    Hatched = "hatched"
-    Gift = "gift"
-
-    @property
-    def is_wild(self) -> bool:
-        return self is not EncounterType.Trainer and self is not EncounterType.Tutorial
-
-    @property
-    def is_fishing(self) -> bool:
-        return self in (
-            EncounterType.FishingWithOldRod,
-            EncounterType.FishingWithGoodRod,
-            EncounterType.FishingWithSuperRod,
-        )
-
-    @property
-    def verb(self) -> str:
-        if self is EncounterType.Egg:
-            return "rolled"
-        elif self is EncounterType.Hatched:
-            return "hatched"
-        elif self is EncounterType.Gift:
-            return "received"
-        else:
-            return "encountered"
 
 
 def get_encounter_type() -> EncounterType:

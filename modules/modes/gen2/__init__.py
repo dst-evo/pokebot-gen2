@@ -76,9 +76,9 @@ def get_gb_bot_modes(rom: "ROM") -> list[Type["BotMode"]]:
 
 
 def get_gb_bot_listeners(rom: "ROM") -> list["BotListener"]:
-    from ._listeners import Gen2BattleListener, Gen2ClockListener
+    from ._listeners import Gen2BattleListener, Gen2ClockListener, Gen2RecoveryListener
 
     if rom.is_gen1:
         # Gen 1 cartridges have no real-time clock.
-        return [Gen2BattleListener()]
-    return [Gen2BattleListener(), Gen2ClockListener()]
+        return [Gen2BattleListener(), Gen2RecoveryListener()]
+    return [Gen2BattleListener(), Gen2ClockListener(), Gen2RecoveryListener()]

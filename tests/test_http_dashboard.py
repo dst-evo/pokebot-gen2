@@ -17,6 +17,7 @@ import time
 import unittest
 import urllib.error
 import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -110,6 +111,37 @@ class TestBotHttpServer(unittest.IsolatedAsyncioTestCase):
         response = await self.client.get("/static/dashboard-icon.svg")
         self.assertEqual(response.status, 200)
         self.assertEqual(response.content_type, "image/svg+xml")
+
+    async def test_a_wrong_frame_rate_is_refused_and_the_server_goes_on(self):
+        for fps in ("0", "-1", "61", "fast"):
+            response = await self.client.get(f"/stream_video?fps={fps}")
+            self.assertEqual(422, response.status)
+            self.assertIn("1 to 60", await response.text())
+        self.assertEqual(200, (await self.client.get("/dashboard")).status)
+
+    async def test_the_video_copies_the_screen_on_the_main_thread(self):
+        from PIL import Image
+
+        from modules.context import context
+        from modules.web import http
+
+        copies = []
+
+        async def run_in_the_main_thread(callback):
+            copies.append(callback)
+            return callback()
+
+        emulator = SimpleNamespace(get_current_screen_image=lambda: Image.new("RGBX", (160, 144)))
+        with (
+            mock.patch.object(context, "emulator", emulator, create=True),
+            mock.patch.object(type(context), "video", True),
+            mock.patch.object(http, "_run_via_work_queue", run_in_the_main_thread),
+        ):
+            response = await self.client.get("/stream_video?fps=60")
+            self.assertEqual(200, response.status)
+            self.assertIn(b"PNG", await response.content.readuntil(b"IHDR"))
+            response.close()
+        self.assertTrue(copies)
 
     async def test_dashboard_data(self):
         response = await self.client.get("/dashboard_data")
@@ -348,6 +380,12 @@ class TestStandaloneDashboard(unittest.TestCase):
         request = urllib.request.Request(f"http://127.0.0.1:{self.port}/dashboard_data", headers={"Host": "localhost"})
         with urllib.request.urlopen(request, timeout=10) as response:
             self.assertEqual(response.status, 200)
+
+    def test_the_history_is_read_before_someone_opens_it(self):
+        time.sleep(1.5)
+        opened = datetime.now(timezone.utc)
+        history = json.loads(self.get("/dashboard_history").read())
+        self.assertLess(datetime.fromisoformat(history["generated_at"]), opened)
 
     def test_database_is_not_changed(self):
         connection = sqlite3.connect(Path(self._directory.name) / "stats.db")

@@ -66,7 +66,13 @@ class TestLauncher(unittest.TestCase):
             "modules.profiles": {
                 "PROFILES_DIRECTORY": self.profiles,
                 "Profile": object,
+                "ProfileRomMissing": RuntimeError,
                 "load_profile_by_name": lambda name: self.profile,
+            },
+            "modules.shutdown": {
+                "request_stop": mock.Mock(),
+                "run_until_the_end": lambda main_loop, before_exit: main_loop(),
+                "wait_until_finished": mock.Mock(),
             },
             "modules.gui": {"PokebotGui": lambda *args, **kwargs: self.gui, "__path__": []},
             "modules.gui.headless": {"PokebotHeadless": lambda *args: self.gui},

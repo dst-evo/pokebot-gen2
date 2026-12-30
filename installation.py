@@ -1,7 +1,6 @@
 """Recoverable zip installs. Keep this module usable before importing modules or any dependencies."""
 
 import json
-import os
 import shutil
 import subprocess
 import sys

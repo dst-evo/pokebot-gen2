@@ -63,7 +63,7 @@ from ._storage import (
     get_party_count,
     get_party_identities,
 )
-from ._util import get_battle_mode
+from ._util import get_battle_mode, wait_for_battle_listener
 
 if TYPE_CHECKING:
     from modules.roms import ROM
@@ -330,14 +330,12 @@ class CelebiMode(ResetHunt, BotMode):
         else:
             raise BotModeError("Celebi did not appear at the shrine. Check the game in Manual.")
         context.emulator.reset_held_buttons()
-        while not self._repeat and not self._caught:
-            yield
+        yield from wait_for_battle_listener(lambda: self._repeat or self._caught)
 
     def _finish_current_battle(self) -> Generator:
         """The bot was restarted during a battle. The battle listener picks it up again."""
         self._hunting = is_saved_at_shrine()
-        while get_battle_mode() != 0 and not self._repeat:
-            yield
+        yield from wait_for_battle_listener(lambda: self._repeat or get_battle_mode() == 0)
         self._hunting = False
 
     def _can_start_with_reset(self) -> bool:

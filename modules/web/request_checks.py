@@ -15,6 +15,7 @@ request, so that other web pages open in the same browser can't use them.
 
 import ipaddress
 import socket
+from urllib.parse import urlsplit
 
 from aiohttp import web
 
@@ -61,6 +62,22 @@ def is_changing_request_allowed(request: web.Request, header: str) -> bool:
     if request.method not in CHANGING_METHODS:
         return True
     return request.content_type == "application/json" and bool(request.headers.get(header))
+
+
+def is_from_another_site(request: web.Request) -> bool:
+    """
+    Whether another web page sent this form. For the login, which is a plain form and so can't carry a custom
+    header. Browsers say it themselves with HTTPS (and for localhost), else the `Origin` tells.
+    """
+    if site := request.headers.get("Sec-Fetch-Site"):
+        return site not in ("same-origin", "none")
+    origin = request.headers.get("Origin")
+    if not origin:
+        # Not a browser: they all send it with a form.
+        return False
+    # A reverse proxy may replace `Host`. No web page can set either header on someone else's request.
+    own_names = (request.headers.get(name) for name in ("Host", "X-Forwarded-Host"))
+    return _split_host(urlsplit(origin).netloc) not in [_split_host(name) for name in own_names if name]
 
 
 def host_check(allowed_names: set[str]):

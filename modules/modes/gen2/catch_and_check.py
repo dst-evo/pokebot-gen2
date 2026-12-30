@@ -48,6 +48,7 @@ from ._util import (
     press_and_wait,
     tap_and_wait,
     turn_gen1_player,
+    wait_for_battle_listener,
     wait_frames,
 )
 
@@ -138,8 +139,7 @@ class Gen1CatchAndCheckMode(BotMode):
             yield
         context.emulator.reset_held_buttons()
         # Wait for the battle listener to look at the opponent, then for the battle menu.
-        while not self._battle_started:
-            yield
+        yield from wait_for_battle_listener(lambda: self._battle_started)
         for _ in range(MAX_FRAMES_FOR_A_SCREEN * 2):
             if get_battle_menu_cursor() is not None:
                 return

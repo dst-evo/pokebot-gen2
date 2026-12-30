@@ -28,6 +28,7 @@ from modules.pokemon_party import get_current_repel_level, get_party, Pokemon
 
 if TYPE_CHECKING:
     from modules.battle_state import EncounterType
+    from modules.map_data import MapFRLG, MapRSE
 
 
 def _get_tile_type_name(tile_type: int):
@@ -1060,7 +1061,8 @@ class MapLocation:
             else:
                 map_enum = MapRSE(*self.map_group_and_number)
             pretty_name = map_enum.pretty_name
-        except:
+        except (TypeError, ValueError):
+            # A map that the list does not have.
             pass
 
         return {

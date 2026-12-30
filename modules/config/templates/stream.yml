@@ -18,6 +18,10 @@ destinations:
 # (e.g. `sudo apt install chromium`), Linux or macOS, and the bot's HTTP server (http.yml).
 overlay: true
 
+# Send the game's sound, also if the bot itself runs without audio. This needs Linux or macOS: on Windows
+# the stream is silent. Above 1x speed the sound is faster and higher, and unthrottled there is none.
+sound: true
+
 # Frames per second (1-60). The Game Boy shows about 59.73; 30 is plenty and costs half the CPU.
 # At 2x speed or faster, the stream shows the newest frame at each step.
 fps: 30

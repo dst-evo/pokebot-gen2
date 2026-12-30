@@ -42,7 +42,7 @@ from ._new_game import play_through_script
 from ._party import STATUS_POISONED, get_lead, lead_needs_healing
 from ._pokecenter import heal_in_pokemon_center
 from ._pokegear import CONTACT_LIST_SIZE, answer_yes_while_talking, has_phone, read_phone_list
-from ._rematch import balls_to_buy
+from ._shopping import balls_to_buy
 from ._rematch_trainers import REMATCH_TRAINERS, RematchTrainer
 
 # How far the lead has to be above the trainer's strongest Pokémon, and how much further after each loss.

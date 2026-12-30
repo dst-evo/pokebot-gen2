@@ -27,6 +27,7 @@ from ._pokecenter import heal_in_pokemon_center
 from ._save import save_game
 from ._soft_reset import soft_reset_to_overworld
 from ._storage import MONS_PER_BOX, PARTY_SIZE, has_space_for_pokemon
+from ._trainer_log import settle_attempt_fights
 from ._util import assert_game_has_started, get_battle_mode, tap_and_wait, wait_frames
 
 CERULEAN = (0, 3)
@@ -139,6 +140,9 @@ def _is_same_game_as_saved() -> bool:
 
 def _check_same_game_as_saved() -> None:
     if not _is_same_game_as_saved():
+        if game_has_started():
+            # Most likely Mew was caught just before the bot was restarted, so the listener did not see it.
+            settle_attempt_fights()
         raise BotModeError(
             "The trainer or the Pokémon differ from the save, so the bot did not reset. Save the game to keep "
             "them. To hunt on without them, continue from the save yourself and start the mode again."
@@ -362,6 +366,7 @@ class Gen1MewGlitchMode(BotMode):
         self.fights_trainer_battles = False
         self._repeat = False
         yield from soft_reset_to_overworld()
+        context.stats.trainer_log.drop_attempt_fights()
         if get_current_position() != START:
             raise BotModeError("The save is not in front of the Cooltrainer. Check it in Manual.")
         self._check_requirements()

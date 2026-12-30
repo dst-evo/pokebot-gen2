@@ -28,7 +28,6 @@ favoured walking. Spin defaults to walking. The fastest setting prefers Sweet Sc
 
 ### Streaming
 
-- [ ] The game's sound on the stream (at 1× speed; the stream has a silent track now)
 - [ ] The stream's state and a start/stop button on the dashboard's Settings page (the bot's API has
       `GET`/`POST /stream_output`)
 - [ ] Reconnect the OBS plugin when OBS starts after the bot

@@ -9,7 +9,8 @@ or with the bot's own HTTP server turned off.
     python dashboard.py <profile name> --port 8889 --host 127.0.0.1
 
 Then open http://127.0.0.1:8889/ in a browser. The live page is at `/dashboard`, the history
-page at `/dashboard/history`, the shinies page at `/dashboard/shinies`, and the menu (top left) also has Settings and About. The optional live video needs `live_view` enabled in the bot's
+page at `/dashboard/history`, the shinies page at `/dashboard/shinies`, the log of rematch
+rounds and trainer fights at `/dashboard/fights`, and the menu (top left) also has Settings and About. The optional live video needs `live_view` enabled in the bot's
 `http.yml` (see modules/web/live_view.py).
 
 To open it from other devices on the local network (for example when this runs on a
@@ -32,17 +33,21 @@ import asyncio
 import posixpath
 import socket
 import sys
+import time
 import webbrowser
 from pathlib import Path
 
 import aiohttp
 from aiohttp import web
 
+from modules.alerts import alert_for_dashboard
 from modules.runtime import get_base_path
 from modules.stats_paths import stats_database_path
+from modules.web.bot_profile import profile_header
 from modules.web.dashboard import DashboardData, about_info, add_dashboard_pages, shiny_export_response
 from modules.web.live_view import LiveViewReader, live_view_response, live_view_stream
-from modules.web.dashboard_login import PASSWORD_FILE_NAME, DashboardLogin
+from modules.web.dashboard_login import DEFAULT_LOGIN_HOURS, MAXIMUM_LOGIN_HOURS, PASSWORD_FILE_NAME, DashboardLogin
+from modules.web.login_guard import parse_networks
 from modules.web.request_checks import default_host_names, host_check, is_changing_request_allowed
 
 
@@ -60,6 +65,10 @@ def is_plain_path(tail: str) -> bool:
     if segments and segments[-1] == "":
         segments = segments[:-1]
     return all(segment not in ("", ".", "..") for segment in segments)
+
+
+# Calls of the control helper that may take longer than others: copying a large profile.
+SLOW_CALL_SECONDS = {"profiles/duplicate": 15 * 60}
 
 
 class Forwarder:
@@ -82,6 +91,7 @@ class Forwarder:
         allowed_post: set[str] | None = None,
         timeout: float = 30,
         unreachable_hint: str = "",
+        headers: dict[str, str] | None = None,
     ):
         if address.startswith("unix:"):
             self._connector_args = {"path": address[len("unix:") :]}
@@ -93,24 +103,43 @@ class Forwarder:
             raise SystemExit(
                 f"The address of the {name} must look like unix:/path/to/socket or http://127.0.0.1:<port>."
             )
+        self.address = address
         self.name = name
         self.allowed_get = allowed_get
         self.allowed_post = allowed_post
         self._timeout = timeout
         self._unreachable_hint = unreachable_hint
+        # Sent with every request.
+        self._headers = headers
         self._session: aiohttp.ClientSession | None = None
 
     def _get_session(self) -> aiohttp.ClientSession:
         if self._session is None or self._session.closed:
             connector = aiohttp.UnixConnector(**self._connector_args) if self._connector_args else None
             self._session = aiohttp.ClientSession(
-                connector=connector, timeout=aiohttp.ClientTimeout(total=self._timeout)
+                connector=connector, headers=self._headers, timeout=aiohttp.ClientTimeout(total=self._timeout)
             )
         return self._session
 
     async def close(self) -> None:
         if self._session is not None:
             await self._session.close()
+
+    async def fetch_json(self, path: str):
+        """An answer of the other server for the dashboard itself, without the checks for passed on requests."""
+        async with self._get_session().get(f"{self._base_url}/{path}") as response:
+            response.raise_for_status()
+            return await response.json()
+
+    def unreachable(self, error: BaseException) -> web.Response:
+        return web.json_response(
+            {
+                "ok": False,
+                "error": f"The {self.name} is not reachable.{self._unreachable_hint} "
+                f"({error or type(error).__name__})",
+            },
+            status=502,
+        )
 
     async def forward(self, request: web.Request) -> web.Response:
         tail = request.match_info["tail"]
@@ -136,6 +165,7 @@ class Forwarder:
                 params=request.query,
                 data=body,
                 headers={"Content-Type": "application/json", "X-Pokebot": "1"} if body is not None else None,
+                timeout=aiohttp.ClientTimeout(total=SLOW_CALL_SECONDS.get(tail, self._timeout)),
             ) as response:
                 payload = await response.read()
                 return web.Response(
@@ -145,15 +175,10 @@ class Forwarder:
                     headers={"Cache-Control": "no-store"},
                 )
         except (aiohttp.ClientError, OSError, asyncio.TimeoutError) as error:
-            return web.json_response(
-                {
-                    "ok": False,
-                    "error": f"The {self.name} is not reachable.{self._unreachable_hint} "
-                    f"({error or type(error).__name__})",
-                },
-                status=502,
-            )
+            return self.unreachable(error)
 
+
+READ_AHEAD_TASK = web.AppKey("read_ahead", asyncio.Task)
 
 # What the dashboard passes on to the bot's own HTTP API (`/bot/...`): reading the game's and
 # the emulator's state, and the calls the Play and Settings pages need to change something:
@@ -198,8 +223,130 @@ def bot_api_address(profile: str) -> str | None:
         return None
     host = "127.0.0.1" if server.ip in ("0.0.0.0", "", "localhost") else server.ip
     if host == "::":
-        host = "[::1]"
+        host = "::1"
+    if ":" in host:
+        host = f"[{host}]"
     return f"http://{host}:{server.port}"
+
+
+class BotConnection:
+    """
+    Passes requests on to the bot's HTTP API at the address in the profile's `http.yml`, and follows
+    changes of that file, so the dashboard needs no restart after them. With `fixed_address`
+    (`--bot-api`), only that address is used.
+
+    The bots of all profiles usually share one port. Before anything is passed on, the bot there is
+    asked for its profile. For reading, its answer counts for a moment. It is asked again before every
+    change, which also names the profile, so that a bot that took over just then refuses it.
+    """
+
+    PROFILE_CHECK_SECONDS = 2
+
+    def __init__(self, profile: str, fixed_address: str | None = None):
+        self._profile = profile
+        self._fixed_address = fixed_address
+        self._config_stamp: tuple | None = None
+        self._address: str | None = None
+        self._forwarder: Forwarder | None = None
+        self._checked_until = 0.0
+        self._lock = asyncio.Lock()
+        if fixed_address:
+            self._use_address(fixed_address)
+
+    @property
+    def address(self) -> str | None:
+        return self._address
+
+    def _use_address(self, address: str | None) -> None:
+        self._address = address
+        self._checked_until = 0.0
+        self._forwarder = (
+            Forwarder(
+                address,
+                "bot's HTTP API",
+                BOT_API_GET,
+                BOT_API_POST,
+                timeout=10,
+                unreachable_hint=" Is the bot running? It answers once it has started, and uses a changed address "
+                "after its next restart.",
+                headers=None if self._fixed_address else profile_header(self._profile),
+            )
+            if address
+            else None
+        )
+
+    def _read_config_stamp(self) -> tuple:
+        profiles = get_base_path() / "profiles"
+        stamp = []
+        for path in (profiles / "http.yml", profiles / self._profile / "http.yml"):
+            try:
+                info = path.stat()
+                stamp.append((info.st_mtime_ns, info.st_size, info.st_ino))
+            except OSError:
+                stamp.append(None)
+        return tuple(stamp)
+
+    async def forwarder(self) -> Forwarder | None:
+        """The forwarder for the address in the settings as they are now (None if the API is turned off)."""
+        if self._fixed_address:
+            return self._forwarder
+        async with self._lock:
+            stamp = await asyncio.to_thread(self._read_config_stamp)
+            if stamp != self._config_stamp:
+                address = await asyncio.to_thread(bot_api_address, self._profile)
+                self._config_stamp = stamp
+                if address != self._address:
+                    obsolete = self._forwarder
+                    self._use_address(address)
+                    if obsolete is not None:
+                        await obsolete.close()
+            return self._forwarder
+
+    async def is_available(self) -> bool:
+        return await self.forwarder() is not None
+
+    async def _is_own_bot(self, forwarder: Forwarder, is_change: bool) -> bool:
+        if self._fixed_address or (not is_change and time.monotonic() < self._checked_until):
+            return True
+        about = await forwarder.fetch_json("dashboard_about")
+        profile = about.get("profile") if isinstance(about, dict) else None
+        if not isinstance(profile, str) or profile.casefold() != self._profile.casefold():
+            self._checked_until = 0.0
+            return False
+        if forwarder is self._forwarder:
+            self._checked_until = time.monotonic() + self.PROFILE_CHECK_SECONDS
+        return True
+
+    async def forward(self, request: web.Request) -> web.Response:
+        forwarder = await self.forwarder()
+        if forwarder is None:
+            return web.json_response(
+                {
+                    "ok": False,
+                    "error": "The bot's HTTP server is turned off. Turn it on under Bot API on the Settings page "
+                    "(http_server in http.yml), then restart the bot.",
+                },
+                status=503,
+            )
+        try:
+            is_own_bot = await self._is_own_bot(forwarder, is_change=request.method != "GET")
+        except (aiohttp.ClientError, OSError, RuntimeError, ValueError, asyncio.TimeoutError) as error:
+            # RuntimeError: the settings changed meanwhile, which closed this connection.
+            return forwarder.unreachable(error)
+        if not is_own_bot:
+            return web.json_response(
+                {
+                    "ok": False,
+                    "error": f"The bot at {forwarder.address} doesn't run the profile '{self._profile}'. "
+                    "Nothing was sent to it.",
+                },
+                status=502,
+            )
+        return await forwarder.forward(request)
+
+    async def close(self) -> None:
+        if self._forwarder is not None:
+            await self._forwarder.close()
 
 
 def play_settings(profile: str) -> dict:
@@ -234,6 +381,19 @@ def main() -> None:
         "doesn't exist or is empty, no password is needed.",
     )
     parser.add_argument(
+        "--login-hours",
+        type=float,
+        default=DEFAULT_LOGIN_HOURS,
+        help=f"How long a login lasts, in hours (default: {DEFAULT_LOGIN_HOURS}, a week).",
+    )
+    parser.add_argument(
+        "--trusted-proxy",
+        action="append",
+        default=[],
+        help="The IP address (or network, such as 10.0.0.0/8) of your own reverse proxy. The limit on wrong passwords "
+        "then counts for each of its visitors (X-Forwarded-For) instead of all of them together. Repeat for more.",
+    )
+    parser.add_argument(
         "--allowed-host",
         action="append",
         default=[],
@@ -256,6 +416,13 @@ def main() -> None:
         "Without it, the Settings page cannot change anything.",
     )
     args = parser.parse_args()
+
+    if not 0 < args.login_hours <= MAXIMUM_LOGIN_HOURS:
+        parser.error(f"--login-hours must be more than 0 and at most {MAXIMUM_LOGIN_HOURS} (a year).")
+    try:
+        trusted_proxies = parse_networks(args.trusted_proxy)
+    except ValueError as error:
+        parser.error(f"--trusted-proxy: {error}")
 
     if args.database:
         database_path = Path(args.database)
@@ -281,7 +448,9 @@ def main() -> None:
 
     routes = web.RouteTableDef()
     login = DashboardLogin(
-        Path(args.password_file) if args.password_file else get_base_path() / "profiles" / PASSWORD_FILE_NAME
+        Path(args.password_file) if args.password_file else get_base_path() / "profiles" / PASSWORD_FILE_NAME,
+        login_hours=args.login_hours,
+        trusted_proxies=trusted_proxies,
     )
     login.add_routes(routes)
 
@@ -311,7 +480,10 @@ def main() -> None:
 
     @routes.get("/dashboard_status")
     async def status(request: web.Request):
-        return web.json_response(await asyncio.to_thread(dashboard_data.status, request.query.get("game") or None))
+        status = await asyncio.to_thread(dashboard_data.status, request.query.get("game") or None)
+        # Also when the bot is not running, which is when it matters most.
+        alert = alert_for_dashboard(get_base_path() / "profiles" / args.profile)
+        return web.json_response(status | {"alert": alert})
 
     @routes.get("/dashboard_history")
     async def history(request: web.Request):
@@ -320,6 +492,14 @@ def main() -> None:
     @routes.get("/dashboard_shinies")
     async def shinies(request: web.Request):
         return web.json_response(await asyncio.to_thread(dashboard_data.shinies, request.query.get("game") or None))
+
+    @routes.get("/dashboard_fights")
+    async def fights(request: web.Request):
+        return web.json_response(
+            await asyncio.to_thread(
+                dashboard_data.fights, request.query.get("game") or None, request.query.get("profile") or None
+            )
+        )
 
     @routes.get("/dashboard_shiny_export")
     async def shiny_export(request: web.Request):
@@ -340,38 +520,17 @@ def main() -> None:
     @routes.get("/play/settings")
     async def play_config(request: web.Request):
         settings = await asyncio.to_thread(play_settings, args.profile)
-        return web.json_response({**settings, "bot_api": bot is not None, "control": control is not None})
+        return web.json_response({**settings, "bot_api": await bot.is_available(), "control": control is not None})
 
     control = (
         Forwarder(args.control, "control helper", unreachable_hint=" Is pokebot-control running?")
         if args.control
         else None
     )
-    bot_address = args.bot_api or bot_api_address(args.profile)
-    bot = (
-        Forwarder(
-            bot_address,
-            "bot's HTTP API",
-            BOT_API_GET,
-            BOT_API_POST,
-            timeout=10,
-            unreachable_hint=" Is the bot running? It answers once it has started.",
-        )
-        if bot_address
-        else None
-    )
+    bot = BotConnection(args.profile, args.bot_api)
 
     @routes.route("*", "/bot/{tail:.*}")
     async def bot_request(request: web.Request):
-        if bot is None:
-            return web.json_response(
-                {
-                    "ok": False,
-                    "error": "The bot's HTTP server is turned off. Turn it on under Bot API on the Settings page "
-                    "(http_server in http.yml), restart the bot and then the dashboard.",
-                },
-                status=503,
-            )
         return await bot.forward(request)
 
     @routes.route("*", "/control/{tail:.*}")
@@ -395,6 +554,19 @@ def main() -> None:
         if forwarder is not None:
             app.on_cleanup.append(lambda _, f=forwarder: f.close())
 
+    async def read_ahead(_: web.Application) -> None:
+        # Reading a long history for the first time takes a while, so do it before someone opens the page.
+        async def read() -> None:
+            try:
+                await asyncio.to_thread(dashboard_data.history)
+            except Exception as error:
+                # The page tries again, and shows the error if there still is one.
+                print(f"The history could not be read yet: {error}", file=sys.stderr)
+
+        app[READ_AHEAD_TASK] = asyncio.create_task(read())
+
+    app.on_startup.append(read_ahead)
+
     is_local_only = args.host in ("127.0.0.1", "localhost", "::1")
     if args.host in ("0.0.0.0", "::"):
         url = f"http://{socket.gethostname()}:{args.port}/"
@@ -411,7 +583,8 @@ def main() -> None:
         print(f"Asks for the password in {login.password_file}.")
     elif not is_local_only:
         print(f"No password: anyone who can reach it can use it. To ask for one, put it in {login.password_file}.")
-    if bot is not None:
+    bot_address = args.bot_api or bot_api_address(args.profile)
+    if bot_address:
         print(f"Play page and live changes through the bot's HTTP API at {bot_address}.")
     if is_local_only and not args.no_browser:
         webbrowser.open(url)

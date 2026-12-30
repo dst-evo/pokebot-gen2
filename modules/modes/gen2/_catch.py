@@ -18,15 +18,14 @@ from modules.console import console
 from modules.context import context
 from modules.memory import read_symbol
 from ._battle import (
-    _choose_party_member,
-    _get_current_battle_mon_index,
     _is_party_menu_visible,
     _select_battle_menu_option,
     active_mon_has_fainted,
+    send_out_replacement,
 )
 from ._weaken import Attempts, weaken
-from ._menus import answer_yes_no, find_text_on_screen, is_yes_no_menu_visible, select_menu_entry
-from ._party import get_party
+from ._menus import answer_yes_no, find_text_on_screen, is_yes_no_menu_visible, get_list_position, select_menu_entry
+from ._progress import battle_with_deadline
 from ._storage import get_current_box_count, get_party_count, has_space_for_pokemon
 from ._util import get_battle_menu_cursor, get_battle_mode, get_tilemap, press_and_wait, tap_and_wait, wait_frames
 
@@ -88,14 +87,6 @@ def has_ball() -> bool:
     return len(get_balls()) > 0
 
 
-def _list_position() -> int:
-    """:return: Which entry of the open item list the cursor is on."""
-    if context.rom.is_gen1:
-        return read_symbol("wCurrentMenuItem", size=1)[0] + read_symbol("wListScrollOffset", size=1)[0]
-    # The pocket's own cursor variables are only updated when the pack is closed.
-    return read_symbol("wMenuCursorY", size=1)[0] - 1 + read_symbol("wMenuScrollPosition", size=1)[0]
-
-
 def _is_item_list_open() -> bool:
     if get_battle_menu_cursor() is not None:
         return False
@@ -143,7 +134,7 @@ def select_pack_item(list_position: int, pocket: int, *, in_battle: bool) -> Gen
         yield from wait_frames(10)
 
     for _ in range(40):
-        current = _list_position()
+        current = get_list_position()
         if current == list_position:
             break
         yield from tap_and_wait("Down" if current < list_position else "Up", 6)
@@ -162,14 +153,6 @@ def select_pack_item(list_position: int, pocket: int, *, in_battle: bool) -> Gen
         elif find_text_on_screen("USE") is not None:
             # Gen 2 asks USE / QUIT.
             return (yield from select_menu_entry("USE"))
-    return False
-
-
-def _send_out_next() -> Generator[None, None, bool]:
-    current = _get_current_battle_mon_index()
-    for mon in get_party():
-        if mon.index != current and not mon.is_egg and not mon.has_fainted:
-            return (yield from _choose_party_member(mon.index))
     return False
 
 
@@ -199,6 +182,12 @@ def catch_wild_battle(
     :param max_balls: For a Pokémon that is not worth more: after this many balls, run away and go on.
     :param on_give_up: Called before running away because of `max_balls`.
     """
+    yield from battle_with_deadline(
+        _catch_wild_battle(may_flee=may_flee, max_balls=max_balls, on_give_up=on_give_up), "catching a wild Pokémon"
+    )
+
+
+def _catch_wild_battle(*, may_flee: bool, max_balls: int | None, on_give_up: Callable[[], None] | None) -> Generator:
     context.emulator.reset_held_buttons()
     caught_before = get_party_count() + get_current_box_count()
     species = None
@@ -291,8 +280,8 @@ def catch_wild_battle(
                 # The game refused an optional switch and went back to the list. Trying again would never end.
                 yield from press_and_wait("B", 10)
                 continue
-            if not (yield from _send_out_next()):
-                yield from _stop(f"No Pokémon left that can battle, catch {name} yourself.")
+            if not (yield from send_out_replacement()):
+                yield from _stop(f"Could not send out another Pokémon, catch {name} yourself.")
                 return
             continue
 
@@ -331,6 +320,12 @@ def _after_catch() -> Generator:
         return
     # The battle listener leaves this check to the catch, so that the save above comes first.
     stop_if_storage_is_full()
+
+
+def finish_interrupted_catch() -> Generator:
+    """For a Pokémon that was caught right before a crash: closes what is still open and saves the game."""
+    console.print("[cyan]Saving the game, because the bot stopped right after a catch.[/]")
+    yield from _after_catch()
 
 
 def _save_after_catch() -> Generator[None, None, bool]:

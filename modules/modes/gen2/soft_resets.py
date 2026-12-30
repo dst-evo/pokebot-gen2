@@ -16,7 +16,7 @@ from ._storage import (
     get_new_box_pokemon,
     get_party_count,
 )
-from ._util import get_battle_mode, get_gen1_facing_direction
+from ._util import get_battle_mode, get_gen1_facing_direction, wait_for_battle_listener
 
 if TYPE_CHECKING:
     from modules.pokemon import Pokemon
@@ -101,8 +101,7 @@ class Gen2SoftResetsMode(ResetHunt, BotMode):
                     # Stop pressing A so that nothing gets selected in the battle menu, and let
                     # the battle listener check the opponent.
                     context.emulator.reset_held_buttons()
-                    while not self._battle_encounter_handled:
-                        yield
+                    yield from wait_for_battle_listener(lambda: self._battle_encounter_handled)
                     break
 
                 if get_party_count() > party_count_after_loading:

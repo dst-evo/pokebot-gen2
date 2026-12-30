@@ -11,11 +11,10 @@ The bot and ffmpeg work like this:
   at 8x speed it shows the newest frame at each step, and while the bot stops for a moment (loading
   a save state, a slow bit of bot code) it repeats the last picture instead of stalling.
 - ffmpeg scales the picture up with sharp pixels (nearest neighbour), puts it on a 1280x720 or
-  1920x1080 frame (a colour or a picture) or under the stream overlay, adds a silent audio track
-  (YouTube expects one), encodes it with x264 and sends it on as FLV (RTMP), or into a file.
-- The overlay comes from `modules/stream_overlay.py` as one picture per second, which ffmpeg reads
-  from a second pipe. A thread of its own writes them (`_OverlayFeed`), so that a slow reader never
-  holds up the game's frames.
+  1920x1080 frame (a colour or a picture) or under the stream overlay, adds the game's sound (or
+  a silent track, as YouTube expects one), encodes it with x264 and sends it on as FLV (RTMP), or into a file.
+- The overlay comes from `modules/stream_overlay.py` as one picture per second, and the sound from the
+  emulator after every frame. ffmpeg reads each from a pipe of its own, see `modules/stream_feeds.py`.
 - If ffmpeg ends (the network went away, YouTube closed the connection, ...), the thread starts it
   again after a short wait, which grows while it keeps failing. With several destinations, ffmpeg
   keeps running and reconnects each one by itself, so one that fails doesn't interrupt the others.
@@ -28,7 +27,6 @@ in every message.
 import atexit
 import itertools
 import os
-import queue
 import re
 import shutil
 import subprocess
@@ -41,11 +39,15 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Iterable
 
 from modules.console import console
+from modules.stream_feeds import OverlayFeed, PipeFeed, SoundBuffer, SoundFeed
 
 if TYPE_CHECKING:
     from modules.config.schemas_v1 import Stream
     from modules.stream_overlay import OverlayPictures
 
+
+# On Windows, ffmpeg can only get one pipe. The overlay and the sound need more.
+CAN_PASS_PIPES = os.name == "posix"
 
 STREAM_KEY_FILE_NAME = "_stream_key"
 # `{stream_key}` in a URL of the user's own. Not one of the other keys: `stream.yml` can be edited on the
@@ -62,6 +64,9 @@ STREAM_KEY_PLACEHOLDER = "{stream_key}"
 RETRY_DELAYS = (2, 5, 10, 30, 60)
 # Once ffmpeg has run this long, the next failure starts again with the shortest wait.
 STABLE_AFTER_SECONDS = 60
+# A frame that ffmpeg takes this long to accept counts as a pause in the stream's state: the connection or the
+# CPU was too slow. The first seconds don't count, as ffmpeg is still connecting.
+PAUSE_SECONDS = 0.25
 # How long ffmpeg must run before the stream counts as live.
 LIVE_AFTER_SECONDS = 5
 # If writing frames falls behind by more than this, the stream skips ahead instead of catching up.
@@ -76,9 +81,6 @@ RECONNECT_SECONDS = 5
 DESTINATION_QUEUE_PACKETS = 600
 # How long a message from a running ffmpeg stays in the status.
 WARNING_SECONDS = 120
-# The overlay's pictures are this far ahead of the game's frames. ffmpeg only shows a picture once it
-# has the next one, and only sees where a PNG ends when another one starts, so it would wait otherwise.
-OVERLAY_PICTURES_AHEAD = 3
 # The game under the overlay, as in OBS: 6x as large at 1080p and 4x at 720p, in the top left corner.
 OVERLAY_GAME_SCALES = {1080: 6, 720: 4}
 
@@ -259,10 +261,13 @@ def build_ffmpeg_command(
     background: Path | None = None,
     screen_size: tuple[int, int] = (160, 144),
     overlay_descriptor: int | None = None,
+    sound_input: tuple[int, int] | None = None,
 ) -> list[str]:
     """
-    The ffmpeg command line: raw RGB frames on stdin in, FLV (H.264 and silent AAC) out. With
+    The ffmpeg command line: raw RGB frames on stdin in, FLV (H.264 and AAC) out. With
     `overlay_descriptor`, one PNG per second of video from that pipe is laid over the game.
+
+    :param sound_input: The pipe with the game's sound and its sample rate. Without it, the stream is silent.
     """
     fps = config.fps
     screen_width, screen_height = screen_size
@@ -290,12 +295,16 @@ def build_ffmpeg_command(
         "64",
         "-i",
         "pipe:0",
-        # Input 1: silence. YouTube complains about streams without audio.
-        "-f",
-        "lavfi",
-        "-i",
-        "anullsrc=channel_layout=stereo:sample_rate=44100",
     ]
+    if sound_input is not None:
+        # Input 1: the game's sound.
+        sound_descriptor, sample_rate = sound_input
+        command += ["-f", "s16le", "-ar", str(sample_rate), "-ac", "2"]
+        command += ["-probesize", "32", "-analyzeduration", "0", "-thread_queue_size", "64"]
+        command += ["-i", f"pipe:{sound_descriptor}"]
+    else:
+        # Input 1: silence. YouTube complains about streams without audio.
+        command += ["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100"]
     game = f"[0:v]scale={layout.game_width}:{layout.game_height}:flags=neighbor"
     if overlay_descriptor is not None:
         # Input 2: the overlay. One decoder thread, as each further one would hold back a picture.
@@ -357,36 +366,6 @@ def build_ffmpeg_command(
     return command + build_output_arguments(urls)
 
 
-class _OverlayFeed:
-    """Writes the overlay's pictures to one ffmpeg process, on a thread of its own."""
-
-    def __init__(self, descriptor: int, pictures: "OverlayPictures"):
-        self._descriptor = descriptor
-        self._pictures = pictures
-        self._queue: queue.SimpleQueue[bytes | None] = queue.SimpleQueue()
-        self._thread = threading.Thread(target=self._write, name="Stream overlay feed", daemon=True)
-        self._thread.start()
-        for _ in range(OVERLAY_PICTURES_AHEAD):
-            self.add_picture()
-
-    def add_picture(self) -> None:
-        """Called once per second of video, so that the overlay and the game stay in step."""
-        self._queue.put(self._pictures.latest)
-
-    def close(self) -> None:
-        self._queue.put(None)
-
-    def _write(self) -> None:
-        try:
-            with os.fdopen(self._descriptor, "wb", buffering=0) as pipe:
-                while (picture := self._queue.get()) is not None:
-                    remaining = memoryview(picture)
-                    while remaining:
-                        remaining = remaining[pipe.write(remaining) :]
-        except OSError:
-            pass  # ffmpeg ended, which `_supervise()` handles
-
-
 class StreamOutput:
     """Runs (and re-runs) ffmpeg and feeds it the game's frames. See the module's description."""
 
@@ -396,8 +375,13 @@ class StreamOutput:
         profiles_path: Path,
         screen_size: tuple[int, int] = (160, 144),
         overlay_url: str | None = None,
+        get_sample_rate: Callable[[], int] | None = None,
     ):
-        """:param overlay_url: The overlay page, or `None` if the bot's HTTP server is off."""
+        """
+        :param overlay_url: The overlay page, or `None` if the bot's HTTP server is off.
+        :param get_sample_rate: How many samples per second the emulator makes, or `None` for a silent stream.
+        """
+        self._get_sample_rate = get_sample_rate
         self._get_config = get_config
         self._overlay_url = overlay_url
         self._overlay: "OverlayPictures | None" = None
@@ -419,11 +403,16 @@ class StreamOutput:
         self._next_capture = 0.0
         self._latest_frame: bytes | None = None
         self._video_turned_on = False
+        # The sound for the current ffmpeg process, if the stream has any.
+        self._sound: SoundBuffer | None = None
+        self._sound_captured = False
 
         self._state = "off"
         self._message = ""
         self._since: datetime | None = None
         self._restarts = 0
+        self._pauses = 0
+        self._longest_pause = 0.0
         self._fps = 0
         self._resolution = ""
         self._destinations: list[str] = []
@@ -438,6 +427,7 @@ class StreamOutput:
 
     def on_frame(self, emulator) -> None:
         """Called by the main loop after every emulated frame. Returns at once unless a copy is due."""
+        self._collect_sound(emulator)
         if not self._capturing:
             if self._video_turned_on:
                 # The stream turned video on, and has stopped: back to how the bot ran before.
@@ -461,6 +451,14 @@ class StreamOutput:
                 console.print("[cyan]Stream:[/] video turned on while streaming, so there is something to stream.")
             return
         self._latest_frame = emulator.get_current_screen_image().convert("RGB").tobytes()
+
+    def _collect_sound(self, emulator) -> None:
+        sound = self._sound if self._capturing else None
+        if (sound is not None) != self._sound_captured:
+            self._sound_captured = sound is not None
+            emulator.set_sound_captured(self._sound_captured)
+        elif sound is not None and sound.sample_rate == emulator.get_sample_rate():
+            sound.add(emulator.take_captured_sound())
 
     # --- Any thread ---------------------------------------------------------------------------
 
@@ -491,6 +489,8 @@ class StreamOutput:
             self._next_capture = 0.0
             self._latest_frame = None
             self._restarts = 0
+            self._pauses = 0
+            self._longest_pause = 0.0
             self._stop_event = threading.Event()
             self._set_state("starting", "Starting ffmpeg ...")
             self._capturing = True
@@ -519,7 +519,13 @@ class StreamOutput:
                     if thread.is_alive() and process is not None:
                         end_process(process)
                         thread.join(timeout=STOP_TIMEOUT_SECONDS)
-                thread.join()
+                # The overlay's browser gets some time of its own.
+                thread.join(timeout=3 * STOP_TIMEOUT_SECONDS)
+                if thread.is_alive():
+                    # Kept, so that `start()` can't run a second ffmpeg next to it.
+                    console.print("[yellow]Stream: still stopping in the background.[/]")
+                    self._set_state("stopping", "The stream is still stopping.")
+                    return
                 console.print("[cyan]Stream:[/] stopped.")
             self._thread = None
             self._set_state("off", "")
@@ -527,16 +533,22 @@ class StreamOutput:
     def status(self) -> dict:
         with self._lock:
             running = self._thread is not None and self._thread.is_alive()
+            if self._state == "stopping" and not running:
+                # It has ended after `stop()` gave up waiting for it.
+                self._state, self._message = "off", ""
             return {
                 "enabled": running,
                 "state": self._state,
                 "message": self._message or self._current_warning(),
                 "since": self._since.isoformat() if self._since else None,
                 "restarts": self._restarts,
+                "pauses": self._pauses,
+                "longest_pause_seconds": round(self._longest_pause, 1),
                 "fps": self._fps if running else None,
                 "resolution": self._resolution if running else None,
                 "destinations": self._destinations if running else [],
                 "overlay": running and self._overlay is not None,
+                "overlay_browser": self._overlay.status() if running and self._overlay is not None else None,
             }
 
     def _current_warning(self) -> str:
@@ -579,14 +591,22 @@ class StreamOutput:
             console.print(f"Stream: {self._unavailable}", style="yellow", markup=False, highlight=False)
         return available, recordings
 
-    def _build_command(self, config: "Stream", urls: list[str], overlay_descriptor: int | None = None) -> list[str]:
+    def _build_command(
+        self,
+        config: "Stream",
+        urls: list[str],
+        overlay_descriptor: int | None = None,
+        sound_input: tuple[int, int] | None = None,
+    ) -> list[str]:
         ffmpeg = find_ffmpeg()
         if config.overlay:
             layout, background = compute_overlay_layout(config.resolution, self._screen_size), None
         else:
             layout = compute_layout(config.resolution, config.game_position, self._screen_size)
             background = resolve_background(config, self._profiles_path)
-        return build_ffmpeg_command(config, ffmpeg, urls, layout, background, self._screen_size, overlay_descriptor)
+        return build_ffmpeg_command(
+            config, ffmpeg, urls, layout, background, self._screen_size, overlay_descriptor, sound_input
+        )
 
     def _prepare_overlay(self, config: "Stream") -> "OverlayPictures | None":
         if not config.overlay:
@@ -609,19 +629,38 @@ class StreamOutput:
         layout = compute_overlay_layout(config.resolution, self._screen_size)
         return OverlayPictures(browser, self._overlay_url, layout.width, layout.height)
 
-    def _start_ffmpeg(self, urls: list[str]) -> tuple[subprocess.Popen, _OverlayFeed | None]:
-        overlay = self._overlay
-        if overlay is None:
-            return self._popen(self._build_command(self._config, urls)), None
-        read_end, write_end = os.pipe()
+    def _start_ffmpeg(self, urls: list[str]) -> list[PipeFeed]:
+        """Sets `_process` as soon as it runs, so that it is also ended if something fails right after."""
+        overlay, sound = self._overlay, None
+        if self._config.sound and self._get_sample_rate is not None and CAN_PASS_PIPES:
+            sound = SoundBuffer(self._get_sample_rate(), self._fps)
+        read_ends, write_ends = [], []
+        feeds: list[PipeFeed] = []
         try:
-            process = self._popen(self._build_command(self._config, urls, read_end), pass_fds=(read_end,))
+            for _ in filter(None, (overlay, sound)):
+                read_end, write_end = os.pipe()
+                read_ends.append(read_end)
+                write_ends.append(write_end)
+            overlay_input = read_ends[0] if overlay is not None else None
+            sound_input = (read_ends[-1], sound.sample_rate) if sound is not None else None
+            command = self._build_command(self._config, urls, overlay_input, sound_input)
+            self._process = self._popen(command, **({"pass_fds": read_ends} if read_ends else {}))
+            # A feed owns its pipe as soon as it is created.
+            if overlay is not None:
+                feeds.append(OverlayFeed(write_ends.pop(0), overlay, self._fps))
+            if sound is not None:
+                feeds.append(SoundFeed(write_ends.pop(0), sound, self._fps))
         except BaseException:
-            os.close(write_end)
+            for feed in feeds:
+                feed.close()
+            for write_end in write_ends:
+                os.close(write_end)
             raise
         finally:
-            os.close(read_end)
-        return process, _OverlayFeed(write_end, overlay)
+            for read_end in read_ends:
+                os.close(read_end)
+        self._sound = sound
+        return feeds
 
     @staticmethod
     def _popen(command: list[str], **options) -> subprocess.Popen:
@@ -639,77 +678,117 @@ class StreamOutput:
     def _supervise(self) -> None:
         stop_event = self._stop_event
         failures = 0
-        while not stop_event.is_set():
-            started = time.monotonic()
-            error_lines: deque[str] = deque(maxlen=10)
-            self._process = None
-            recordings: list[str] = []
-            try:
-                urls, secrets = self._prepare_urls(self._config)
-                urls, recordings = self._reserve_recordings(urls)
-                self._destinations = [hide_secrets(url, secrets) for url in urls]
-                self._process, overlay_feed = self._start_ffmpeg(urls)
-            except (StreamConfigError, OSError) as error:
-                # `start()` has checked the settings, so this may pass, such as an update of ffmpeg.
-                error_lines.append(str(error))
-            else:
-                reader = threading.Thread(
-                    target=self._read_errors, args=(self._process, error_lines, secrets), daemon=True
+        try:
+            while not stop_event.is_set():
+                started = time.monotonic()
+                reason = self._run_ffmpeg(stop_event, started)
+                if stop_event.is_set():
+                    break
+
+                ran_for = time.monotonic() - started
+                if ran_for >= STABLE_AFTER_SECONDS:
+                    failures = 0
+                delay = RETRY_DELAYS[min(failures, len(RETRY_DELAYS) - 1)]
+                failures += 1
+                self._restarts += 1
+                self._set_state("retrying", f"{reason} Trying again in {delay} s.")
+                console.print(
+                    f"Stream: ffmpeg ended after {ran_for:.0f} s: {reason} Trying again in {delay} s.",
+                    style="yellow",
+                    markup=False,
+                    highlight=False,
                 )
-                reader.start()
-                self._feed(self._process, stop_event, started, overlay_feed)
-                if overlay_feed is not None:
-                    overlay_feed.close()
-                self._finish(self._process)
-                reader.join(timeout=1)
-                self._process.stderr.close()
-            remove_empty_recordings(recordings)
+                stop_event.wait(delay)
+        finally:
+            self._capturing = False
+            self._process = None
+            if self._overlay is not None:
+                self._overlay.stop()
 
-            if stop_event.is_set():
-                break
+    def _run_ffmpeg(self, stop_event: threading.Event, started: float) -> str:
+        """
+        Runs ffmpeg once, until it ends or the stream stops, and tidies up after it. Nothing that goes wrong
+        in here may end the thread, or the stream would be gone for good.
 
-            ran_for = time.monotonic() - started
-            if ran_for >= STABLE_AFTER_SECONDS:
-                failures = 0
-            delay = RETRY_DELAYS[min(failures, len(RETRY_DELAYS) - 1)]
-            failures += 1
-            self._restarts += 1
-            exit_code = self._process.returncode if self._process is not None else None
-            reason = error_lines[-1] if error_lines else f"ffmpeg ended (exit code {exit_code})."
-            self._set_state("retrying", f"{reason} Trying again in {delay} s.")
-            console.print(
-                f"Stream: ffmpeg ended after {ran_for:.0f} s: {reason} Trying again in {delay} s.",
-                style="yellow",
-                markup=False,
-                highlight=False,
-            )
-            stop_event.wait(delay)
-        self._capturing = False
+        :return: Why it ended.
+        """
+        error_lines: deque[str] = deque(maxlen=10)
+        problem = ""
+        secrets: list[str] = []
+        recordings: list[str] = []
+        feeds: list[PipeFeed] = []
+        reader: threading.Thread | None = None
         self._process = None
-        if self._overlay is not None:
-            self._overlay.stop()
+        try:
+            urls, secrets = self._prepare_urls(self._config)
+            urls, recordings = self._reserve_recordings(urls)
+            self._destinations = [hide_secrets(url, secrets) for url in urls]
+            feeds = self._start_ffmpeg(urls)
+            reader = threading.Thread(target=self._read_errors, args=(self._process, error_lines, secrets), daemon=True)
+            reader.start()
+            self._feed(self._process, stop_event, started, feeds)
+        except (StreamConfigError, OSError) as error:
+            # `start()` has checked the settings, so this may pass, such as an update of ffmpeg.
+            problem = hide_secrets(str(error), secrets)
+        except Exception as error:
+            problem = hide_secrets(f"Unexpected error ({type(error).__name__}: {error}).", secrets)
+
+        def close_errors() -> None:
+            if reader is not None and reader.ident is not None:
+                reader.join(timeout=1)
+            process.stderr.close()
+
+        process = self._process
+        steps: list[Callable[[], None]] = [feed.close for feed in feeds]
+        if process is not None:
+            steps += [lambda: self._finish(process), close_errors]
+        steps.append(lambda: remove_empty_recordings(recordings))
+        for step in steps:
+            # Each on its own, so that ffmpeg is also ended when something before that fails.
+            try:
+                step()
+            except Exception as error:
+                message = hide_secrets(f"{type(error).__name__}: {error}", secrets)
+                console.print(f"Stream: can't tidy up: {message}", style="yellow", markup=False, highlight=False)
+
+        if problem:
+            return problem
+        exit_code = process.returncode if process is not None else None
+        return error_lines[-1] if error_lines else f"ffmpeg ended (exit code {exit_code})."
 
     def _feed(
         self,
         process: subprocess.Popen,
         stop_event: threading.Event,
         started: float,
-        overlay_feed: _OverlayFeed | None = None,
+        feeds: Iterable[PipeFeed] = (),
     ) -> None:
-        """Writes the newest frame to ffmpeg at a fixed rate, until ffmpeg ends or the stream stops."""
+        """
+        Writes the newest frame to ffmpeg at a fixed rate, until ffmpeg ends or the stream stops.
+
+        :raises StreamConfigError: If ffmpeg has to start again because the sound's sample rate changed.
+        """
         interval = 1 / self._fps
         next_frame = time.monotonic()
         warned_about_lag = False
         frames_sent = 0
         while not stop_event.is_set() and process.poll() is None:
+            late_by = max(0.0, time.monotonic() - next_frame)
+            for feed in feeds:
+                feed.before_frame(frames_sent + 1, late_by)
+            write_started = time.monotonic()
             try:
                 process.stdin.write(self._latest_frame or self._black_frame)
             except (BrokenPipeError, OSError, ValueError):
                 return
             frames_sent += 1
-            if overlay_feed is not None and frames_sent % self._fps == 0:
-                overlay_feed.add_picture()
+            if self._sound is not None and self._sound.sample_rate != self._get_sample_rate():
+                # Another sound device, such as after plugging in a headset.
+                raise StreamConfigError("The sound device has changed.")
             now = time.monotonic()
+            if self._state == "live" and now - write_started >= PAUSE_SECONDS:
+                self._pauses += 1
+                self._longest_pause = max(self._longest_pause, now - write_started)
             if self._state != "live" and now - started >= LIVE_AFTER_SECONDS:
                 self._set_state("live", "")
             next_frame += interval

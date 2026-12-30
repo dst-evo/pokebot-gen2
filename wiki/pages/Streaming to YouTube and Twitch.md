@@ -13,7 +13,9 @@ What the stream shows:
 - The game with the [stream overlay](Configuration%20-%20OBS.md#what-viewers-see) around it, the same page as in
   OBS. It is updated once a second.
 - Or, with `overlay: false`, the game on a background colour or a picture of your own.
-- A silent audio track, which YouTube expects. The game's own sound is not streamed.
+- The game's sound, also when the bot itself runs without audio (`--no-audio`, or no sound device). Above 1× speed it
+  is faster and higher, and unthrottled there is none. On Windows, or with `sound: false`, the stream has a silent
+  track instead.
 
 Viewers see what the bot does: at 8× speed the stream shows the newest frame at each step, and when you take
 control on the dashboard's [Play page](Encounter%20Dashboard.md), they see you play.
@@ -101,6 +103,7 @@ over 9 Mbit/s. If one of them fails, the other goes on, and the bot connects the
 | `enable`               | `false`       | Start streaming when the bot starts |
 | `destinations`         | `youtube`     | A list of `youtube`, `twitch`, `rtmp://` or `rtmps://` URLs, or file names ending in `.flv`. `{stream_key}` in a URL is replaced by the key in `profiles/_stream_key_custom`. Don't write a key into the URL itself: it would show on the dashboard and in the messages. |
 | `overlay`              | `true`        | Show the stream overlay around the game |
+| `sound`                | `true`        | Send the game's sound (Linux and macOS). Otherwise the stream has a silent track. |
 | `fps`                  | `30`          | Frames per second (1-60). 30 is plenty and costs half the CPU of 60. |
 | `resolution`           | `1080p`       | `1080p` (1920×1080) or `720p` (1280×720). The overlay's small text is sharper at 1080p. |
 | `game_position`        | `left`        | Without the overlay: `left`, `center` or `right` |
@@ -138,6 +141,8 @@ These timers are gone after a reboot.
   often ffmpeg was restarted.
 - If ffmpeg stops, the bot starts it again after 2 seconds, then 5, 10, 30 and every 60 seconds while it keeps
   failing. If the browser stops, it is started again the same way, and the stream shows the last overlay until then.
+  The same happens once its memory has grown by more than 1000 MB. `overlay_browser` in `GET /stream_output`
+  shows how old the overlay's newest picture is, and the browser's memory (on Linux).
 - A recording goes on in a new file when ffmpeg had to be restarted. `destinations` in the state names the current one.
   Next to other destinations, a recording that fails (such as on a full disk) stops until the stream starts again.
 - A recording that can't be created (such as in a missing folder) is left out, and the stream goes on with the other
@@ -146,7 +151,13 @@ These timers are gone after a reboot.
   minutes after the last error.
 - **"The browser ended"** with a message about a sandbox: this Linux doesn't let that Chromium protect itself, which
   Ubuntu does with Chromium builds it doesn't know. Install Google Chrome or the system's own Chromium package.
+- **YouTube says that the audio bitrate is too low**: that is the silent track (`sound: false`, Windows, or an
+  unthrottled game). It does no harm.
+- **YouTube reports a copyright claim**: it may recognise the game's music. Turn it off with `sound: false`.
 - **"There is no stream key"**: the file named in the message is missing or empty.
+- **YouTube says that it doesn't get enough video**: look at `pauses` and `longest_pause_seconds` in
+  `GET /stream_output`. If they grow, the connection or the CPU can't keep up: use a network cable, or lower
+  `video_bitrate` or `resolution`. Pauses of up to two seconds are caught up without losing sound.
 - With `--no-video`, the bot turns video on while it streams, which costs some speed, and off again afterwards.
 - Anyone who can run `ps` on the machine can see the stream keys in ffmpeg's command line. Don't stream from a
   machine you share with others.

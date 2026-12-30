@@ -6,12 +6,13 @@ the background tilemap (`wTilemap`/`wTileMap`, the 20x18 tile buffer the game dr
 instead. Where Gen 1 differs, the helpers check `context.rom.is_gen1`.
 """
 
-from typing import Generator, Literal
+from typing import Callable, Generator, Literal
 
 from modules.context import context
 from modules.game import encode_string
 from modules.memory import GameState, game_has_started, get_game_state, get_gb_battle_mode, read_symbol
 from modules.modes._interface import BotModeError
+from ._progress import Deadline, look_at_screen, wait_until, with_deadline
 
 SCREEN_WIDTH_TILES = 20
 SCREEN_HEIGHT_TILES = 18
@@ -317,6 +318,17 @@ def wait_until_overworld_control() -> Generator:
     from poison) are confirmed with B, which never accepts a YES/NO question. Battles are left to
     the battle listener.
     """
+    yield from with_deadline(
+        _wait_until_overworld_control(), Deadline("waiting for the player to be in control again", look_at_screen)
+    )
+
+
+def wait_for_battle_listener(has_seen_battle: Callable[[], bool]) -> Generator:
+    """Waits until the battle listener has looked at the opponent, which takes until the intro text is there."""
+    yield from wait_until(has_seen_battle, "waiting for the wild Pokémon to show up")
+
+
+def _wait_until_overworld_control() -> Generator:
     script_frames = 0
     while get_game_state() != GameState.OVERWORLD or get_battle_mode() != 0 or is_script_running():
         context.emulator.reset_held_buttons()

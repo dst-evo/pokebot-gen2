@@ -1,6 +1,5 @@
 import os
 import sqlite3
-import sys
 import tempfile
 import threading
 import time
@@ -11,22 +10,30 @@ from datetime import datetime, timezone
 from functools import cached_property
 from pathlib import Path
 from textwrap import dedent
-from typing import TYPE_CHECKING, Iterable, Iterator, Optional
+from typing import TYPE_CHECKING, Callable, Iterable, Iterator, Optional
 
 from modules.battle_state import BattleOutcome, EncounterType
 from modules.console import console
 from modules.context import context
 from modules.fishing import FishingAttempt, FishingResult
 from modules.items import Item, get_item_by_index
+from modules.stats_trainer_log import TRAINER_LOG_TABLES, TrainerLog, is_layout_outdated, rebuild_trainer_log
 from modules.pokemon import Pokemon, get_species_by_index, Species, get_unown_letter_by_index, get_unown_index_by_letter
+from modules.recovery_files import COUNTED_CATCH_KEY
+from modules.shutdown import FatalError, is_stop_requested
 from modules.stats_time import as_utc, from_database, with_stored_times
 
 if TYPE_CHECKING:
     from modules.encounter import EncounterInfo
     from modules.profiles import Profile
+    from modules.recovery_files import OpenEncounter
 
 
-current_schema_version = 6
+current_schema_version = 7
+
+# How many seconds to wait for another program that is writing to the database.
+LOCK_TIMEOUT = 30
+LOCK_TIMEOUT_PER_TRY = 1
 
 # Older versions recorded a roamer's type without populating `is_roamer`. SQLite only uses the index
 # below for queries that contain exactly this condition, so it can't have a `?` for the type.
@@ -687,8 +694,10 @@ class StatsDatabase:
         # The `game` column tells encounters and shiny phases of different games apart when
         # several profiles (e.g. Crystal and Yellow) share one database.
         self.game: str = _get_profile_game(profile)
+        self.profile_name: str = profile.path.name
         self.database_path = get_stats_database_path(profile)
         self.is_shared = self.database_path.parent != profile.path
+        self._profile_name = profile.path.name
 
         # Another bot can be writing to the same database, so wait for it rather than failing.
         #
@@ -696,7 +705,7 @@ class StatsDatabase:
         # quarter of the disk syncs, but SQLite deletes its `-wal` and `-shm` files when the bot stops,
         # and a dashboard that may only read this folder then cannot open the database any more.
         # `utility/stats_benchmark.py` compares the two.
-        self._connection = sqlite3.connect(self.database_path, check_same_thread=False, timeout=30)
+        self._connection = sqlite3.connect(self.database_path, check_same_thread=False, timeout=LOCK_TIMEOUT)
         # This cursor is only for writes (see `_execute_write()`.) Read queries must use
         # `self._connection.execute()`, which creates a new cursor each time, because they
         # can come from other threads (such as the HTTP server.) Sharing a cursor between
@@ -725,6 +734,12 @@ class StatsDatabase:
                 f"The profile's stats database schema has version {db_schema_version}, but this version of the bot only supports version {current_schema_version}. Cannot load stats."
             )
 
+        if is_layout_outdated(self._connection):
+            try:
+                self._repair_trainer_log()
+            except BaseException:
+                self._connection.close()
+                raise
         self._update_indexes()
 
         self._data_version = self._get_data_version()
@@ -739,6 +754,7 @@ class StatsDatabase:
         self._encounter_summaries: dict[int, EncounterSummary] = self._get_encounter_summaries()
         self._pickup_items: dict[int, PickupItem] = self._get_pickup_items()
         self._base_data: dict[str, str | None] = self._get_base_data()
+        self.trainer_log = TrainerLog(self)
 
         # Normally, the encounter rate is calculated based on the previous 100 encounters. Which
         # is accurate enough to get a rough idea of how fast things are going, and it means that
@@ -954,6 +970,8 @@ class StatsDatabase:
         self._begin_write()
         try:
             is_stored = self._store_outcome(encounter, battle_outcome)
+            if is_stored and battle_outcome is BattleOutcome.Caught and encounter_info.recovery_id is not None:
+                self._note_counted_catch(encounter_info.recovery_id)
             self._commit()
         except Exception:
             self._connection.rollback()
@@ -979,6 +997,57 @@ class StatsDatabase:
             summary = self._encounter_summaries[_summary_key(encounter.pokemon)]
             summary.update_outcome(battle_outcome)
             self._insert_or_update_encounter_summary(summary)
+        return True
+
+    def log_recovered_outcome(self, encounter: "OpenEncounter") -> bool:
+        """
+        Logs how a battle ended that the bot crashed after, unless that has been logged already.
+
+        :return: Whether it was missing.
+        """
+        outcome = BattleOutcome(encounter.outcome)
+        self._begin_write()
+        try:
+            if encounter.encounter_id is not None:
+                result = self._connection.execute(
+                    "UPDATE encounters SET outcome = ? WHERE encounter_id = ? AND outcome IS NULL",
+                    (outcome.value, encounter.encounter_id),
+                )
+                was_missing = result.rowcount > 0
+                if was_missing and outcome is BattleOutcome.Caught:
+                    self._note_counted_catch(encounter.id)
+            else:
+                was_missing = outcome is BattleOutcome.Caught and self._note_counted_catch(encounter.id)
+            summary = self._encounter_summaries.get(encounter.summary_key)
+            if was_missing and outcome is BattleOutcome.Caught and summary is not None:
+                summary.update_outcome(outcome)
+                self._insert_or_update_encounter_summary(summary)
+            self._commit()
+        except Exception:
+            self._connection.rollback()
+            self._data_version = -1
+            raise
+        if was_missing and self.last_encounter is not None and encounter.encounter_id is not None:
+            if self.last_encounter.encounter_id == encounter.encounter_id:
+                self.last_encounter.outcome = outcome
+        return was_missing
+
+    def last_counted_catch(self) -> str | None:
+        """:return: The recovery ID of the last catch of this profile, or `None` if there was none."""
+        return self._base_data.get(COUNTED_CATCH_KEY + self._profile_name)
+
+    def _note_counted_catch(self, recovery_id: str) -> bool:
+        """
+        Remembers which catch was counted last. One without a row of its own only changes a total, and after a crash,
+        this also shows whether the noted position of the game is from before a catch.
+
+        :return: Whether it had not been counted yet.
+        """
+        key = COUNTED_CATCH_KEY + self._profile_name
+        if self._base_data.get(key) == recovery_id:
+            return False
+        self._execute_write("REPLACE INTO base_data (data_key, value) VALUES (?, ?)", (key, recovery_id))
+        self._base_data[key] = recovery_id
         return True
 
     def log_pickup_items(self, picked_up_items: list["Item"]) -> None:
@@ -1217,11 +1286,7 @@ class StatsDatabase:
     def _begin_transaction(self) -> None:
         with self._lock:
             if not self._connection.in_transaction:
-                try:
-                    self._connection.execute("BEGIN IMMEDIATE")
-                except sqlite3.OperationalError as exception:
-                    self._handle_sqlite_error(exception)
-                    raise
+                self._wait_for_lock(lambda: self._connection.execute("BEGIN IMMEDIATE"))
 
     def _reload_if_changed(self) -> None:
         """
@@ -1603,14 +1668,35 @@ class StatsDatabase:
                 raise
 
     def _commit(self) -> None:
+        self._wait_for_lock(self._connection.commit)
+
+    def _wait_for_lock(self, action: Callable[[], object]) -> None:
+        """
+        Tries again for as long as another process keeps the database locked, up to `LOCK_TIMEOUT` seconds. SQLite
+        only waits for `LOCK_TIMEOUT_PER_TRY` at a time, because nothing else can happen in this thread meanwhile,
+        not even that the bot notices that it should stop.
+        """
+        deadline = time.monotonic() + LOCK_TIMEOUT
+        self._connection.execute(f"PRAGMA busy_timeout = {LOCK_TIMEOUT_PER_TRY * 1000}")
         try:
-            self._connection.commit()
-        except sqlite3.OperationalError as exception:
-            self._handle_sqlite_error(exception)
-            raise
+            while True:
+                try:
+                    action()
+                    return
+                except sqlite3.OperationalError as exception:
+                    is_busy = exception.sqlite_errorname.startswith("SQLITE_BUSY")
+                    if not is_busy or time.monotonic() >= deadline or is_stop_requested():
+                        self._handle_sqlite_error(exception)
+                        raise
+        finally:
+            self._connection.execute(f"PRAGMA busy_timeout = {LOCK_TIMEOUT * 1000}")
+
+    def roll_back(self) -> None:
+        """For the end of the bot: undoes what has only been written halfway."""
+        self._connection.rollback()
 
     def _handle_sqlite_error(self, exception: sqlite3.OperationalError | sqlite3.IntegrityError) -> None:
-        if exception.sqlite_errorname == "SQLITE_BUSY":
+        if exception.sqlite_errorname.startswith("SQLITE_BUSY"):
             console.print(
                 "\n[bold red]Error: Stats database is locked[/]\n\n"
                 "[red]We could not write to the statistics database because it is being used by another process.\n"
@@ -1620,7 +1706,7 @@ class StatsDatabase:
                 "have opened `stats.db` with and try again.[/bold]\n\n"
                 "As a last resort, restarting your computer might help.[/]"
             )
-            sys.exit(1)
+            raise FatalError("The stats database is locked by another program.") from exception
         elif exception.sqlite_errorname == "SQLITE_CONSTRAINT_PRIMARYKEY" and "encounters.encounter_id" in str(
             exception
         ):
@@ -1632,7 +1718,7 @@ class StatsDatabase:
                 "[bold]Close all instances of the bot and try again.[/bold]\n\n"
                 f"Original error: {str(exception)}[/]"
             )
-            sys.exit(1)
+            raise FatalError("The next encounter ID in the stats database is already taken.") from exception
 
     def _migrate_old_stats(self, profile: "Profile") -> None:
         """
@@ -1728,6 +1814,23 @@ class StatsDatabase:
                 f"Could not back up {self.database_path} to {directory}. "
                 f"The statistics upgrade was cancelled. {error}"
             ) from error
+
+    def _repair_trainer_log(self) -> None:
+        """
+        The fight log changed while it was being tested, without a new schema version, as no released bot had it.
+        Such a database would otherwise fail with 'no such column'.
+        """
+        self._begin_transaction()
+        try:
+            # Another bot may have done it while this one was waiting for the lock.
+            if is_layout_outdated(self._connection):
+                backup = self._backup_before_migration(current_schema_version)
+                console.print(f"Repairing the fight log. Statistics database backed up to {backup}", markup=False)
+                rebuild_trainer_log(self._connection, self.database_path.parent.name)
+            self._connection.commit()
+        except BaseException:
+            self._connection.rollback()
+            raise
 
     def _migrate_phase_species(self) -> None:
         # Old summaries were global. Only a single game's totals can be copied safely.
@@ -1956,6 +2059,10 @@ class StatsDatabase:
                 self._execute_write(
                     "UPDATE encounters SET matching_custom_catch_filters = NULL WHERE matching_custom_catch_filters IN ('0', '')"
                 )
+
+            if from_schema_version <= 6:
+                for statement in TRAINER_LOG_TABLES:
+                    self._execute_write(statement)
 
             self._execute_write("DELETE FROM schema_version")
             self._execute_write("INSERT INTO schema_version VALUES (?)", (current_schema_version,))

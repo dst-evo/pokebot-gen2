@@ -349,7 +349,7 @@ def _check_tkinter() -> None:
     # Tk cannot be installed with `pip`, so all we can do is tell the user how to get it
     # if it is missing.
     try:
-        import tkinter
+        import tkinter  # noqa: F401 (only whether it is there)
     except ImportError as error:
         print(f"WARNING: Tk is not available in this Python installation ({error}).")
         print("The GUI needs it, but we cannot install it for you.")

@@ -18,14 +18,18 @@ back at midnight. With the default of 4 they are at **5:45, 11:45, 17:45 and 23:
 
 The bot only leaves its spot if something within reach is ready: a trainer who waits for a rematch, an evolution stone,
 a beaten trainer whose number is worth having, or a tree with a berry. If nothing is ready, it keeps hunting and goes
-as soon as something is, but at most once per round time. When you start the bot, a round that was already due today is
-made right away if something is ready.
+as soon as something is, but at most once per round time. When you start the bot, a round that was due today and has not
+been made yet is made right away if something is ready. The bot remembers its rounds, calls and skipped trainers over a
+restart. A round that was cut short, for example by a crash, is made again. After three in a row, the bot stays at its spot until
+the next round time, also if the balls run out.
 
 Two things don't wait for the next round:
 
 - **Few balls:** with fewer than `poke_balls_minimum` balls and the money for at least one, it goes shopping.
 - **Few balls and no money:** if the balls plus what the money buys (P200 each) are fewer than `poke_balls_minimum`, it
   goes to trainers who are waiting at once.
+
+The dashboard's [Fights page](Encounter%20Dashboard.md#fights-page-dashboardfights) lists every round the bot made.
 
 ## What the bot does
 
@@ -41,7 +45,8 @@ Two things don't wait for the next round:
 
 Trainers and trees further away from the spot than `max_walk_steps` steps are left alone. So are places the story has
 not opened yet: south of Violet City, Route 32 stays closed until you have the Zephyr Badge and the egg from Prof.
-Elm's aide.
+Elm's aide. The bot notices by itself when this changes while it hunts: a trainer you have beaten in the meantime, a new
+phone number, a way that has opened, a new town to fly to or a changed setting.
 
 ### Berries
 
@@ -140,9 +145,11 @@ that is reached from Route 45 or through Dark Cave.
 - **A trainer the bot can't reach** is skipped for the day. The bot doesn't use Surf, Cut, Rock Smash or Strength,
   so those obstacles count as walls, and Sudowoodo too while it's still there.
 - **A trainer who doesn't give their number** is asked again the next day.
-- **No Poké Mart reachable**, or a Mart visit that buys nothing: no more ball shopping until the mode is started
-  again.
-- **No Pokémon Center reachable:** the round is turned off for this run.
+- **Buying balls did not work:** the bot says why, hunts on and tries it again after 10 minutes, then after 30 minutes,
+  2 hours and 6 hours. It doesn't walk to the Mart without money or without room in the bag.
+- **The balls run out:** when fewer than `poke_balls_minimum` are left and the bot can't get more, it says so once, on
+  the dashboard and on Discord if the messages for a stopped bot are turned on there.
+- **No Poké Mart or no Pokémon Center reachable:** no balls are bought, or no rounds are made, until there is a way.
 - Apart from curing poison (see above), the round doesn't use healing items from the bag unless `trainer_healing_items: always` is set in `battle.yml`.
 - Outside the round, hunting modes follow `trainer_battles` in `battle.yml`. The default is to pause in Manual.
 

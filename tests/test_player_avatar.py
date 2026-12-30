@@ -1,5 +1,6 @@
 """Game Boy avatar memory, frame caching and stream notifications."""
 
+import threading
 import unittest
 from dataclasses import FrozenInstanceError, replace
 from types import SimpleNamespace
@@ -133,13 +134,15 @@ class TestPlayerAvatar(unittest.TestCase):
             patch.object(stream, "subscribers", clients),
             patch.object(stream, "subscriptions", topics),
             patch.object(stream, "work_queue"),
-            patch.object(stream, "submit_to_work_queue", side_effect=lambda fn: SimpleNamespace(result=fn)),
+            patch.object(
+                stream, "submit_to_work_queue", side_effect=lambda fn: SimpleNamespace(result=lambda timeout: fn())
+            ),
             patch.object(stream.gb_info, "get_map_dict", return_value={"map": {}, "tiles": []}) as read_map,
             patch.object(stream, "send_message") as send,
             patch.object(stream, "sleep", tick),
             patch.object(stream.console, "print_exception") as errors,
         ):
-            stream.run_watcher()
+            stream.watch_game(threading.Event())
             errors.assert_not_called()
         events = [
             call.kwargs["data"] for call in send.call_args_list if call.args[0] == stream.DataSubscription.PlayerAvatar
@@ -160,10 +163,8 @@ class TestPlayerAvatar(unittest.TestCase):
             with (
                 patch.object(discord, "Presence") as presence,
                 patch("modules.main.submit_to_work_queue") as submit,
-                patch.object(discord.time, "sleep", side_effect=StopIteration),
-                self.assertRaises(StopIteration),
             ):
                 submit.return_value.result.return_value = value
-                discord.discord_rich_presence_loop()
+                discord.discord_rich_presence_loop(Mock(**{"is_set.side_effect": [False, True]}))
             submit.assert_called_once_with(player.get_player_avatar)
             self.assertEqual(presence.return_value.update.call_args.kwargs["state"], f"{location} | Crystal")
